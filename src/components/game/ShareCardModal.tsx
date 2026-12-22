@@ -1,0 +1,288 @@
+"use client";
+
+import React, { useEffect, useRef, useState } from "react";
+import { type Color, type Square } from "chess.js";
+import { Download, Check, X, Trophy, Shield, Swords } from "lucide-react";
+import { toPng } from "html-to-image";
+import { StaticMiniBoard } from "@/components/board/ChessBoard";
+import { MiniBangladeshMap } from "@/components/map/BangladeshMap";
+import { type MatchImpact, type RankedZilla, type TimeControlId } from "@/lib/leaderboardStore";
+
+interface ShareCardModalProps {
+  open: boolean;
+  onClose: () => void;
+  finalFen: string;
+  playerColor: Color;
+  lastMove: { from: Square; to: Square } | null;
+  playerName: string;
+  playerZilla: RankedZilla;
+  opponentName: string;
+  opponentZillaName: string;
+  timeControl: TimeControlId;
+  reasonLabel: string;
+  impact: MatchImpact;
+}
+
+export function ShareCardModal({
+  open,
+  onClose,
+  finalFen,
+  playerColor,
+  lastMove,
+  playerName,
+  playerZilla,
+  opponentName,
+  opponentZillaName,
+  timeControl,
+  reasonLabel,
+  impact,
+}: ShareCardModalProps) {
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const [format, setFormat] = useState<"square" | "story">("square");
+  const [downloading, setDownloading] = useState(false);
+  const [downloaded, setDownloaded] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (open && !dialog.open) {
+      dialog.showModal();
+    } else if (!open && dialog.open) {
+      dialog.close();
+    }
+  }, [open]);
+
+  const isWin = impact.outcome === "win";
+  const isDraw = impact.outcome === "draw";
+  const verdict = isWin ? "VICTORY" : isDraw ? "HARD-FOUGHT DRAW" : "DEFEAT";
+  const zillaDeltaText = `${impact.zillaDelta >= 0 ? "+" : ""}${impact.zillaDelta} ELO`;
+
+  const handleDownload = async () => {
+    const node = cardRef.current;
+    if (!node) return;
+    setDownloading(true);
+    setErrorMsg(null);
+    setDownloaded(false);
+    try {
+      const dataUrl = await toPng(node, {
+        cacheBust: true,
+        pixelRatio: 2,
+        backgroundColor: "#201E1B",
+      });
+      const link = document.createElement("a");
+      link.download = `dabaru-${playerZilla.id}-${format}-${Date.now()}.png`;
+      link.href = dataUrl;
+      link.click();
+      setDownloaded(true);
+      window.setTimeout(() => setDownloaded(false), 2600);
+    } catch {
+      setErrorMsg("Could not export image in this browser. Try taking a screenshot!");
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-labelledby="share-card-title"
+      onCancel={onClose}
+      className="w-[min(560px,calc(100vw-1rem))] rounded-xl bg-[#262421] text-white border border-[#3F3D38] shadow-[0_24px_64px_rgba(0,0,0,0.75)] overflow-hidden"
+    >
+      <div className="flex flex-col max-h-[calc(100dvh-2rem)]">
+        {/* Top bar */}
+        <div className="px-4 py-3 border-b border-[#3F3D38] bg-[#201E1B] flex items-center justify-between gap-2">
+          <div>
+            <h1 id="share-card-title" className="text-base font-extrabold text-white">
+              Share Your Zilla Victory Card
+            </h1>
+            <p className="text-[11px] text-[#BABABA]">Ready for Facebook Feed &amp; Messenger Story</p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close share card modal"
+            className="p-1.5 rounded-md text-[#BABABA] hover:text-white hover:bg-[#383531] cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Format switcher */}
+        <div className="px-4 pt-3 flex items-center justify-center gap-2">
+          <button
+            type="button"
+            onClick={() => setFormat("square")}
+            className={`px-3.5 py-1.5 rounded-md text-xs font-bold border transition-colors cursor-pointer ${
+              format === "square"
+                ? "bg-[#81B64C]/22 border-[#81B64C] text-white"
+                : "bg-[#201E1B] border-[#3F3D38] text-[#BABABA] hover:text-white"
+            }`}
+          >
+            1:1 Facebook Post
+          </button>
+          <button
+            type="button"
+            onClick={() => setFormat("story")}
+            className={`px-3.5 py-1.5 rounded-md text-xs font-bold border transition-colors cursor-pointer ${
+              format === "story"
+                ? "bg-[#81B64C]/22 border-[#81B64C] text-white"
+                : "bg-[#201E1B] border-[#3F3D38] text-[#BABABA] hover:text-white"
+            }`}
+          >
+            9:16 Story
+          </button>
+        </div>
+
+        {/* Preview Stage */}
+        <div className="p-4 overflow-y-auto dabaru-scroll flex justify-center">
+          <div
+            ref={cardRef}
+            className={`relative overflow-hidden rounded-xl border border-[#494640] text-white flex flex-col justify-between ${
+              format === "square"
+                ? "w-[360px] h-[360px] sm:w-[400px] sm:h-[400px] p-4"
+                : "w-[270px] h-[480px] sm:w-[292px] sm:h-[520px] p-4"
+            }`}
+            style={{
+              background:
+                "radial-gradient(circle at top right, rgba(129,182,76,0.28) 0%, #262421 48%, #1C1A17 100%)",
+            }}
+          >
+            {/* Brand header */}
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-md bg-[#81B64C] flex items-center justify-center shadow-[0_2px_0_#45753C]">
+                  <Swords className="w-4 h-4 text-white" />
+                </div>
+                <div>
+                  <div className="font-extrabold text-sm leading-none tracking-tight">
+                    DABARU <span className="font-bangla text-[#F5B731] font-bold">দাবারু</span>
+                  </div>
+                  <div className="font-bangla text-[9px] text-[#BABABA] leading-tight mt-0.5">
+                    ৬৪ ঘর, ৬৪ জেলা
+                  </div>
+                </div>
+              </div>
+              <span className="px-2 py-0.5 rounded bg-[#302E2B] border border-[#4A4741] font-mono text-[10px] font-bold text-[#F5B731]">
+                {timeControl}
+              </span>
+            </div>
+
+            {/* Verdict + ELO banner */}
+            <div className="text-center my-1">
+              <div
+                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold tracking-widest uppercase mb-1 ${
+                  isWin
+                    ? "bg-[#81B64C] text-white"
+                    : isDraw
+                      ? "bg-[#F5B731] text-[#1C1A17]"
+                      : "bg-[#E02828] text-white"
+                }`}
+              >
+                <Trophy className="w-3 h-3" /> {verdict} · {reasonLabel}
+              </div>
+              <div className="text-lg sm:text-xl font-black tracking-tight leading-tight">
+                <span className={impact.zillaDelta >= 0 ? "text-[#9AE05E]" : "text-[#FF8585]"}>
+                  {zillaDeltaText}
+                </span>{" "}
+                for <span className="text-[#F5B731]">{playerZilla.name}</span>
+              </div>
+              <div className="text-[11px] text-[#D4D2CC] mt-0.5">
+                {playerName} vs {opponentName} ({opponentZillaName})
+              </div>
+            </div>
+
+            {/* Middle visual: Final Board + Gold-Highlighted Bangladesh Map */}
+            {format === "square" ? (
+              <div className="grid grid-cols-[1.15fr_0.85fr] gap-3 items-center my-1">
+                <div className="aspect-square w-full shadow-lg">
+                  <StaticMiniBoard fen={finalFen} orientation={playerColor} lastMove={lastMove} />
+                </div>
+                <div className="flex flex-col items-center justify-center bg-[#1C1A17]/75 rounded-lg border border-[#3F3D38] p-2 h-full">
+                  <MiniBangladeshMap highlightZillaId={playerZilla.id} className="w-full max-h-[145px]" />
+                  <div className="mt-1 text-center">
+                    <div className="text-[10px] font-bold text-[#F5B731]">
+                      Rank #{impact.newRank}
+                      {impact.rankDelta > 0 && (
+                        <span className="text-[#9AE05E] ml-1">▲{impact.rankDelta}</span>
+                      )}
+                    </div>
+                    <div className="font-mono text-[10px] text-[#BABABA]">
+                      {impact.newZillaElo} Zilla ELO
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-col items-center gap-2.5 my-1">
+                <div className="w-[186px] h-[186px] shadow-xl">
+                  <StaticMiniBoard fen={finalFen} orientation={playerColor} lastMove={lastMove} />
+                </div>
+                <div className="flex items-center justify-center gap-3 w-full bg-[#1C1A17]/80 rounded-lg border border-[#3F3D38] px-3 py-2">
+                  <MiniBangladeshMap highlightZillaId={playerZilla.id} className="w-16 h-20 shrink-0" />
+                  <div className="text-left">
+                    <div className="text-[10px] uppercase tracking-wider text-[#BABABA]">
+                      64-Zilla Standing
+                    </div>
+                    <div className="text-base font-black text-[#F5B731] leading-tight">
+                      #{impact.newRank} {playerZilla.name}
+                    </div>
+                    <div className="font-bangla text-xs text-[#D4D2CC]">{playerZilla.bnName}</div>
+                    <div className="font-mono text-[11px] font-bold text-[#9AE05E]">
+                      {impact.newZillaElo} ELO{" "}
+                      {impact.rankDelta > 0 ? `(▲${impact.rankDelta})` : ""}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Footer CTA */}
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/10">
+              <div className="flex items-center gap-1 text-[10px] font-bold text-[#E5E3DE]">
+                <Shield className="w-3.5 h-3.5 text-[#81B64C]" />
+                Defend Your Zilla on Dabaru
+              </div>
+              <div className="font-bangla text-[10px] font-bold text-[#F5B731]">
+                তোমার জেলার মান বাঁচাও!
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {errorMsg && (
+          <p className="px-4 pb-2 text-center text-xs text-[#FF8585]">{errorMsg}</p>
+        )}
+
+        {/* Download CTA */}
+        <div className="p-4 bg-[#201E1B] border-t border-[#3F3D38] flex items-center gap-2">
+          <button
+            type="button"
+            disabled={downloading}
+            onClick={handleDownload}
+            className="btn-chess-primary flex-1 py-2.5 rounded-lg font-extrabold text-sm flex items-center justify-center gap-2 cursor-pointer"
+          >
+            {downloaded ? (
+              <>
+                <Check className="w-4 h-4" /> Saved PNG!
+              </>
+            ) : (
+              <>
+                <Download className="w-4 h-4" /> {downloading ? "Rendering..." : "Download Share Card"}
+              </>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="btn-chess-secondary px-4 py-2.5 rounded-lg text-sm font-bold cursor-pointer"
+          >
+            Done
+          </button>
+        </div>
+      </div>
+    </dialog>
+  );
+}

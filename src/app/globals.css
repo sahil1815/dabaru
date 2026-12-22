@@ -1,0 +1,184 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-jakarta), var(--font-bangla), ui-sans-serif, system-ui, sans-serif;
+  --font-bangla: var(--font-bangla), var(--font-jakarta), sans-serif;
+  --font-mono: var(--font-mono), ui-monospace, SFMono-Regular, monospace;
+
+  --color-chess-bg: #302E2B;
+  --color-chess-surface: #262421;
+  --color-chess-elevated: #383531;
+  --color-chess-border: #3F3D38;
+  --color-chess-muted: #BABABA;
+  --color-chess-green: #81B64C;
+  --color-chess-green-hover: #95BB4A;
+  --color-chess-green-lip: #45753C;
+  --color-board-light: #EEEED2;
+  --color-board-dark: #769656;
+  --color-board-hl-light: #F6F669;
+  --color-board-hl-dark: #BACA2B;
+  --color-check-red: #E02828;
+}
+
+:root {
+  color-scheme: dark;
+  --bg-main: #302E2B;
+  --bg-panel: #262421;
+  --bg-elevated: #383531;
+  --border-subtle: #3F3D38;
+  --accent-green: #81B64C;
+  --accent-green-hover: #95BB4A;
+  --accent-green-lip: #45753C;
+  --text-primary: #FFFFFF;
+  --text-muted: #BABABA;
+}
+
+html,
+body {
+  background-color: #302E2B;
+  color: #FFFFFF;
+  font-family: var(--font-sans);
+  overscroll-behavior-y: contain;
+}
+
+.font-bangla {
+  font-family: var(--font-bangla), var(--font-sans);
+}
+
+/* Chess.com signature 3D button */
+.btn-chess-primary {
+  background-color: #81B64C;
+  color: #FFFFFF;
+  box-shadow: 0 4px 0 0 #45753C;
+  transition: background-color 120ms ease, transform 80ms ease, box-shadow 80ms ease;
+}
+.btn-chess-primary:hover:not(:disabled) {
+  background-color: #95BB4A;
+}
+.btn-chess-primary:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 2px 0 0 #45753C;
+}
+.btn-chess-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-chess-secondary {
+  background-color: #383531;
+  color: #FFFFFF;
+  box-shadow: 0 3px 0 0 #201E1B;
+  transition: background-color 120ms ease, transform 80ms ease, box-shadow 80ms ease;
+}
+.btn-chess-secondary:hover:not(:disabled) {
+  background-color: #45423D;
+}
+.btn-chess-secondary:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: 0 2px 0 0 #201E1B;
+}
+
+/* Native <dialog> scroll containment (Modern Web Guidance) */
+dialog:modal {
+  overscroll-behavior: contain;
+  margin: auto;
+  padding: 0;
+  border: none;
+  background: transparent;
+  max-width: calc(100vw - 1.5rem);
+  max-height: calc(100dvh - 1.5rem);
+}
+dialog::backdrop {
+  background-color: rgba(15, 14, 12, 0.78);
+  backdrop-filter: blur(4px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Marquee animation for Live Drama Ticker */
+@keyframes dabaru-marquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.ticker-track {
+  display: flex;
+  width: max-content;
+  animation: dabaru-marquee 38s linear infinite;
+}
+.ticker-track:hover {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ticker-track {
+    animation: none;
+  }
+}
+
+/* Low-time clock pulse */
+@keyframes clock-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(224, 40, 40, 0.55);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(224, 40, 40, 0);
+  }
+}
+.clock-danger {
+  animation: clock-pulse 1s ease-in-out infinite;
+}
+
+/* Reaction pop-in */
+@keyframes reaction-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.86);
+  }
+  15% {
+    opacity: 1;
+    transform: translateY(0) scale(1.04);
+  }
+  25% {
+    transform: translateY(0) scale(1);
+  }
+  85% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.95);
+  }
+}
+.animate-reaction {
+  animation: reaction-pop 3s ease-out forwards;
+}
+
+/* Smooth board touch lock */
+.chess-board-surface {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Custom subtle scrollbars */
+.dabaru-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.dabaru-scroll::-webkit-scrollbar-track {
+  background: #201E1B;
+}
+.dabaru-scroll::-webkit-scrollbar-thumb {
+  background: #48453F;
+  border-radius: 999px;
+}
+.dabaru-scroll::-webkit-scrollbar-thumb:hover {
+  background: #5E5A53;
+}

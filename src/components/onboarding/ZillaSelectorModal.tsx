@@ -1,0 +1,283 @@
+"use client";
+
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Dices, MapPin, Search, Shield, Swords, Zap, Clock, X } from "lucide-react";
+import { getDistrictById, POPULAR_DISTRICT_IDS, searchDistricts } from "@/data/districts";
+import { generateDefaultHandle } from "@/data/rivals";
+import { TIME_CONTROLS, useDabaru, type TimeControlId } from "@/lib/leaderboardStore";
+
+interface ZillaSelectorModalProps {
+  open: boolean;
+  canClose: boolean;
+  onClose: () => void;
+  onConfirmAndPlay?: (zillaId: string, nickname: string, tc: TimeControlId) => void;
+}
+
+export function ZillaSelectorModal({
+  open,
+  canClose,
+  onClose,
+  onConfirmAndPlay,
+}: ZillaSelectorModalProps) {
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const { profile, rankedZillas, completeOnboarding } = useDabaru();
+
+  const [selectedZillaId, setSelectedZillaId] = useState(profile.zillaId);
+  const [nickname, setNickname] = useState(profile.nickname);
+  const [tc, setTc] = useState<TimeControlId>(profile.preferredTimeControl);
+  const [search, setSearch] = useState("");
+
+  useEffect(() => {
+    if (open) {
+      setSelectedZillaId(profile.zillaId);
+      setNickname(profile.nickname);
+      setTc(profile.preferredTimeControl);
+      setSearch("");
+    }
+  }, [open, profile.zillaId, profile.nickname, profile.preferredTimeControl]);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (open && !dialog.open) {
+      dialog.showModal();
+    } else if (!open && dialog.open) {
+      dialog.close();
+    }
+  }, [open]);
+
+  const rankedById = useMemo(() => {
+    const map: Record<string, { rank: number; elo: number }> = {};
+    for (const z of rankedZillas) map[z.id] = { rank: z.rank, elo: z.elo };
+    return map;
+  }, [rankedZillas]);
+
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  const filteredDistricts = useMemo(() => searchDistricts(search), [search]);
+  const selectedDistrict = getDistrictById(selectedZillaId);
+
+  const selectZillaAndScroll = (id: string) => {
+    const d = getDistrictById(id);
+    setSelectedZillaId(id);
+    if (!profile.onboarded) {
+      setNickname(generateDefaultHandle(d.name));
+    }
+    window.setTimeout(() => {
+      const btn = gridRef.current?.querySelector(`[data-zilla-id="${id}"]`);
+      btn?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }, 30);
+  };
+
+  const handleRandomName = () => {
+    setNickname(generateDefaultHandle(selectedDistrict.name));
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const finalName = nickname.trim() || generateDefaultHandle(selectedDistrict.name);
+    completeOnboarding(selectedZillaId, finalName, tc);
+    onClose();
+    onConfirmAndPlay?.(selectedZillaId, finalName, tc);
+  };
+
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-labelledby="zilla-modal-title"
+      onCancel={(e) => {
+        if (!canClose) e.preventDefault();
+        else onClose();
+      }}
+      className="w-[min(520px,calc(100vw-1.25rem))] rounded-xl bg-[#262421] text-white shadow-[0_24px_64px_rgba(0,0,0,0.72)] border border-[#3F3D38] overflow-hidden"
+    >
+      <form onSubmit={handleSubmit} className="flex flex-col max-h-[calc(100dvh-2rem)]">
+        {/* Header */}
+        <div className="px-5 pt-5 pb-3 border-b border-[#3F3D38] flex items-start justify-between gap-3 bg-[#201E1B]">
+          <div>
+            <div className="inline-flex items-center gap-1.5 text-[#81B64C] text-[11px] font-bold uppercase tracking-wider mb-1">
+              <Shield className="w-3.5 h-3.5" /> Zero-Login Instant Play
+            </div>
+            <h1 id="zilla-modal-title" className="text-xl font-extrabold tracking-tight text-white">
+              Choose Your Zilla <span className="font-bangla text-[#F5B731]">· ৬৪ জেলা</span>
+            </h1>
+            <p className="font-bangla text-xs text-[#BABABA] mt-0.5">
+              ৬৪ ঘর, ৬৪ জেলা — তোমার জেলার মান বাঁচাও!
+            </p>
+          </div>
+          {canClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close selector"
+              className="p-1.5 rounded-md text-[#BABABA] hover:text-white hover:bg-[#383531] transition-colors cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          )}
+        </div>
+
+        {/* Body */}
+        <div className="p-4 sm:p-5 overflow-y-auto dabaru-scroll flex flex-col gap-4">
+          {/* Quick-pick popular districts */}
+          <div>
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-[#BABABA] mb-1.5">
+              Popular Districts
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {POPULAR_DISTRICT_IDS.map((id) => {
+                const d = getDistrictById(id);
+                const active = selectedZillaId === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => selectZillaAndScroll(id)}
+                    className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer border ${
+                      active
+                        ? "bg-[#F5B731] text-[#1A1815] border-[#F5B731]"
+                        : "bg-[#302E2B] text-[#E5E3DE] border-[#3F3D38] hover:border-[#81B64C]"
+                    }`}
+                  >
+                    {d.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Searchable 64-Zilla Grid */}
+          <div>
+            <div className="relative mb-2">
+              <Search className="w-4 h-4 text-[#BABABA] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                autoFocus
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search any of 64 Zillas (e.g. Noakhali, কুমিল্লা, Jessore)..."
+                aria-label="Search Bangladesh Zilla"
+                className="w-full pl-9 pr-3 py-2 rounded-lg bg-[#201E1B] border border-[#3F3D38] text-sm text-white placeholder:text-[#888580] focus:outline-none focus:border-[#81B64C]"
+              />
+            </div>
+
+            <div ref={gridRef} className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-[168px] overflow-y-auto dabaru-scroll p-1 bg-[#201E1B] rounded-lg border border-[#3F3D38]">
+              {filteredDistricts.map((d) => {
+                const active = selectedZillaId === d.id;
+                const info = rankedById[d.id];
+                return (
+                  <button
+                    key={d.id}
+                    data-zilla-id={d.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedZillaId(d.id);
+                      if (!profile.onboarded) {
+                        setNickname(generateDefaultHandle(d.name));
+                      }
+                    }}
+                    className={`text-left px-2.5 py-2 rounded-md border transition-colors cursor-pointer ${
+                      active
+                        ? "bg-[#81B64C]/22 border-[#81B64C] text-white"
+                        : "bg-[#262421] border-transparent hover:border-[#4A4741] text-[#E5E3DE]"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-xs font-bold truncate">{d.name}</span>
+                      {info && (
+                        <span className="text-[10px] font-mono text-[#F5B731] shrink-0">
+                          #{info.rank}
+                        </span>
+                      )}
+                    </div>
+                    <div className="font-bangla text-[10px] text-[#BABABA] truncate">
+                      {d.bnName}
+                    </div>
+                  </button>
+                );
+              })}
+              {filteredDistricts.length === 0 && (
+                <div className="col-span-full py-4 text-center text-xs text-[#BABABA]">
+                  No district found for &ldquo;{search}&rdquo;
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Nickname input + Random dice */}
+          <div>
+            <label htmlFor="dabaru-nick" className="block text-[11px] font-semibold uppercase tracking-wider text-[#BABABA] mb-1.5">
+              Player Handle (Optional)
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                id="dabaru-nick"
+                type="text"
+                maxLength={22}
+                value={nickname}
+                onChange={(e) => setNickname(e.target.value)}
+                placeholder={`${selectedDistrict.name.replace(/\s+/g, "")}Knight99`}
+                className="flex-1 px-3 py-2 rounded-lg bg-[#201E1B] border border-[#3F3D38] text-sm text-white placeholder:text-[#787570] focus:outline-none focus:border-[#81B64C]"
+              />
+              <button
+                type="button"
+                onClick={handleRandomName}
+                title="Generate random chess handle"
+                className="btn-chess-secondary px-3 py-2 rounded-lg flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
+              >
+                <Dices className="w-4 h-4 text-[#F5B731]" />
+                <span className="hidden sm:inline">Random</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Time Control selector */}
+          <div>
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-[#BABABA] mb-1.5">
+              Default Time Control
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {(["1+0", "3+0"] as TimeControlId[]).map((id) => {
+                const cfg = TIME_CONTROLS[id];
+                const active = tc === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setTc(id)}
+                    className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg border font-bold text-sm transition-all cursor-pointer ${
+                      active
+                        ? "bg-[#81B64C]/20 border-[#81B64C] text-white"
+                        : "bg-[#201E1B] border-[#3F3D38] text-[#BABABA] hover:text-white"
+                    }`}
+                  >
+                    {id === "1+0" ? (
+                      <Zap className={`w-4 h-4 ${active ? "text-[#F5B731]" : ""}`} />
+                    ) : (
+                      <Clock className={`w-4 h-4 ${active ? "text-[#81B64C]" : ""}`} />
+                    )}
+                    <span>{cfg.label}</span>
+                    <span className="text-xs font-normal opacity-85">{cfg.modeName}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* Footer CTA */}
+        <div className="px-5 py-4 bg-[#201E1B] border-t border-[#3F3D38]">
+          <button
+            type="submit"
+            className="btn-chess-primary w-full py-3 rounded-lg font-extrabold text-base flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <Swords className="w-5 h-5" />
+            <span className="flex items-center gap-1.5">
+              <MapPin className="w-4 h-4 text-[#FFF5CC]" />
+              {canClose ? `Save & Play for ${selectedDistrict.name}` : `Play for ${selectedDistrict.name}`}
+            </span>
+          </button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
