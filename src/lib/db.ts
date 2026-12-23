@@ -43,6 +43,8 @@ export function getPool(): Pool {
         maxIdle: 5,
         idleTimeout: 60_000,
         queueLimit: 0,
+        connectTimeout: 10_000,
+        enableKeepAlive: true,
         charset: "utf8mb4",
       });
     } else {
@@ -57,6 +59,8 @@ export function getPool(): Pool {
         maxIdle: 5,
         idleTimeout: 60_000,
         queueLimit: 0,
+        connectTimeout: 10_000,
+        enableKeepAlive: true,
         charset: "utf8mb4",
       });
     }

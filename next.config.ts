@@ -5,6 +5,9 @@ const nextConfig: NextConfig = {
   images: {
     unoptimized: true,
   },
+  outputFileTracingIncludes: {
+    "/api/stockfish/[file]": ["./public/stockfish/**/*"],
+  },
   async headers() {
     return [
       {
