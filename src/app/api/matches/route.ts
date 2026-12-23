@@ -1,0 +1,349 @@
+import { NextRequest, NextResponse } from "next/server";
+import { type RowDataPacket } from "mysql2/promise";
+import { DISTRICTS, DISTRICT_MAP } from "@/data/districts";
+import { calculatePersonalEloDelta, calculateZillaEloDelta, type MatchOutcome } from "@/lib/elo";
+import {
+  ensureSchema,
+  getDhakaDateString,
+  getPool,
+  isDbConfigured,
+  type DbDistrictRow,
+  type DbPlayerRow,
+  type DbTickerRow,
+} from "@/lib/db";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+function computeRanks(rows: DbDistrictRow[]) {
+  const sorted = [...rows].sort((a, b) => {
+    if (Number(b.elo) !== Number(a.elo)) return Number(b.elo) - Number(a.elo);
+    if (Number(b.wins) !== Number(a.wins)) return Number(b.wins) - Number(a.wins);
+    return a.name.localeCompare(b.name);
+  });
+  const rankMap = new Map<string, number>();
+  sorted.forEach((r, idx) => rankMap.set(r.id, idx + 1));
+  return { sorted, rankMap };
+}
+
+export async function POST(req: NextRequest) {
+  if (!isDbConfigured()) {
+    return NextResponse.json({ ok: false, dbConnected: false }, { status: 503 });
+  }
+
+  const body = (await req.json()) as {
+    playerId?: string;
+    playerName?: string;
+    playerZillaId?: string;
+    opponentName?: string;
+    opponentZillaId?: string;
+    opponentElo?: number;
+    isAI?: boolean;
+    timeControl?: string;
+    outcome?: MatchOutcome;
+    reason?: string;
+    movesCount?: number;
+    finalFen?: string;
+  };
+
+  const playerId = typeof body.playerId === "string" ? body.playerId.trim().slice(0, 64) : "";
+  const playerZillaId =
+    typeof body.playerZillaId === "string" && DISTRICT_MAP[body.playerZillaId]
+      ? body.playerZillaId
+      : "dhaka";
+  const opponentZillaId =
+    typeof body.opponentZillaId === "string" && DISTRICT_MAP[body.opponentZillaId]
+      ? body.opponentZillaId
+      : playerZillaId === "dhaka"
+        ? "noakhali"
+        : "dhaka";
+  const outcome: MatchOutcome =
+    body.outcome === "win" || body.outcome === "loss" || body.outcome === "draw"
+      ? body.outcome
+      : "draw";
+  const tc = body.timeControl === "3+0" ? "3+0" : "1+0";
+  const opponentElo = Math.max(400, Math.min(2800, Math.round(Number(body.opponentElo) || 1200)));
+  const playerName =
+    (typeof body.playerName === "string" ? body.playerName.trim().slice(0, 22) : "") ||
+    `${DISTRICT_MAP[playerZillaId].name}Player`;
+  const opponentName =
+    (typeof body.opponentName === "string" ? body.opponentName.trim().slice(0, 22) : "") || "Rival";
+  const reason = (typeof body.reason === "string" ? body.reason.trim().slice(0, 48) : "") || "Finished";
+  const movesCount = Math.max(0, Math.min(500, Math.round(Number(body.movesCount) || 0)));
+  const finalFen = (typeof body.finalFen === "string" ? body.finalFen.trim().slice(0, 128) : "") || "";
+  const isAI = body.isAI === false ? 0 : 1;
+
+  if (!playerId) {
+    return NextResponse.json({ ok: false, error: "Missing playerId" }, { status: 400 });
+  }
+
+  await ensureSchema();
+  const pool = getPool();
+  const conn = await pool.getConnection();
+  const today = getDhakaDateString();
+
+  try {
+    await conn.beginTransaction();
+
+    // Ensure player row exists and lock it
+    await conn.query(
+      `INSERT IGNORE INTO players (id, nickname, zilla_id, personal_elo, win_streak, best_streak, today_zilla_elo, today_date, wins, losses, draws, preferred_tc)
+       VALUES (?, ?, ?, 1200, 0, 0, 0, ?, 0, 0, 0, ?)`,
+      [playerId, playerName, playerZillaId, today, tc]
+    );
+
+    const [pRows] = await conn.query<DbPlayerRow[]>(
+      `SELECT id, nickname, zilla_id, personal_elo, win_streak, best_streak,
+              today_zilla_elo, today_date, wins, losses, draws, preferred_tc
+       FROM players WHERE id = ? FOR UPDATE`,
+      [playerId]
+    );
+    const player = pRows[0];
+
+    const [dRows] = await conn.query<DbDistrictRow[]>(
+      "SELECT id, name, bn_name, division, code, elo, wins, losses, draws, prev_rank FROM districts FOR UPDATE"
+    );
+
+    const { sorted: beforeSorted, rankMap: beforeRanks } = computeRanks(dRows);
+    const pZilla = dRows.find((d) => d.id === playerZillaId) ?? dRows[0];
+    const oZilla = dRows.find((d) => d.id === opponentZillaId) ?? dRows[1];
+
+    const oldRank = beforeRanks.get(pZilla.id) ?? 1;
+    const prevStreak = Number(player.win_streak);
+    const nextStreak = outcome === "win" ? prevStreak + 1 : 0;
+    const prevBestStreak = Number(player.best_streak);
+    const nextBestStreak = Math.max(prevBestStreak, nextStreak);
+    const prevPersonalElo = Number(player.personal_elo);
+
+    const personalDelta = calculatePersonalEloDelta(prevPersonalElo, opponentElo, outcome);
+    const newPersonalElo = Math.max(400, prevPersonalElo + personalDelta);
+
+    const zillaDelta = calculateZillaEloDelta(
+      Number(pZilla.elo),
+      Number(oZilla.elo),
+      outcome,
+      nextStreak
+    );
+    const oppZillaDelta =
+      outcome === "win"
+        ? -Math.max(4, Math.round(zillaDelta * 0.65))
+        : outcome === "loss"
+          ? Math.max(5, Math.round(Math.abs(zillaDelta) * 0.8))
+          : -zillaDelta;
+
+    const baseToday = player.today_date === today ? Number(player.today_zilla_elo) : 0;
+    const nextToday = baseToday + zillaDelta;
+
+    // Update player row
+    await conn.query(
+      `UPDATE players
+       SET nickname = ?, zilla_id = ?, personal_elo = ?, win_streak = ?, best_streak = ?,
+           today_zilla_elo = ?, today_date = ?,
+           wins = wins + ?, losses = losses + ?, draws = draws + ?,
+           preferred_tc = ?
+       WHERE id = ?`,
+      [
+        playerName,
+        playerZillaId,
+        newPersonalElo,
+        nextStreak,
+        nextBestStreak,
+        nextToday,
+        today,
+        outcome === "win" ? 1 : 0,
+        outcome === "loss" ? 1 : 0,
+        outcome === "draw" ? 1 : 0,
+        tc,
+        playerId,
+      ]
+    );
+
+    // Snapshot previous ranks across all districts before applying new ELO deltas
+    for (const d of beforeSorted) {
+      const r = beforeRanks.get(d.id) ?? 32;
+      if (Number(d.prev_rank) !== r) {
+        await conn.query("UPDATE districts SET prev_rank = ? WHERE id = ?", [r, d.id]);
+      }
+    }
+
+    // Apply ELO & W/L/D to player's Zilla
+    const newPlayerZillaElo = Math.max(800, Number(pZilla.elo) + zillaDelta);
+    await conn.query(
+      `UPDATE districts
+       SET elo = ?, wins = wins + ?, losses = losses + ?, draws = draws + ?
+       WHERE id = ?`,
+      [
+        newPlayerZillaElo,
+        outcome === "win" ? 1 : 0,
+        outcome === "loss" ? 1 : 0,
+        outcome === "draw" ? 1 : 0,
+        pZilla.id,
+      ]
+    );
+
+    // Apply ELO & W/L/D to opponent's Zilla if distinct
+    if (oZilla.id !== pZilla.id) {
+      const newOppZillaElo = Math.max(800, Number(oZilla.elo) + oppZillaDelta);
+      await conn.query(
+        `UPDATE districts
+         SET elo = ?, wins = wins + ?, losses = losses + ?, draws = draws + ?
+         WHERE id = ?`,
+        [
+          newOppZillaElo,
+          outcome === "loss" ? 1 : 0,
+          outcome === "win" ? 1 : 0,
+          outcome === "draw" ? 1 : 0,
+          oZilla.id,
+        ]
+      );
+    }
+
+    // Recompute ranks after update
+    const [afterRows] = await conn.query<DbDistrictRow[]>(
+      "SELECT id, name, bn_name, division, code, elo, wins, losses, draws, prev_rank FROM districts"
+    );
+    const { rankMap: afterRanks } = computeRanks(afterRows);
+    const newRank = afterRanks.get(pZilla.id) ?? oldRank;
+
+    let overtakenName: string | null = null;
+    if (newRank < oldRank) {
+      const passed = beforeSorted.find((z) => (beforeRanks.get(z.id) ?? 0) === newRank);
+      if (passed && passed.id !== pZilla.id) {
+        overtakenName = passed.name;
+      }
+    }
+
+    // Insert real match record
+    await conn.query(
+      `INSERT INTO matches
+       (player_id, player_name, player_zilla_id, opponent_name, opponent_zilla_id, opponent_elo,
+        is_ai, time_control, outcome, reason, personal_delta, zilla_delta, moves_count, final_fen)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        playerId,
+        playerName,
+        pZilla.id,
+        opponentName,
+        oZilla.id,
+        opponentElo,
+        isAI,
+        tc,
+        outcome,
+        reason,
+        personalDelta,
+        zillaDelta,
+        movesCount,
+        finalFen,
+      ]
+    );
+
+    // Insert real ticker event
+    let tickerText: string;
+    let tickerType = "match";
+    if (overtakenName) {
+      tickerText = `🚨 ${pZilla.name} just passed ${overtakenName} for #${newRank} after ${playerName}'s win!`;
+      tickerType = "overtake";
+    } else if (outcome === "win" && nextStreak >= 3) {
+      tickerText = `🔥 ${playerName} is on a ${nextStreak}-game streak for ${pZilla.name} (+${zillaDelta} ELO)!`;
+      tickerType = "streak";
+    } else if (outcome === "win") {
+      tickerText = `⚔️ ${playerName} (${pZilla.name}) defeated ${opponentName} (${oZilla.name}) in ${tc} (+${zillaDelta} ELO)!`;
+    } else if (outcome === "loss") {
+      tickerText = `💥 ${opponentName} (${oZilla.name}) beat ${playerName} (${pZilla.name}) in ${tc}!`;
+      tickerType = "upset";
+    } else {
+      tickerText = `🤝 ${pZilla.name} and ${oZilla.name} fought to a draw in ${tc}!`;
+    }
+
+    await conn.query("INSERT INTO ticker_events (text, type) VALUES (?, ?)", [
+      tickerText.slice(0, 255),
+      tickerType,
+    ]);
+
+    await conn.commit();
+
+    // Fetch fresh summary to return atomically
+    const [sessionRows] = await pool.query<RowDataPacket[]>(
+      `SELECT zilla_id, COUNT(*) AS cnt FROM active_sessions
+       WHERE last_seen >= (NOW() - INTERVAL 60 SECOND) GROUP BY zilla_id`
+    );
+    const activeByZilla: Record<string, number> = {};
+    for (const r of sessionRows) activeByZilla[String(r.zilla_id)] = Number(r.cnt ?? 0);
+
+    const standings: Record<
+      string,
+      {
+        id: string;
+        elo: number;
+        wins: number;
+        losses: number;
+        draws: number;
+        prevRank: number;
+        activePlayers: number;
+      }
+    > = {};
+    const afterById = new Map(afterRows.map((r) => [r.id, r]));
+    for (const d of DISTRICTS) {
+      const row = afterById.get(d.id);
+      standings[d.id] = {
+        id: d.id,
+        elo: row ? Number(row.elo) : 1200,
+        wins: row ? Number(row.wins) : 0,
+        losses: row ? Number(row.losses) : 0,
+        draws: row ? Number(row.draws) : 0,
+        prevRank: row ? Number(row.prev_rank) : 32,
+        activePlayers: activeByZilla[d.id] ?? 0,
+      };
+    }
+
+    const [tickerRows] = await pool.query<DbTickerRow[]>(
+      "SELECT id, text, type, created_at FROM ticker_events ORDER BY id DESC LIMIT 18"
+    );
+    const [mcRows] = await pool.query<RowDataPacket[]>("SELECT COUNT(*) AS cnt FROM matches");
+
+    return NextResponse.json({
+      ok: true,
+      dbConnected: true,
+      impact: {
+        outcome,
+        personalDelta,
+        newPersonalElo,
+        zillaDelta,
+        newZillaElo: newPlayerZillaElo,
+        oldRank,
+        newRank,
+        rankDelta: oldRank - newRank,
+        opponentZillaId: oZilla.id,
+        opponentZillaDelta: oppZillaDelta,
+        overtakenName,
+      },
+      profile: {
+        nickname: playerName,
+        zillaId: playerZillaId,
+        personalElo: newPersonalElo,
+        winStreak: nextStreak,
+        bestStreak: nextBestStreak,
+        todayZillaElo: nextToday,
+        wins: Number(player.wins) + (outcome === "win" ? 1 : 0),
+        losses: Number(player.losses) + (outcome === "loss" ? 1 : 0),
+        draws: Number(player.draws) + (outcome === "draw" ? 1 : 0),
+        preferredTimeControl: tc,
+        onboarded: true,
+      },
+      standings,
+      ticker: tickerRows.map((t) => ({
+        id: `db-${t.id}`,
+        text: t.text,
+        type: t.type,
+        timestamp: new Date(t.created_at).getTime(),
+      })),
+      totalMatches: Number(mcRows[0]?.cnt ?? 0),
+    });
+  } catch (err) {
+    await conn.rollback();
+    console.error("[/api/matches] DB error:", err);
+    return NextResponse.json({ ok: false, error: "Failed to save match" }, { status: 500 });
+  } finally {
+    conn.release();
+  }
+}

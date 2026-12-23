@@ -58,6 +58,9 @@ interface LastMovePair {
 export function GameArena() {
   const {
     hydrated,
+    dbConnected,
+    playerId,
+    totalMatches,
     profile,
     onlineCount,
     updateProfile,
@@ -155,7 +158,7 @@ export function GameArena() {
   }, []);
 
   const finishGame = useCallback(
-    (outcome: MatchOutcome, reason: string) => {
+    async (outcome: MatchOutcome, reason: string) => {
       if (gameOverLockedRef.current) return;
       gameOverLockedRef.current = true;
       aiAbortRef.current?.abort();
@@ -168,12 +171,19 @@ export function GameArena() {
       else soundEngine.play("gameStart");
 
       const opp = opponent;
-      const impact = recordMatchResult(
+      setPostGameOpen(false);
+      const impact = await recordMatchResult(
         outcome,
         opp?.elo ?? profile.personalElo,
         opp?.zillaId ?? "noakhali",
         opp?.nickname ?? "Rival",
-        activeTc
+        activeTc,
+        {
+          reason,
+          movesCount: chessRef.current.history().length,
+          finalFen: chessRef.current.fen(),
+          isAI: opp?.isAI ?? true,
+        }
       );
       setMatchImpact(impact);
       setPostGameOpen(true);
@@ -451,7 +461,7 @@ export function GameArena() {
 
       const z = getRankedZilla(zillaIdOverride ?? profile.zillaId);
       const summary: PlayerSummary = {
-        id: `local-${profile.zillaId}`,
+        id: playerId || `local-${profile.zillaId}`,
         nickname: nicknameOverride ?? profile.nickname,
         zillaId: z.id,
         zillaName: z.name,
@@ -487,6 +497,7 @@ export function GameArena() {
       profile.nickname,
       profile.personalElo,
       profile.winStreak,
+      playerId,
       applyRemoteMove,
       showOpponentReaction,
       finishGame,
@@ -508,10 +519,10 @@ export function GameArena() {
     const code = params.get("challenge");
     if (!code) return;
     challengeHandledRef.current = true;
-    const z = getRankedZilla(profile.zillaId);
-    const summary: PlayerSummary = {
-      id: `local-${z.id}`,
-      nickname: profile.nickname,
+      const z = getRankedZilla(profile.zillaId);
+      const summary: PlayerSummary = {
+        id: playerId || `local-${z.id}`,
+        nickname: profile.nickname,
       zillaId: z.id,
       zillaName: z.name,
       zillaBnName: z.bnName,
@@ -640,7 +651,7 @@ export function GameArena() {
     const z = getDistrictById(profile.zillaId);
     const code = matchmakingProvider.createFriendRoom(
       {
-        id: `local-${z.id}`,
+        id: playerId || `local-${z.id}`,
         nickname: profile.nickname,
         zillaId: z.id,
         zillaName: z.name,
@@ -657,7 +668,7 @@ export function GameArena() {
     setCopiedChallenge(true);
     showToast("1v1 Challenge link copied! Paste in Messenger.");
     window.setTimeout(() => setCopiedChallenge(false), 2600);
-  }, [profile, queueTc, showToast]);
+  }, [profile, queueTc, playerId, showToast]);
 
   const handleResign = useCallback(() => {
     if (phase !== "playing") return;
@@ -783,10 +794,18 @@ export function GameArena() {
             <span className="text-[#BABABA]">for {playerZilla.name} today</span>
           </div>
 
-          {/* Online counter */}
-          <div className="hidden sm:flex items-center gap-1 px-2 py-1 rounded-md bg-[#201E1B] border border-[#3F3D38] text-[11px] text-[#D4D2CC]">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#81B64C]" />
+          {/* Online counter + Live DB indicator */}
+          <div
+            className="hidden sm:flex items-center gap-1.5 px-2 py-1 rounded-md bg-[#201E1B] border border-[#3F3D38] text-[11px] text-[#D4D2CC]"
+            title={dbConnected ? `Connected to live MySQL (${totalMatches} matches played)` : "Local mode"}
+          >
+            <span className={`w-1.5 h-1.5 rounded-full ${dbConnected ? "bg-[#81B64C]" : "bg-[#F5B731]"}`} />
             <span className="font-mono font-bold">{onlineCount}</span>
+            {dbConnected && (
+              <span className="text-[9px] font-bold uppercase tracking-wider text-[#81B64C] pl-1 border-l border-[#3F3D38]">
+                Live DB
+              </span>
+            )}
           </div>
 
           {/* Zilla Profile Trigger */}

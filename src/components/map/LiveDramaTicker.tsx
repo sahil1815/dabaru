@@ -5,8 +5,27 @@ import { Radio } from "lucide-react";
 import { useDabaru } from "@/lib/leaderboardStore";
 
 export function LiveDramaTicker() {
-  const { ticker } = useDabaru();
-  const items = ticker.slice(0, 10);
+  const { ticker, totalMatches } = useDabaru();
+  const items =
+    ticker.length > 0
+      ? ticker.slice(0, 12)
+      : [
+          {
+            id: "empty-1",
+            text:
+              totalMatches === 0
+                ? "⚔️ Live 64-Zilla Arena is open — play the first match to put your district on top!"
+                : "🏆 Every real match updates Bangladesh's 64-Zilla live ELO standings!",
+            type: "milestone" as const,
+            timestamp: 0,
+          },
+          {
+            id: "empty-2",
+            text: "৬৪ ঘর, ৬৪ জেলা — তোমার জেলার মান বাঁচাও!",
+            type: "milestone" as const,
+            timestamp: 0,
+          },
+        ];
 
   return (
     <div className="w-full bg-[#201E1B] border-b border-[#3F3D38] h-8 flex items-center overflow-hidden">

@@ -181,7 +181,7 @@ export function ZillaLeaderboard({
                       {z.elo}
                     </td>
                     <td className="py-2 pr-2.5 pl-1 text-right font-mono text-[#BABABA] tabular-nums">
-                      {z.winRate.toFixed(0)}%
+                      {z.totalGames > 0 ? `${z.winRate.toFixed(0)}%` : "—"}
                     </td>
                   </tr>
                 );

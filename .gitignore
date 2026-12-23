@@ -22,9 +22,6 @@ yarn-error.log*
 # local env files
 .env*
 
-# generated stockfish assets (recreated by postinstall/prebuild)
-/public/stockfish/
-
 # local scratch files
 /scout-prompt.md
 /seen-ideas.md

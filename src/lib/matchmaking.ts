@@ -1,8 +1,6 @@
-// Clean pluggable MatchmakingProvider interface.
-// Default implementation attempts real human peer discovery via BroadcastChannel across tabs
-// for 5–6.5 seconds, then seamlessly pairs against a realistic Bangladeshi Zilla rival AI
-// so the player never sits waiting in an empty lobby.
-// Swap in Supabase Realtime or PartyKit by implementing MatchmakingProvider.
+// Pluggable MatchmakingProvider supporting real cross-device MySQL matchmaking
+// via /api/matchmaking (with seamless 5.5s AI rival fallback so players never wait
+// in an empty lobby).
 
 import { type Color } from "chess.js";
 import { getDistrictById } from "@/data/districts";
@@ -64,17 +62,6 @@ export interface MatchmakingProvider {
   cleanup(): void;
 }
 
-type ChannelMsg =
-  | { kind: "seek"; seekId: string; player: PlayerSummary; timeControl: TimeControlId }
-  | { kind: "accept"; seekId: string; roomId: string; hostColor: Color; host: PlayerSummary; timeControl: TimeControlId }
-  | { kind: "move"; move: RemoteMovePayload; senderId: string }
-  | { kind: "reaction"; roomId: string; chip: ReactionChip; senderId: string }
-  | { kind: "resign"; roomId: string; senderId: string }
-  | { kind: "friend_join"; roomId: string; guest: PlayerSummary; timeControl: TimeControlId }
-  | { kind: "friend_accept"; roomId: string; host: PlayerSummary; guestColor: Color; timeControl: TimeControlId };
-
-const MATCH_CHANNEL = "dabaru_matchmaking_v1";
-
 export function encodeChallengeParam(roomCode: string, zillaId: string, tc: TimeControlId, name: string): string {
   const safeName = encodeURIComponent(name.slice(0, 18));
   return `${roomCode}_${zillaId}_${tc}_${safeName}`;
@@ -95,30 +82,74 @@ export function decodeChallengeParam(raw: string): {
   return { roomCode, zillaId, timeControl: tc, hostName };
 }
 
-export class LocalHybridMatchmakingProvider implements MatchmakingProvider {
-  private channel: BroadcastChannel | null = null;
-  private senderId = `p-${Math.random().toString(36).slice(2, 10)}`;
+export class ApiMatchmakingProvider implements MatchmakingProvider {
   private activeRoomId: string | null = null;
+  private activePlayerId: string | null = null;
+  private pollTimer: number | null = null;
+  private seenMoves = 0;
+  private seenReactionTs = 0;
   private callbacks: MatchmakingCallbacks = {};
 
-  private ensureChannel(): BroadcastChannel | null {
-    if (typeof window === "undefined" || !("BroadcastChannel" in window)) return null;
-    if (!this.channel) {
-      this.channel = new BroadcastChannel(MATCH_CHANNEL);
-      this.channel.onmessage = (ev) => this.handleMessage(ev.data as ChannelMsg);
+  private stopPolling() {
+    if (this.pollTimer !== null) {
+      window.clearInterval(this.pollTimer);
+      this.pollTimer = null;
     }
-    return this.channel;
   }
 
-  private handleMessage(msg: ChannelMsg) {
-    if (!this.activeRoomId) return;
-    if (msg.kind === "move" && msg.move.roomId === this.activeRoomId && msg.senderId !== this.senderId) {
-      this.callbacks.onRemoteMove?.(msg.move);
-    } else if (msg.kind === "reaction" && msg.roomId === this.activeRoomId && msg.senderId !== this.senderId) {
-      this.callbacks.onRemoteReaction?.(msg.chip);
-    } else if (msg.kind === "resign" && msg.roomId === this.activeRoomId && msg.senderId !== this.senderId) {
-      this.callbacks.onRemoteResign?.();
-    }
+  private startRoomPolling(roomId: string, playerId: string) {
+    this.stopPolling();
+    this.activeRoomId = roomId;
+    this.activePlayerId = playerId;
+    this.seenMoves = 0;
+    this.seenReactionTs = Date.now() - 1000;
+
+    this.pollTimer = window.setInterval(async () => {
+      if (!this.activeRoomId || !this.activePlayerId) return;
+      try {
+        const res = await fetch(
+          `/api/matchmaking?roomId=${encodeURIComponent(this.activeRoomId)}&playerId=${encodeURIComponent(
+            this.activePlayerId
+          )}&sinceMove=${this.seenMoves}&sinceReactionTs=${this.seenReactionTs}`,
+          { cache: "no-store" }
+        );
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          ok?: boolean;
+          totalMoves?: number;
+          newMoves?: Array<{ from: string; to: string; promotion?: string; clockMs: number }>;
+          newReactions?: Array<{ chip: ReactionChip; ts: number }>;
+          resignedByOpponent?: boolean;
+        };
+        if (!data.ok) return;
+        if (typeof data.totalMoves === "number" && data.totalMoves > this.seenMoves) {
+          this.seenMoves = data.totalMoves;
+        }
+        if (Array.isArray(data.newMoves)) {
+          for (const m of data.newMoves) {
+            this.callbacks.onRemoteMove?.({
+              roomId: this.activeRoomId,
+              from: m.from,
+              to: m.to,
+              promotion: m.promotion,
+              clockRemainingMs: m.clockMs,
+            });
+          }
+        }
+        if (Array.isArray(data.newReactions)) {
+          for (const r of data.newReactions) {
+            if (r.ts > this.seenReactionTs) this.seenReactionTs = r.ts;
+            this.callbacks.onRemoteReaction?.(r.chip);
+          }
+        }
+        if (data.resignedByOpponent) {
+          this.stopPolling();
+          this.callbacks.onRemoteResign?.();
+        }
+      } catch {
+        // ignore transient poll error
+      }
+    }, 900);
   }
 
   public findMatch(
@@ -128,9 +159,8 @@ export class LocalHybridMatchmakingProvider implements MatchmakingProvider {
     callbacks: MatchmakingCallbacks = {}
   ): Promise<MatchFoundPayload> {
     this.callbacks = callbacks;
-    const ch = this.ensureChannel();
-    const seekId = `seek-${Math.random().toString(36).slice(2, 9)}`;
-    const queueWindowMs = 5200 + Math.floor(Math.random() * 1400); // 5.2s – 6.6s
+    this.stopPolling();
+    const queueWindowMs = 5200 + Math.floor(Math.random() * 1200);
 
     return new Promise((resolve, reject) => {
       if (signal.aborted) {
@@ -139,95 +169,141 @@ export class LocalHybridMatchmakingProvider implements MatchmakingProvider {
       }
 
       let settled = false;
-      const statusTimers: number[] = [];
+      let waitingRoomId: string | null = null;
+      let queuePoll: number | null = null;
+      const timers: number[] = [];
 
-      const cleanupListeners = () => {
-        statusTimers.forEach((t) => window.clearTimeout(t));
+      const cleanupTimers = () => {
+        timers.forEach((t) => window.clearTimeout(t));
+        if (queuePoll !== null) window.clearInterval(queuePoll);
         signal.removeEventListener("abort", onAbort);
-        if (ch) {
-          ch.onmessage = (ev) => this.handleMessage(ev.data as ChannelMsg);
+      };
+
+      const cancelWaitingRoom = () => {
+        if (waitingRoomId) {
+          fetch("/api/matchmaking", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "cancel", roomId: waitingRoomId, playerId: player.id }),
+          }).catch(() => {});
+          waitingRoomId = null;
         }
       };
 
       const onAbort = () => {
         if (settled) return;
         settled = true;
-        cleanupListeners();
+        cleanupTimers();
+        cancelWaitingRoom();
         reject(new DOMException("Aborted", "AbortError"));
       };
 
       signal.addEventListener("abort", onAbort, { once: true });
 
       callbacks.onStatus?.(`Searching live ${timeControl} players across 64 Zillas...`);
-      statusTimers.push(
+      timers.push(
         window.setTimeout(() => {
-          if (!settled) callbacks.onStatus?.("Matching skill rating near " + player.elo + " ELO...");
+          if (!settled) callbacks.onStatus?.(`Matching skill rating near ${player.elo} ELO...`);
         }, 1800)
       );
-      statusTimers.push(
+      timers.push(
         window.setTimeout(() => {
           if (!settled) callbacks.onStatus?.("Locking rival Zilla challenger...");
-        }, 3900)
+        }, 3800)
       );
 
-      // Listen for real human peer in another tab
-      if (ch) {
-        ch.onmessage = (ev) => {
-          const msg = ev.data as ChannelMsg;
-          if (settled) {
-            this.handleMessage(msg);
-            return;
+      // Attempt real cross-device matchmaking via Hostinger MySQL API
+      fetch("/api/matchmaking", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "seek",
+          playerId: player.id,
+          nickname: player.nickname,
+          zillaId: player.zillaId,
+          elo: player.elo,
+          timeControl,
+        }),
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .then(
+          (
+            data:
+              | {
+                  ok?: boolean;
+                  status?: string;
+                  roomId?: string;
+                  playerColor?: Color;
+                  opponent?: PlayerSummary;
+                }
+              | null
+          ) => {
+            if (settled || !data?.ok) return;
+            if (data.status === "matched" && data.roomId && data.opponent) {
+              settled = true;
+              cleanupTimers();
+              this.startRoomPolling(data.roomId, player.id);
+              resolve({
+                roomId: data.roomId,
+                playerColor: data.playerColor ?? "b",
+                timeControl,
+                opponent: { ...data.opponent, isAI: false },
+                isHuman: true,
+              });
+              return;
+            }
+            if (data.status === "waiting" && data.roomId) {
+              waitingRoomId = data.roomId;
+              queuePoll = window.setInterval(async () => {
+                if (settled || !waitingRoomId) return;
+                try {
+                  const pr = await fetch(
+                    `/api/matchmaking?roomId=${encodeURIComponent(waitingRoomId)}&playerId=${encodeURIComponent(player.id)}`,
+                    { cache: "no-store" }
+                  );
+                  if (!pr.ok) return;
+                  const pd = (await pr.json()) as {
+                    status?: string;
+                    playerColor?: Color;
+                    opponent?: PlayerSummary | null;
+                  };
+                  if (!settled && pd.status === "playing" && pd.opponent) {
+                    settled = true;
+                    const rid = waitingRoomId;
+                    waitingRoomId = null;
+                    cleanupTimers();
+                    this.startRoomPolling(rid, player.id);
+                    resolve({
+                      roomId: rid,
+                      playerColor: pd.playerColor ?? "w",
+                      timeControl,
+                      opponent: { ...pd.opponent, isAI: false },
+                      isHuman: true,
+                    });
+                  }
+                } catch {
+                  // ignore poll blip
+                }
+              }, 1100);
+            }
           }
-          if (msg.kind === "seek" && msg.seekId !== seekId && msg.timeControl === timeControl) {
-            const roomId = `live-${Date.now()}-${Math.floor(Math.random() * 999)}`;
-            const hostColor: Color = Math.random() < 0.5 ? "w" : "b";
-            ch.postMessage({
-              kind: "accept",
-              seekId: msg.seekId,
-              roomId,
-              hostColor: hostColor === "w" ? "b" : "w",
-              host: player,
-              timeControl,
-            } satisfies ChannelMsg);
+        )
+        .catch(() => {
+          // Will gracefully fall back to Stockfish rival below
+        });
 
-            settled = true;
-            this.activeRoomId = roomId;
-            cleanupListeners();
-            resolve({
-              roomId,
-              playerColor: hostColor,
-              timeControl,
-              opponent: { ...msg.player, isAI: false },
-              isHuman: true,
-            });
-          } else if (msg.kind === "accept" && msg.seekId === seekId) {
-            settled = true;
-            this.activeRoomId = msg.roomId;
-            cleanupListeners();
-            resolve({
-              roomId: msg.roomId,
-              playerColor: msg.hostColor,
-              timeControl,
-              opponent: { ...msg.host, isAI: false },
-              isHuman: true,
-            });
-          }
-        };
-
-        ch.postMessage({ kind: "seek", seekId, player, timeControl } satisfies ChannelMsg);
-      }
-
-      // Seamless fallback to realistic Bangladeshi Zilla rival AI
-      statusTimers.push(
+      // Seamless fallback to calibrated Bangladeshi Zilla rival AI
+      timers.push(
         window.setTimeout(() => {
           if (settled) return;
           settled = true;
+          cleanupTimers();
+          cancelWaitingRoom();
           const rival = pickRivalForMatch(player.zillaId, player.elo);
-          const roomId = `ai-${rival.id}`;
-          this.activeRoomId = roomId;
-          cleanupListeners();
+          this.activeRoomId = `ai-${rival.id}`;
+          this.activePlayerId = player.id;
           resolve({
-            roomId,
+            roomId: `ai-${rival.id}`,
             playerColor: Math.random() < 0.52 ? "w" : "b",
             timeControl,
             opponent: rival,
@@ -240,10 +316,24 @@ export class LocalHybridMatchmakingProvider implements MatchmakingProvider {
 
   public createFriendRoom(player: PlayerSummary, timeControl: TimeControlId): string {
     const code = Math.random().toString(36).slice(2, 8).toUpperCase();
+    // Best-effort register room in MySQL for cross-device Messenger friend challenges
+    fetch("/api/matchmaking", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "create_friend",
+        roomId: code,
+        playerId: player.id,
+        nickname: player.nickname,
+        zillaId: player.zillaId,
+        elo: player.elo,
+        timeControl,
+      }),
+    }).catch(() => {});
     return encodeChallengeParam(code, player.zillaId, timeControl, player.nickname);
   }
 
-  public joinFriendRoom(
+  public async joinFriendRoom(
     rawCode: string,
     player: PlayerSummary,
     timeControl: TimeControlId,
@@ -251,80 +341,117 @@ export class LocalHybridMatchmakingProvider implements MatchmakingProvider {
   ): Promise<MatchFoundPayload> {
     this.callbacks = callbacks;
     const parsed = decodeChallengeParam(rawCode);
-    const roomCode = parsed?.roomCode ?? rawCode.slice(0, 8).toUpperCase();
+    const roomCode = (parsed?.roomCode ?? rawCode.slice(0, 8)).toUpperCase();
     const targetZilla = parsed?.zillaId ?? "chattogram";
     const targetTc = parsed?.timeControl ?? timeControl;
     const hostName = parsed?.hostName ?? "RivalFriend";
 
-    const ch = this.ensureChannel();
-    return new Promise((resolve) => {
-      let settled = false;
-      if (ch) {
-        ch.onmessage = (ev) => {
-          const msg = ev.data as ChannelMsg;
-          if (!settled && msg.kind === "friend_accept" && msg.roomId === roomCode) {
-            settled = true;
-            this.activeRoomId = roomCode;
-            ch.onmessage = (e) => this.handleMessage(e.data as ChannelMsg);
-            resolve({
-              roomId: roomCode,
-              playerColor: msg.guestColor,
-              timeControl: msg.timeControl,
-              opponent: { ...msg.host, isAI: false },
-              isHuman: true,
-            });
-          } else {
-            this.handleMessage(msg);
-          }
-        };
-        ch.postMessage({
-          kind: "friend_join",
+    try {
+      const res = await fetch("/api/matchmaking", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "join_friend",
           roomId: roomCode,
-          guest: player,
-          timeControl: targetTc,
-        } satisfies ChannelMsg);
+          playerId: player.id,
+          nickname: player.nickname,
+          zillaId: player.zillaId,
+          elo: player.elo,
+        }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          ok?: boolean;
+          status?: string;
+          playerColor?: Color;
+          timeControl?: TimeControlId;
+          opponent?: PlayerSummary;
+        };
+        if (data.ok && data.status === "matched" && data.opponent) {
+          this.startRoomPolling(roomCode, player.id);
+          return {
+            roomId: roomCode,
+            playerColor: data.playerColor ?? "b",
+            timeControl: data.timeControl ?? targetTc,
+            opponent: { ...data.opponent, isAI: false },
+            isHuman: true,
+          };
+        }
       }
+    } catch {
+      // fall back to instant rival from inviter's Zilla
+    }
 
-      // If opened on a different device without a live host, immediately launch a rival from the friend's Zilla
-      window.setTimeout(() => {
-        if (settled) return;
-        settled = true;
-        const d = getDistrictById(targetZilla);
-        const rival = pickRivalForMatch(player.zillaId, player.elo, d.id);
-        this.activeRoomId = `friend-${roomCode}`;
-        resolve({
-          roomId: `friend-${roomCode}`,
-          playerColor: "w",
-          timeControl: targetTc,
-          opponent: {
-            ...rival,
-            nickname: hostName || rival.nickname,
-            zillaId: d.id,
-            zillaName: d.name,
-            zillaBnName: d.bnName,
-            zillaCode: d.code,
-          },
-          isHuman: false,
-        });
-      }, 1400);
-    });
+    const d = getDistrictById(targetZilla);
+    const rival = pickRivalForMatch(player.zillaId, player.elo, d.id);
+    this.activeRoomId = `friend-${roomCode}`;
+    this.activePlayerId = player.id;
+    return {
+      roomId: `friend-${roomCode}`,
+      playerColor: "w",
+      timeControl: targetTc,
+      opponent: {
+        ...rival,
+        nickname: hostName || rival.nickname,
+        zillaId: d.id,
+        zillaName: d.name,
+        zillaBnName: d.bnName,
+        zillaCode: d.code,
+      },
+      isHuman: false,
+    };
   }
 
   public sendMove(move: RemoteMovePayload): void {
-    this.channel?.postMessage({ kind: "move", move, senderId: this.senderId } satisfies ChannelMsg);
+    if (!this.activePlayerId || move.roomId.startsWith("ai-") || move.roomId.startsWith("friend-")) return;
+    this.seenMoves += 1;
+    fetch("/api/matchmaking", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "move",
+        roomId: move.roomId,
+        playerId: this.activePlayerId,
+        from: move.from,
+        to: move.to,
+        promotion: move.promotion,
+        clockRemainingMs: move.clockRemainingMs,
+      }),
+    }).catch(() => {});
   }
 
   public sendReaction(roomId: string, chip: ReactionChip): void {
-    this.channel?.postMessage({ kind: "reaction", roomId, chip, senderId: this.senderId } satisfies ChannelMsg);
+    if (!this.activePlayerId || roomId.startsWith("ai-") || roomId.startsWith("friend-")) return;
+    fetch("/api/matchmaking", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "reaction",
+        roomId,
+        playerId: this.activePlayerId,
+        chip,
+      }),
+    }).catch(() => {});
   }
 
   public resign(roomId: string): void {
-    this.channel?.postMessage({ kind: "resign", roomId, senderId: this.senderId } satisfies ChannelMsg);
+    this.stopPolling();
+    if (!this.activePlayerId || roomId.startsWith("ai-") || roomId.startsWith("friend-")) return;
+    fetch("/api/matchmaking", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "resign",
+        roomId,
+        playerId: this.activePlayerId,
+      }),
+    }).catch(() => {});
   }
 
   public cleanup(): void {
+    this.stopPolling();
     this.activeRoomId = null;
   }
 }
 
-export const matchmakingProvider: MatchmakingProvider = new LocalHybridMatchmakingProvider();
+export const matchmakingProvider: MatchmakingProvider = new ApiMatchmakingProvider();

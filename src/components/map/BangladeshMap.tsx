@@ -183,7 +183,9 @@ export function BangladeshMap({ onSelectZilla, compact = false }: BangladeshMapP
             </div>
             <div>
               <div className="text-[10px] text-[#BABABA] uppercase tracking-wider">Win Rate</div>
-              <div className="font-mono text-xs font-bold text-white">{activeZilla.winRate}%</div>
+              <div className="font-mono text-xs font-bold text-white">
+                {activeZilla.totalGames > 0 ? `${activeZilla.winRate}%` : "—"}
+              </div>
             </div>
             <div>
               <div className="text-[10px] text-[#BABABA] uppercase tracking-wider inline-flex items-center gap-0.5">

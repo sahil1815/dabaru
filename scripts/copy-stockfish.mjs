@@ -19,9 +19,21 @@ for (const dir of candidates) {
 }
 
 if (!sourceDir) {
+  const manifestPath = path.join(outDir, "manifest.json");
+  if (fs.existsSync(manifestPath)) {
+    try {
+      const existing = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+      if (existing?.available && existing?.entry) {
+        console.log("[copy-stockfish] Using tracked Stockfish assets in public/stockfish/:", existing.entry);
+        process.exit(0);
+      }
+    } catch {
+      // fall through
+    }
+  }
   console.warn("[copy-stockfish] stockfish package not found; AI will use built-in Alpha-Beta worker.");
   fs.writeFileSync(
-    path.join(outDir, "manifest.json"),
+    manifestPath,
     JSON.stringify({ entry: null, available: false }, null, 2)
   );
   process.exit(0);
