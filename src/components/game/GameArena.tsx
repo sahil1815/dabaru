@@ -19,7 +19,7 @@ import {
   Check,
   MapPin,
 } from "lucide-react";
-import { ChessBoard } from "@/components/board/ChessBoard";
+import { ChessBoard, type KingOutcomeBadges, type MoveMeta } from "@/components/board/ChessBoard";
 import { BangladeshMap } from "@/components/map/BangladeshMap";
 import { LiveDramaTicker } from "@/components/map/LiveDramaTicker";
 import { ZillaLeaderboard } from "@/components/map/ZillaLeaderboard";
@@ -50,7 +50,7 @@ type GamePhase = "idle" | "searching" | "playing" | "ended";
 
 const START_FEN = new Chess().fen();
 
-interface LastMovePair {
+interface LastMovePair extends MoveMeta {
   from: Square;
   to: Square;
 }
@@ -100,6 +100,8 @@ export function GameArena() {
   const [movesSan, setMovesSan] = useState<string[]>([]);
   const [lastMovesHistory, setLastMovesHistory] = useState<Array<LastMovePair | null>>([null]);
   const [viewPly, setViewPly] = useState(0);
+  const [moveSeq, setMoveSeq] = useState(0);
+  const [kingBadges, setKingBadges] = useState<KingOutcomeBadges | null>(null);
   const [aiThinking, setAiThinking] = useState(false);
   const [engineBadge, setEngineBadge] = useState<string | null>(null);
 
@@ -129,7 +131,11 @@ export function GameArena() {
     window.setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 2600);
   }, []);
 
-  // Hydrate muted preference & preferred time control
+  // Hydrate muted preference & preferred time control + reliable global audio unlock
+  useEffect(() => {
+    soundEngine.installGlobalUnlock();
+  }, []);
+
   useEffect(() => {
     if (!hydrated) return;
     setMuted(soundEngine.isMuted());
@@ -167,25 +173,53 @@ export function GameArena() {
       setPhase("ended");
       setEndReason(reason);
 
-      if (outcome === "win") soundEngine.play("victory");
-      else if (outcome === "loss") soundEngine.play("defeat");
-      else soundEngine.play("gameStart");
+      // Compute Chess.com-style on-board King badges immediately
+      const lower = reason.toLowerCase();
+      const badgeReason: KingOutcomeBadges["reason"] =
+        outcome === "draw"
+          ? "draw"
+          : lower.includes("checkmate")
+            ? "checkmate"
+            : lower.includes("timeout") || lower.includes("flag")
+              ? "timeout"
+              : "resign";
+
+      const pRes = outcome === "win" ? "win" : outcome === "loss" ? "loss" : "draw";
+      const oRes = outcome === "win" ? "loss" : outcome === "loss" ? "win" : "draw";
+      setKingBadges({
+        white: playerColor === "w" ? pRes : oRes,
+        black: playerColor === "b" ? pRes : oRes,
+        reason: badgeReason,
+      });
+
+      // Play Victory / Defeat / Draw fanfare just after the final move sound finishes
+      window.setTimeout(() => {
+        if (outcome === "win") soundEngine.play("victory");
+        else if (outcome === "loss") soundEngine.play("defeat");
+        else soundEngine.play("draw");
+      }, 170);
 
       const opp = opponent;
       setPostGameOpen(false);
-      const impact = await recordMatchResult(
-        outcome,
-        opp?.elo ?? profile.personalElo,
-        opp?.zillaId ?? "noakhali",
-        opp?.nickname ?? "Rival",
-        activeTc,
-        {
-          reason,
-          movesCount: chessRef.current.history().length,
-          finalFen: chessRef.current.fen(),
-          isAI: opp?.isAI ?? true,
-        }
-      );
+
+      // Give players a crisp 850ms beat to see the final move + King Crown/Checkmate badge
+      // before the Victory/Defeat modal animates in (runs DB save in parallel!)
+      const [impact] = await Promise.all([
+        recordMatchResult(
+          outcome,
+          opp?.elo ?? profile.personalElo,
+          opp?.zillaId ?? "noakhali",
+          opp?.nickname ?? "Rival",
+          activeTc,
+          {
+            reason,
+            movesCount: chessRef.current.history().length,
+            finalFen: chessRef.current.fen(),
+            isAI: opp?.isAI ?? true,
+          }
+        ),
+        new Promise<void>((resolve) => window.setTimeout(resolve, 850)),
+      ]);
       setMatchImpact(impact);
       setPostGameOpen(true);
 
@@ -194,7 +228,7 @@ export function GameArena() {
         if (chip) showOpponentReaction(chip);
       }
     },
-    [opponent, profile.personalElo, recordMatchResult, activeTc, showOpponentReaction]
+    [opponent, playerColor, profile.personalElo, recordMatchResult, activeTc, showOpponentReaction]
   );
 
   // Trigger AI move whenever it is the AI opponent's turn
@@ -236,7 +270,11 @@ export function GameArena() {
       const sanList = chess.history();
       setFenHistory((prev) => [...prev, nextFen]);
       setMovesSan(sanList);
-      setLastMovesHistory((prev) => [...prev, { from: move.from, to: move.to }]);
+      setLastMovesHistory((prev) => [
+        ...prev,
+        { from: move.from, to: move.to, san: move.san, captured: Boolean(move.captured) },
+      ]);
+      setMoveSeq((s) => s + 1);
       setViewPly(sanList.length);
 
       // Authentic sound cues
@@ -314,7 +352,11 @@ export function GameArena() {
         const sanList = chess.history();
         setFenHistory((prev) => [...prev, nextFen]);
         setMovesSan(sanList);
-        setLastMovesHistory((prev) => [...prev, { from: move.from, to: move.to }]);
+        setLastMovesHistory((prev) => [
+          ...prev,
+          { from: move.from, to: move.to, san: move.san, captured: Boolean(move.captured) },
+        ]);
+        setMoveSeq((s) => s + 1);
         setViewPly(sanList.length);
 
         if (chess.isCheck()) soundEngine.play("check");
@@ -359,6 +401,8 @@ export function GameArena() {
       setFenHistory([START_FEN]);
       setMovesSan([]);
       setLastMovesHistory([null]);
+      setMoveSeq(0);
+      setKingBadges(null);
       setViewPly(0);
       setWhiteMs(tcCfg.initialMs);
       setBlackMs(tcCfg.initialMs);
@@ -582,7 +626,11 @@ export function GameArena() {
       const sanList = chess.history();
       setFenHistory((prev) => [...prev, nextFen]);
       setMovesSan(sanList);
-      setLastMovesHistory((prev) => [...prev, { from: move.from, to: move.to }]);
+      setLastMovesHistory((prev) => [
+        ...prev,
+        { from: move.from, to: move.to, san: move.san, captured: Boolean(move.captured) },
+      ]);
+      setMoveSeq((s) => s + 1);
       setViewPly(sanList.length);
 
       if (chess.isCheck()) soundEngine.play("check");
@@ -875,6 +923,9 @@ export function GameArena() {
               orientation={orientation}
               playerColor={playerColor}
               lastMove={displayLastMove}
+              lastMoveMeta={displayLastMove}
+              moveSeq={isAtLivePly ? moveSeq : viewPly}
+              kingBadges={isAtLivePly ? kingBadges : null}
               interactive={canMoveNow}
               onMove={handlePlayerMove}
             />
@@ -1226,9 +1277,11 @@ export function GameArena() {
             onClose={() => setPostGameOpen(false)}
             impact={matchImpact}
             reasonLabel={endReason}
+            playerName={profile.nickname}
             playerZilla={playerZilla}
             opponentName={opponent.nickname}
             opponentZillaName={opponent.zillaName}
+            opponentZillaCode={opponent.zillaCode}
             winStreak={profile.winStreak}
             onPlayNext={() => startMatchmaking(activeTc)}
             onOpenShareCard={() => {

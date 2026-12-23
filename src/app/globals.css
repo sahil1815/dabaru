@@ -88,11 +88,149 @@ dialog:modal {
   max-width: calc(100vw - 1.5rem);
   max-height: calc(100dvh - 1.5rem);
 }
+dialog:modal[open] {
+  animation: modal-enter 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
 dialog::backdrop {
   background-color: rgba(15, 14, 12, 0.78);
   backdrop-filter: blur(4px);
   overflow: hidden;
   overscroll-behavior: contain;
+}
+dialog[open]::backdrop {
+  animation: backdrop-fade 240ms ease-out both;
+}
+
+@keyframes modal-enter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes backdrop-fade {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+/* Smooth Chess.com-style piece slide animation */
+@keyframes piece-slide {
+  0% {
+    transform: translate3d(var(--slide-x, 0%), var(--slide-y, 0%), 0) scale(1.06);
+  }
+  80% {
+    transform: translate3d(0, 0, 0) scale(1.01);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.piece-slide-anim {
+  animation: piece-slide 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform;
+}
+
+/* Capture impact burst ring */
+@keyframes capture-fade {
+  0% {
+    opacity: 0.9;
+    transform: scale(0.55);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.18);
+  }
+}
+
+.capture-ring-anim {
+  animation: capture-fade 260ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Animated entry for newest move chip / row */
+@keyframes move-chip-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 5px, 0) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.move-chip-enter {
+  animation: move-chip-in 250ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Bouncy spring pop for Chess.com King outcome badges */
+@keyframes king-badge-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.2) rotate(-18deg);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.16) rotate(4deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+.king-badge-anim {
+  animation: king-badge-pop 420ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+/* Celebratory victory confetti particles */
+@keyframes confetti-burst {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--cx, 0px), var(--cy, -90px), 0) rotate(var(--cr, 220deg)) scale(0.5);
+  }
+}
+
+.confetti-piece {
+  animation: confetti-burst 950ms cubic-bezier(0.16, 0.84, 0.44, 1) forwards;
+}
+
+@keyframes winner-glow-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(129, 182, 76, 0.55);
+  }
+  50% {
+    box-shadow: 0 0 0 10px rgba(129, 182, 76, 0);
+  }
+}
+
+.winner-avatar-pulse {
+  animation: winner-glow-pulse 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .piece-slide-anim,
+  .capture-ring-anim,
+  .move-chip-enter,
+  .king-badge-anim,
+  .confetti-piece,
+  .winner-avatar-pulse,
+  dialog:modal[open],
+  dialog[open]::backdrop {
+    animation: none !important;
+  }
 }
 
 /* Marquee animation for Live Drama Ticker */

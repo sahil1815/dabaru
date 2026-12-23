@@ -1,4 +1,6 @@
-// Procedural Web Audio API chess sound effects inspired by Chess.com's crisp wood & slate acoustics.
+// Procedural Web Audio API chess sound engine inspired by Chess.com's crisp wood & celebratory acoustics.
+// Includes global user-gesture unlock (iOS/Chrome safe), async suspended-context handling,
+// and a DynamicsCompressorNode master bus for warm, consistent loudness.
 
 export type ChessSound =
   | "move"
@@ -9,14 +11,17 @@ export type ChessSound =
   | "gameStart"
   | "lowTime"
   | "victory"
-  | "defeat";
+  | "defeat"
+  | "draw";
 
 const MUTE_KEY = "dabaru_muted";
 
 class SoundEngine {
   private ctx: AudioContext | null = null;
+  private master: DynamicsCompressorNode | null = null;
   private muted = false;
   private initialized = false;
+  private unlockInstalled = false;
 
   private ensureContext(): AudioContext | null {
     if (typeof window === "undefined") return null;
@@ -29,18 +34,56 @@ class SoundEngine {
       }
     }
     if (!this.ctx) {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return null;
       this.ctx = new AudioCtx();
-    }
-    if (this.ctx.state === "suspended") {
-      this.ctx.resume().catch(() => {});
+      this.master = this.ctx.createDynamicsCompressor();
+      this.master.threshold.setValueAtTime(-16, this.ctx.currentTime);
+      this.master.knee.setValueAtTime(18, this.ctx.currentTime);
+      this.master.ratio.setValueAtTime(4, this.ctx.currentTime);
+      this.master.attack.setValueAtTime(0.003, this.ctx.currentTime);
+      this.master.release.setValueAtTime(0.15, this.ctx.currentTime);
+      this.master.connect(this.ctx.destination);
     }
     return this.ctx;
   }
 
+  private getOutput(ctx: AudioContext): AudioNode {
+    return this.master ?? ctx.destination;
+  }
+
   public unlock(): void {
-    this.ensureContext();
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    if (ctx.state === "suspended") {
+      ctx.resume().catch(() => {});
+    }
+    // Silent 1-sample buffer reliably unlocks iOS Safari Web Audio
+    try {
+      const buf = ctx.createBuffer(1, 1, ctx.sampleRate);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(ctx.destination);
+      src.start(0);
+    } catch {
+      // ignore
+    }
+  }
+
+  public installGlobalUnlock(): void {
+    if (typeof window === "undefined" || this.unlockInstalled) return;
+    this.unlockInstalled = true;
+    const onGesture = () => {
+      this.unlock();
+      if (this.ctx && this.ctx.state === "running") {
+        window.removeEventListener("pointerdown", onGesture, true);
+        window.removeEventListener("keydown", onGesture, true);
+      }
+    };
+    window.addEventListener("pointerdown", onGesture, true);
+    window.addEventListener("keydown", onGesture, true);
   }
 
   public isMuted(): boolean {
@@ -68,47 +111,49 @@ class SoundEngine {
   public toggleMute(): boolean {
     const next = !this.isMuted();
     this.setMuted(next);
+    if (!next) this.unlock();
     return next;
   }
 
-  private playWoodTap(ctx: AudioContext, time: number, pitch = 210, gainPeak = 0.28, duration = 0.065) {
+  private playWoodTap(ctx: AudioContext, time: number, pitch = 210, gainPeak = 0.36, duration = 0.075) {
+    const out = this.getOutput(ctx);
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = "triangle";
     osc.frequency.setValueAtTime(pitch, time);
-    osc.frequency.exponentialRampToValueAtTime(Math.max(55, pitch * 0.38), time + duration);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(52, pitch * 0.36), time + duration);
 
     gain.gain.setValueAtTime(0.001, time);
     gain.gain.linearRampToValueAtTime(gainPeak, time + 0.004);
     gain.gain.exponentialRampToValueAtTime(0.001, time + duration);
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(out);
     osc.start(time);
-    osc.stop(time + duration + 0.01);
+    osc.stop(time + duration + 0.015);
 
-    // Subtle crisp click transient
-    const bufferSize = Math.floor(ctx.sampleRate * 0.025);
+    // Subtle crisp wooden click transient
+    const bufferSize = Math.floor(ctx.sampleRate * 0.028);
     const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
     const data = buffer.getChannelData(0);
     for (let i = 0; i < bufferSize; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.18));
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.2));
     }
     const noise = ctx.createBufferSource();
     noise.buffer = buffer;
 
     const filter = ctx.createBiquadFilter();
     filter.type = "bandpass";
-    filter.frequency.setValueAtTime(1400, time);
-    filter.Q.setValueAtTime(1.4, time);
+    filter.frequency.setValueAtTime(1500, time);
+    filter.Q.setValueAtTime(1.5, time);
 
     const nGain = ctx.createGain();
-    nGain.gain.setValueAtTime(gainPeak * 0.5, time);
-    nGain.gain.exponentialRampToValueAtTime(0.001, time + 0.025);
+    nGain.gain.setValueAtTime(gainPeak * 0.55, time);
+    nGain.gain.exponentialRampToValueAtTime(0.001, time + 0.028);
 
     noise.connect(filter);
     filter.connect(nGain);
-    nGain.connect(ctx.destination);
+    nGain.connect(out);
     noise.start(time);
   }
 
@@ -117,70 +162,96 @@ class SoundEngine {
     time: number,
     freq: number,
     duration: number,
-    type: OscillatorType = "sine",
-    gainPeak = 0.14
+    type: OscillatorType = "triangle",
+    gainPeak = 0.2
   ) {
+    const out = this.getOutput(ctx);
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = type;
     osc.frequency.setValueAtTime(freq, time);
     gain.gain.setValueAtTime(0.001, time);
-    gain.gain.linearRampToValueAtTime(gainPeak, time + 0.012);
+    gain.gain.linearRampToValueAtTime(gainPeak, time + 0.014);
     gain.gain.exponentialRampToValueAtTime(0.001, time + duration);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(out);
     osc.start(time);
-    osc.stop(time + duration + 0.02);
+    osc.stop(time + duration + 0.03);
+  }
+
+  private dispatch(ctx: AudioContext, sound: ChessSound): void {
+    const t = ctx.currentTime;
+
+    switch (sound) {
+      case "move":
+        this.playWoodTap(ctx, t, 225, 0.34, 0.068);
+        break;
+      case "capture":
+        this.playWoodTap(ctx, t, 150, 0.46, 0.095);
+        this.playWoodTap(ctx, t + 0.022, 320, 0.24, 0.055);
+        break;
+      case "castle":
+        this.playWoodTap(ctx, t, 205, 0.32, 0.065);
+        this.playWoodTap(ctx, t + 0.115, 255, 0.36, 0.072);
+        break;
+      case "check":
+        this.playWoodTap(ctx, t, 235, 0.34, 0.065);
+        this.playTone(ctx, t + 0.02, 587.33, 0.18, "triangle", 0.18);
+        this.playTone(ctx, t + 0.09, 440, 0.22, "sine", 0.14);
+        break;
+      case "promote":
+        this.playWoodTap(ctx, t, 255, 0.32, 0.065);
+        this.playTone(ctx, t + 0.045, 523.25, 0.14, "triangle", 0.17);
+        this.playTone(ctx, t + 0.115, 659.25, 0.16, "triangle", 0.19);
+        this.playTone(ctx, t + 0.185, 783.99, 0.26, "triangle", 0.21);
+        break;
+      case "gameStart":
+        this.playTone(ctx, t, 392.0, 0.14, "triangle", 0.2);
+        this.playTone(ctx, t + 0.09, 523.25, 0.24, "triangle", 0.24);
+        break;
+      case "lowTime":
+        this.playTone(ctx, t, 880, 0.055, "square", 0.07);
+        break;
+      case "victory":
+        // Triumphant Chess.com-style ascending fanfare + warm C major sustain
+        this.playTone(ctx, t, 523.25, 0.16, "triangle", 0.22); // C5
+        this.playTone(ctx, t + 0.09, 659.25, 0.16, "triangle", 0.22); // E5
+        this.playTone(ctx, t + 0.18, 783.99, 0.18, "triangle", 0.24); // G5
+        this.playTone(ctx, t + 0.27, 987.77, 0.18, "triangle", 0.18); // B5
+        this.playTone(ctx, t + 0.35, 1046.5, 0.58, "triangle", 0.28); // C6
+        // Warm chord bed underneath final note
+        this.playTone(ctx, t + 0.35, 523.25, 0.58, "sine", 0.14);
+        this.playTone(ctx, t + 0.35, 659.25, 0.58, "sine", 0.12);
+        this.playTone(ctx, t + 0.35, 783.99, 0.58, "sine", 0.12);
+        break;
+      case "defeat":
+        // Resonant descending cadence
+        this.playTone(ctx, t, 392.0, 0.22, "triangle", 0.2); // G4
+        this.playTone(ctx, t + 0.14, 349.23, 0.22, "triangle", 0.18); // F4
+        this.playTone(ctx, t + 0.28, 293.66, 0.26, "triangle", 0.17); // D4
+        this.playTone(ctx, t + 0.42, 261.63, 0.52, "sine", 0.18); // C4
+        break;
+      case "draw":
+        // Neutral balanced double chime
+        this.playTone(ctx, t, 440.0, 0.2, "triangle", 0.18);
+        this.playTone(ctx, t + 0.16, 440.0, 0.34, "sine", 0.16);
+        this.playTone(ctx, t + 0.16, 523.25, 0.34, "sine", 0.12);
+        break;
+    }
   }
 
   public play(sound: ChessSound): void {
     if (this.isMuted()) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
-    const t = ctx.currentTime;
-
-    switch (sound) {
-      case "move":
-        this.playWoodTap(ctx, t, 225, 0.25, 0.06);
-        break;
-      case "capture":
-        this.playWoodTap(ctx, t, 165, 0.36, 0.09);
-        this.playWoodTap(ctx, t + 0.018, 310, 0.16, 0.045);
-        break;
-      case "castle":
-        this.playWoodTap(ctx, t, 210, 0.24, 0.06);
-        this.playWoodTap(ctx, t + 0.11, 255, 0.28, 0.065);
-        break;
-      case "check":
-        this.playWoodTap(ctx, t, 240, 0.25, 0.06);
-        this.playTone(ctx, t + 0.02, 587.33, 0.16, "triangle", 0.14);
-        this.playTone(ctx, t + 0.09, 440, 0.18, "sine", 0.1);
-        break;
-      case "promote":
-        this.playWoodTap(ctx, t, 260, 0.24, 0.06);
-        this.playTone(ctx, t + 0.04, 523.25, 0.12, "triangle", 0.12);
-        this.playTone(ctx, t + 0.11, 659.25, 0.14, "triangle", 0.13);
-        this.playTone(ctx, t + 0.18, 783.99, 0.22, "triangle", 0.15);
-        break;
-      case "gameStart":
-        this.playTone(ctx, t, 392.0, 0.11, "triangle", 0.14);
-        this.playTone(ctx, t + 0.09, 523.25, 0.18, "triangle", 0.16);
-        break;
-      case "lowTime":
-        this.playTone(ctx, t, 880, 0.045, "square", 0.045);
-        break;
-      case "victory":
-        this.playTone(ctx, t, 523.25, 0.14, "triangle", 0.15);
-        this.playTone(ctx, t + 0.1, 659.25, 0.14, "triangle", 0.15);
-        this.playTone(ctx, t + 0.2, 783.99, 0.18, "triangle", 0.16);
-        this.playTone(ctx, t + 0.32, 1046.5, 0.38, "triangle", 0.18);
-        break;
-      case "defeat":
-        this.playTone(ctx, t, 392.0, 0.18, "triangle", 0.13);
-        this.playTone(ctx, t + 0.14, 349.23, 0.2, "triangle", 0.12);
-        this.playTone(ctx, t + 0.29, 293.66, 0.38, "triangle", 0.12);
-        break;
+    if (ctx.state === "suspended") {
+      ctx
+        .resume()
+        .then(() => this.dispatch(ctx, sound))
+        .catch(() => {});
+      return;
     }
+    this.dispatch(ctx, sound);
   }
 }
 

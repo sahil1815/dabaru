@@ -1,7 +1,9 @@
 "use client";
 
 import React, { useEffect, useRef } from "react";
+import { type Color, type PieceSymbol } from "chess.js";
 import { ChevronFirst, ChevronLast, ChevronLeft, ChevronRight } from "lucide-react";
+import { StauntonPiece } from "@/components/board/StauntonPieces";
 
 interface MoveHistoryProps {
   movesSan: string[];
@@ -9,6 +11,61 @@ interface MoveHistoryProps {
   viewPly: number;
   onSelectPly: (ply: number) => void;
   compact?: boolean;
+}
+
+const PIECE_MAP: Record<string, PieceSymbol> = {
+  K: "k",
+  Q: "q",
+  R: "r",
+  B: "b",
+  N: "n",
+};
+
+/**
+ * Renders SAN moves in Chess.com's clean Figurine Notation:
+ * replaces raw K/Q/R/B/N letters with crisp miniature Staunton SVGs,
+ * swaps "x" for "×", and accents checks (+) / checkmate (#).
+ */
+function FigurineSan({
+  san,
+  color,
+  isActive,
+}: {
+  san: string;
+  color: Color;
+  isActive: boolean;
+}) {
+  const isMate = san.endsWith("#");
+  const isCheck = san.endsWith("+");
+  const lead = san[0];
+  const pieceType = PIECE_MAP[lead];
+  const restRaw = pieceType ? san.slice(1) : san;
+  const formattedRest = restRaw.replace("x", "×");
+
+  return (
+    <span
+      className={`inline-flex items-center gap-[2px] font-sans font-semibold tracking-[-0.01em] leading-none ${
+        isActive
+          ? "text-white"
+          : isMate
+            ? "text-[#FF8C8C] font-bold"
+            : isCheck
+              ? "text-[#F7CE68]"
+              : "text-[#EAE8E3]"
+      }`}
+    >
+      {pieceType && (
+        <span
+          className={`w-[15px] h-[15px] inline-flex items-center justify-center shrink-0 rounded-full ${
+            isActive ? "bg-black/20" : color === "w" ? "opacity-95" : "opacity-95"
+          }`}
+        >
+          <StauntonPiece color={color} type={pieceType} className="w-[14px] h-[14px]" />
+        </span>
+      )}
+      <span>{formattedRest}</span>
+    </span>
+  );
 }
 
 export function MoveHistory({
@@ -19,6 +76,7 @@ export function MoveHistory({
 }: MoveHistoryProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const activeRef = useRef<HTMLButtonElement | null>(null);
+  const latestPly = movesSan.length;
 
   useEffect(() => {
     if (viewPly === movesSan.length && scrollRef.current) {
@@ -44,42 +102,48 @@ export function MoveHistory({
     });
   }
 
-  // Ultra-compact single-row strip for mobile play (moves + inline < / > controls)
+  // Ultra-compact single-row figurine strip for mobile play
   if (compact) {
     if (movesSan.length === 0) return null;
     return (
-      <div className="flex items-center gap-1 rounded-lg bg-[#262421] border border-[#3B3935] overflow-hidden h-9">
+      <div className="flex items-center gap-1 rounded-lg bg-[#262421] border border-[#3B3935] overflow-hidden h-10 shadow-inner">
         <div
           ref={scrollRef}
-          className="flex-1 flex items-center gap-1 overflow-x-auto dabaru-scroll px-2.5 h-full text-xs font-mono"
+          className="flex-1 flex items-center gap-1.5 overflow-x-auto dabaru-scroll px-2.5 h-full text-xs"
         >
           {rows.map((r) => (
-            <div key={r.num} className="inline-flex items-center gap-0.5 shrink-0">
-              <span className="text-[#787570] mr-0.5">{r.num}.</span>
+            <div key={r.num} className="inline-flex items-center gap-1 shrink-0">
+              <span className="font-mono text-[11px] text-[#7D7A74] font-semibold">{r.num}.</span>
               <button
+                key={`m-${r.wPly}`}
                 type="button"
                 ref={viewPly === r.wPly ? activeRef : null}
                 onClick={() => onSelectPly(r.wPly)}
-                className={`px-1.5 py-0.5 rounded cursor-pointer transition-colors ${
+                className={`px-1.5 py-1 rounded-md cursor-pointer transition-colors ${
+                  r.wPly === latestPly ? "move-chip-enter" : ""
+                } ${
                   viewPly === r.wPly
-                    ? "bg-[#81B64C] text-white font-bold"
-                    : "text-[#E5E3DE] hover:bg-[#383531]"
+                    ? "bg-[#81B64C] shadow-[0_1px_0_#45753C]"
+                    : "hover:bg-[#383531]"
                 }`}
               >
-                {r.wSan}
+                <FigurineSan san={r.wSan} color="w" isActive={viewPly === r.wPly} />
               </button>
               {r.bSan && r.bPly && (
                 <button
+                  key={`m-${r.bPly}`}
                   type="button"
                   ref={viewPly === r.bPly ? activeRef : null}
                   onClick={() => onSelectPly(r.bPly!)}
-                  className={`px-1.5 py-0.5 rounded cursor-pointer transition-colors ${
+                  className={`px-1.5 py-1 rounded-md cursor-pointer transition-colors ${
+                    r.bPly === latestPly ? "move-chip-enter" : ""
+                  } ${
                     viewPly === r.bPly
-                      ? "bg-[#81B64C] text-white font-bold"
-                      : "text-[#E5E3DE] hover:bg-[#383531]"
+                      ? "bg-[#81B64C] shadow-[0_1px_0_#45753C]"
+                      : "hover:bg-[#383531]"
                   }`}
                 >
-                  {r.bSan}
+                  <FigurineSan san={r.bSan} color="b" isActive={viewPly === r.bPly} />
                 </button>
               )}
             </div>
@@ -114,7 +178,7 @@ export function MoveHistory({
     <div className="flex flex-col rounded-lg bg-[#201E1B] border border-[#3B3935] overflow-hidden">
       <div
         ref={scrollRef}
-        className="h-[270px] overflow-y-auto dabaru-scroll text-xs font-mono"
+        className="h-[270px] overflow-y-auto dabaru-scroll text-[13px]"
       >
         {movesSan.length === 0 ? (
           <div className="h-full flex items-center justify-center text-[#8E8B86] font-sans text-xs px-4 text-center">
@@ -124,35 +188,43 @@ export function MoveHistory({
           rows.map((r, idx) => (
             <div
               key={r.num}
-              className={`grid grid-cols-[36px_1fr_1fr] items-center ${
+              className={`grid grid-cols-[38px_1fr_1fr] items-center px-1 py-[2px] ${
                 idx % 2 === 0 ? "bg-[#201E1B]" : "bg-[#272522]"
               }`}
             >
-              <span className="py-1.5 pl-2.5 text-[#787570]">{r.num}.</span>
+              <span className="py-1.5 pl-2 font-mono text-[11px] font-semibold text-[#7D7A74]">
+                {r.num}.
+              </span>
               <button
+                key={`d-${r.wPly}`}
                 type="button"
                 ref={viewPly === r.wPly ? activeRef : null}
                 onClick={() => onSelectPly(r.wPly)}
-                className={`py-1.5 px-2 text-left rounded-[3px] transition-colors cursor-pointer ${
+                className={`py-1.5 px-2 text-left rounded-md transition-colors cursor-pointer ${
+                  r.wPly === latestPly ? "move-chip-enter" : ""
+                } ${
                   viewPly === r.wPly
-                    ? "bg-[#81B64C] text-white font-bold"
-                    : "text-[#EAE8E3] hover:bg-[#383531]"
+                    ? "bg-[#81B64C] shadow-[0_1px_0_#45753C]"
+                    : "hover:bg-[#383531]"
                 }`}
               >
-                {r.wSan}
+                <FigurineSan san={r.wSan} color="w" isActive={viewPly === r.wPly} />
               </button>
               {r.bSan && r.bPly ? (
                 <button
+                  key={`d-${r.bPly}`}
                   type="button"
                   ref={viewPly === r.bPly ? activeRef : null}
                   onClick={() => onSelectPly(r.bPly!)}
-                  className={`py-1.5 px-2 text-left rounded-[3px] transition-colors cursor-pointer ${
+                  className={`py-1.5 px-2 text-left rounded-md transition-colors cursor-pointer ${
+                    r.bPly === latestPly ? "move-chip-enter" : ""
+                  } ${
                     viewPly === r.bPly
-                      ? "bg-[#81B64C] text-white font-bold"
-                      : "text-[#EAE8E3] hover:bg-[#383531]"
+                      ? "bg-[#81B64C] shadow-[0_1px_0_#45753C]"
+                      : "hover:bg-[#383531]"
                   }`}
                 >
-                  {r.bSan}
+                  <FigurineSan san={r.bSan} color="b" isActive={viewPly === r.bPly} />
                 </button>
               ) : (
                 <span />

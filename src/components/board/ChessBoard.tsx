@@ -2,6 +2,7 @@
 
 import React, { useCallback, useMemo, useRef, useState } from "react";
 import { Chess, type Color, type Move, type PieceSymbol, type Square } from "chess.js";
+import { Crown, Flag, Clock } from "lucide-react";
 import { StauntonPiece } from "./StauntonPieces";
 import { PromotionPicker } from "./PromotionPicker";
 
@@ -28,11 +29,27 @@ interface DragState {
   pointerId: number;
 }
 
+export interface MoveMeta {
+  from: Square;
+  to: Square;
+  san?: string;
+  captured?: boolean;
+}
+
+export interface KingOutcomeBadges {
+  white: "win" | "loss" | "draw";
+  black: "win" | "loss" | "draw";
+  reason: "checkmate" | "timeout" | "resign" | "draw";
+}
+
 interface ChessBoardProps {
   fen: string;
   orientation: Color;
   playerColor: Color;
   lastMove: { from: Square; to: Square } | null;
+  lastMoveMeta?: MoveMeta | null;
+  moveSeq?: number;
+  kingBadges?: KingOutcomeBadges | null;
   interactive: boolean;
   onMove: (from: Square, to: Square, promotion?: Exclude<PieceSymbol, "k" | "p">) => boolean;
   boardRef?: React.RefObject<HTMLDivElement | null>;
@@ -49,17 +66,49 @@ function squareToIndices(sq: Square): { rankIdx: number; fileIdx: number } {
   return { rankIdx, fileIdx };
 }
 
+function getCastlingRookSlide(lastMoveMeta?: MoveMeta | null): { from: Square; to: Square } | null {
+  if (!lastMoveMeta?.san) return null;
+  const clean = lastMoveMeta.san.replace(/[+#]/g, "");
+  if (clean === "O-O") {
+    return lastMoveMeta.to === "g1" ? { from: "h1", to: "f1" } : { from: "h8", to: "f8" };
+  }
+  if (clean === "O-O-O") {
+    return lastMoveMeta.to === "c1" ? { from: "a1", to: "d1" } : { from: "a8", to: "d8" };
+  }
+  return null;
+}
+
+function getSlideOffset(
+  from: Square,
+  to: Square,
+  orientation: Color
+): { xPct: string; yPct: string } {
+  const f = squareToIndices(from);
+  const t = squareToIndices(to);
+  const visColDiff = orientation === "w" ? f.fileIdx - t.fileIdx : t.fileIdx - f.fileIdx;
+  const visRowDiff = orientation === "w" ? f.rankIdx - t.rankIdx : t.rankIdx - f.rankIdx;
+  return {
+    xPct: `${visColDiff * 100}%`,
+    yPct: `${visRowDiff * 100}%`,
+  };
+}
+
 export function ChessBoard({
   fen,
   orientation,
   playerColor,
   lastMove,
+  lastMoveMeta = null,
+  moveSeq = 0,
+  kingBadges = null,
   interactive,
   onMove,
   boardRef,
 }: ChessBoardProps) {
   const internalRef = useRef<HTMLDivElement | null>(null);
   const containerRef = boardRef ?? internalRef;
+  // Track last move completed via drag-and-drop so we don't double-animate it
+  const draggedMoveKeyRef = useRef<string | null>(null);
 
   const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
   const [dragState, setDragState] = useState<DragState | null>(null);
@@ -69,19 +118,36 @@ export function ChessBoard({
   const chess = useMemo(() => new Chess(fen), [fen]);
   const board = useMemo(() => chess.board(), [chess]);
 
-  const checkedKingSquare = useMemo<Square | null>(() => {
-    if (!chess.inCheck()) return null;
-    const turn = chess.turn();
+  const kingSquares = useMemo<Record<Color, Square | null>>(() => {
+    const out: Record<Color, Square | null> = { w: null, b: null };
     for (let r = 0; r < 8; r++) {
       for (let c = 0; c < 8; c++) {
         const piece = board[r][c];
-        if (piece && piece.type === "k" && piece.color === turn) {
-          return `${FILES[c]}${RANKS[r]}` as Square;
+        if (piece && piece.type === "k") {
+          out[piece.color] = `${FILES[c]}${RANKS[r]}` as Square;
         }
       }
     }
-    return null;
-  }, [chess, board]);
+    return out;
+  }, [board]);
+
+  const checkedKingSquare = useMemo<Square | null>(() => {
+    if (!chess.inCheck()) return null;
+    return kingSquares[chess.turn()];
+  }, [chess, kingSquares]);
+
+  const slideSources = useMemo(() => {
+    const map = new Map<Square, { xPct: string; yPct: string }>();
+    if (!lastMove || moveSeq <= 0) return map;
+    const key = `${lastMove.from}-${lastMove.to}`;
+    if (draggedMoveKeyRef.current === key) return map;
+    map.set(lastMove.to, getSlideOffset(lastMove.from, lastMove.to, orientation));
+    const rook = getCastlingRookSlide(lastMoveMeta);
+    if (rook) {
+      map.set(rook.to, getSlideOffset(rook.from, rook.to, orientation));
+    }
+    return map;
+  }, [lastMove, lastMoveMeta, moveSeq, orientation]);
 
   const activeSourceSquare = dragState?.active ? dragState.from : selectedSquare;
 
@@ -137,12 +203,13 @@ export function ChessBoard({
   );
 
   const attemptMove = useCallback(
-    (from: Square, to: Square) => {
+    (from: Square, to: Square, viaDrag = false) => {
       const moves = chess.moves({ square: from, verbose: true }).filter((m) => m.to === to);
       if (moves.length === 0) return false;
 
       const isPromo = moves.some((m) => Boolean(m.promotion));
       if (isPromo) {
+        draggedMoveKeyRef.current = null;
         const { fileIdx, rankIdx } = squareToIndices(to);
         const colIndex = orientation === "w" ? fileIdx : 7 - fileIdx;
         const atTop = orientation === "w" ? rankIdx === 0 : rankIdx === 7;
@@ -157,9 +224,12 @@ export function ChessBoard({
         return true;
       }
 
+      draggedMoveKeyRef.current = viaDrag ? `${from}-${to}` : null;
       const ok = onMove(from, to);
       if (ok) {
         setSelectedSquare(null);
+      } else {
+        draggedMoveKeyRef.current = null;
       }
       return ok;
     },
@@ -230,7 +300,7 @@ export function ChessBoard({
       if (wasActive) {
         const dropSq = clientToSquare(e.clientX, e.clientY);
         if (dropSq && dropSq !== from) {
-          const moved = attemptMove(from, dropSq);
+          const moved = attemptMove(from, dropSq, true);
           if (!moved) {
             setSelectedSquare(null);
           }
@@ -329,16 +399,71 @@ export function ChessBoard({
                   </span>
                 )}
 
-                {/* Staunton SVG Piece */}
-                {piece && (
+                {/* Capture impact burst ring */}
+                {lastMoveMeta?.captured && lastMoveMeta.to === sq && moveSeq > 0 && (
                   <div
-                    className={`relative z-10 w-[86%] h-[86%] flex items-center justify-center pointer-events-none transition-transform duration-100 drop-shadow-[0_2px_2px_rgba(0,0,0,0.28)] ${
-                      isBeingDragged ? "opacity-30 scale-95" : "opacity-100"
-                    }`}
-                  >
-                    <StauntonPiece color={piece.color} type={piece.type} className="w-full h-full" />
-                  </div>
+                    key={`cap-${moveSeq}`}
+                    className="capture-ring-anim absolute inset-[8%] rounded-full border-[4px] border-white/75 pointer-events-none z-10"
+                  />
                 )}
+
+                {/* Staunton SVG Piece (with smooth GPU slide on click/AI/remote moves) */}
+                {piece && (() => {
+                  const slide = slideSources.get(sq);
+                  return (
+                    <div
+                      key={slide ? `mv-${moveSeq}-${sq}` : `st-${sq}`}
+                      style={
+                        slide
+                          ? ({
+                              "--slide-x": slide.xPct,
+                              "--slide-y": slide.yPct,
+                            } as React.CSSProperties)
+                          : undefined
+                      }
+                      className={`relative z-10 w-[86%] h-[86%] flex items-center justify-center pointer-events-none drop-shadow-[0_2px_2px_rgba(0,0,0,0.28)] ${
+                        isBeingDragged
+                          ? "opacity-30 scale-95"
+                          : slide
+                            ? "piece-slide-anim"
+                            : "opacity-100"
+                      }`}
+                    >
+                      <StauntonPiece color={piece.color} type={piece.type} className="w-full h-full" />
+                    </div>
+                  );
+                })()}
+
+                {/* Chess.com-style On-Board King Outcome Badges */}
+                {kingBadges && piece && piece.type === "k" && (() => {
+                  const outcome = piece.color === "w" ? kingBadges.white : kingBadges.black;
+                  const isWinBadge = outcome === "win";
+                  const isDrawBadge = outcome === "draw";
+                  return (
+                    <div
+                      key={`kb-${piece.color}-${kingBadges.reason}`}
+                      className={`king-badge-anim absolute -top-[10%] -right-[10%] z-30 w-[44%] h-[44%] min-w-[18px] min-h-[18px] rounded-full flex items-center justify-center shadow-[0_3px_10px_rgba(0,0,0,0.55)] ring-2 ring-[#262421] pointer-events-none ${
+                        isWinBadge
+                          ? "bg-[#81B64C] text-white"
+                          : isDrawBadge
+                            ? "bg-[#6E6B66] text-white"
+                            : "bg-[#E02828] text-white"
+                      }`}
+                    >
+                      {isWinBadge ? (
+                        <Crown className="w-[62%] h-[62%] fill-white" />
+                      ) : isDrawBadge ? (
+                        <span className="font-black text-[10px] sm:text-[12px] leading-none">½</span>
+                      ) : kingBadges.reason === "timeout" ? (
+                        <Clock className="w-[60%] h-[60%]" />
+                      ) : kingBadges.reason === "resign" ? (
+                        <Flag className="w-[56%] h-[56%] fill-white" />
+                      ) : (
+                        <span className="font-black text-[11px] sm:text-[13px] leading-none">#</span>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* Legal move indicator dots & hollow capture rings */}
                 {isLegal && !isCapture && (
