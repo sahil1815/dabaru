@@ -25,6 +25,7 @@ import { BangladeshMap, MiniBangladeshMap } from "@/components/map/BangladeshMap
 import { LiveDramaTicker } from "@/components/map/LiveDramaTicker";
 import { ZillaLeaderboard } from "@/components/map/ZillaLeaderboard";
 import { ZillaSelectorModal } from "@/components/onboarding/ZillaSelectorModal";
+import { ChallengeFriendModal } from "./ChallengeFriendModal";
 import { MatchmakingOverlay } from "./MatchmakingOverlay";
 import { MoveHistory } from "./MoveHistory";
 import { PlayerClockBar } from "./PlayerClockBar";
@@ -42,7 +43,9 @@ import {
   type TimeControlId,
 } from "@/lib/leaderboardStore";
 import {
+  extractRoomCode,
   matchmakingProvider,
+  type FriendRoomPreview,
   type PlayerSummary,
 } from "@/lib/matchmaking";
 import { soundEngine } from "@/lib/soundEngine";
@@ -65,6 +68,7 @@ export function GameArena() {
     profile,
     rankedZillas,
     onlineCount,
+    lastSyncError,
     updateProfile,
     recordMatchResult,
     getRankedZilla,
@@ -81,6 +85,16 @@ export function GameArena() {
   const [mobileTab, setMobileTab] = useState<"arena" | "map" | "leaderboard">("arena");
   const [copiedChallenge, setCopiedChallenge] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+
+  // Real 1v1 Friend Challenge modal & incoming invite state
+  const [challengeModalOpen, setChallengeModalOpen] = useState(false);
+  const [challengeCreating, setChallengeCreating] = useState(false);
+  const [challengeRoomId, setChallengeRoomId] = useState<string | null>(null);
+  const [challengeTc, setChallengeTc] = useState<TimeControlId>("1+0");
+  const [challengeError, setChallengeError] = useState<string | null>(null);
+  const challengeAbortRef = useRef<AbortController | null>(null);
+  const [pendingChallenge, setPendingChallenge] = useState<FriendRoomPreview | null>(null);
+  const [challengeNotice, setChallengeNotice] = useState<string | null>(null);
 
   // Matchmaking state
   const [queueTc, setQueueTc] = useState<TimeControlId>("1+0");
@@ -150,6 +164,12 @@ export function GameArena() {
     engineController.warmup();
   }, [hydrated, profile.onboarded, profile.preferredTimeControl]);
 
+  // Show database sync error if a match fails to persist
+  useEffect(() => {
+    if (lastSyncError) {
+      showToast(lastSyncError);
+    }
+  }, [lastSyncError, showToast]);
   // Keep clock refs synced
   useEffect(() => {
     whiteMsRef.current = whiteMs;
@@ -203,6 +223,17 @@ export function GameArena() {
         else soundEngine.play("draw");
       }, 170);
 
+      // Notify remote peer when checkmate/draw/timeout ends a human 1v1 match
+      if (isHumanMatch && roomId && !lower.includes("opponent resigned")) {
+        const winColor: "w" | "b" | "d" =
+          outcome === "draw"
+            ? "d"
+            : outcome === "win"
+              ? playerColor
+              : playerColor === "w" ? "b" : "w";
+        matchmakingProvider.endRoom(roomId, winColor, reason);
+      }
+
       const opp = opponent;
       setPostGameOpen(false);
 
@@ -216,6 +247,7 @@ export function GameArena() {
           opp?.nickname ?? "Rival",
           activeTc,
           {
+            roomId: isHumanMatch ? roomId : null,
             reason,
             movesCount: chessRef.current.history().length,
             finalFen: chessRef.current.fen(),
@@ -232,7 +264,7 @@ export function GameArena() {
         if (chip) showOpponentReaction(chip);
       }
     },
-    [opponent, playerColor, profile.personalElo, recordMatchResult, activeTc, showOpponentReaction]
+    [opponent, playerColor, isHumanMatch, roomId, profile.personalElo, recordMatchResult, activeTc, showOpponentReaction]
   );
 
   // Trigger AI move whenever it is the AI opponent's turn
@@ -329,11 +361,14 @@ export function GameArena() {
     }
   }, [opponent, playerColor, finishGame, showOpponentReaction]);
 
-  // Apply remote human move
+  // Apply remote human move (deduplicated by explicit ply index)
   const applyRemoteMove = useCallback(
-    (from: string, to: string, promotion?: string, remoteClockMs?: number) => {
+    (from: string, to: string, promotion?: string, remoteClockMs?: number, plyIndex?: number) => {
       if (gameOverLockedRef.current) return;
       const chess = chessRef.current;
+      if (typeof plyIndex === "number" && plyIndex < chess.history().length) {
+        return; // already applied
+      }
       try {
         const move = chess.move({
           from,
@@ -526,9 +561,20 @@ export function GameArena() {
       try {
         const match = await matchmakingProvider.findMatch(summary, tc, ctrl.signal, {
           onStatus: (msg) => setQueueStatus(msg),
-          onRemoteMove: (m) => applyRemoteMove(m.from, m.to, m.promotion, m.clockRemainingMs),
+          onRemoteMove: (m) => applyRemoteMove(m.from, m.to, m.promotion, m.clockRemainingMs, m.index),
           onRemoteReaction: (chip) => showOpponentReaction(chip),
           onRemoteResign: () => finishGame("win", "Opponent Resigned"),
+          onRemoteEnd: (info) => {
+            if (!gameOverLockedRef.current) {
+              const out: MatchOutcome =
+                info.winnerColor === "d"
+                  ? "draw"
+                  : info.winnerColor === playerColor
+                    ? "win"
+                    : "loss";
+              finishGame(out, info.reason);
+            }
+          },
         });
 
         if (queueTimerRef.current) window.clearInterval(queueTimerRef.current);
@@ -562,51 +608,112 @@ export function GameArena() {
     setPhase("idle");
   }, []);
 
-  // Auto-handle ?challenge=ROOMCODE invite links
-  const challengeHandledRef = useRef(false);
-  useEffect(() => {
-    if (!hydrated || !profile.onboarded || challengeHandledRef.current) return;
-    const params = new URLSearchParams(window.location.search);
-    const code = params.get("challenge");
-    if (!code) return;
-    challengeHandledRef.current = true;
-      const z = getRankedZilla(profile.zillaId);
+  // Clear ?challenge= param from URL cleanly
+  const clearChallengeFromUrl = useCallback(() => {
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("challenge")) {
+      url.searchParams.delete("challenge");
+      window.history.replaceState({}, "", url.pathname + (url.search || ""));
+    }
+  }, []);
+
+  // Helper to accept/join a real MySQL 1v1 Friend Challenge room
+  const acceptFriendChallenge = useCallback(
+    async (roomCode: string, zillaIdOverride?: string, nicknameOverride?: string) => {
+      soundEngine.unlock();
+      const z = getRankedZilla(zillaIdOverride ?? profile.zillaId);
       const summary: PlayerSummary = {
         id: playerId || `local-${z.id}`,
-        nickname: profile.nickname,
-      zillaId: z.id,
-      zillaName: z.name,
-      zillaBnName: z.bnName,
-      zillaCode: z.code,
-      elo: profile.personalElo,
-      streak: profile.winStreak,
-      isAI: false,
-    };
-    setPhase("searching");
-    setQueueStatus("Joining Messenger Challenge...");
-    matchmakingProvider
-      .joinFriendRoom(code, summary, profile.preferredTimeControl, {
-        onRemoteMove: (m) => applyRemoteMove(m.from, m.to, m.promotion, m.clockRemainingMs),
+        nickname: nicknameOverride ?? profile.nickname,
+        zillaId: z.id,
+        zillaName: z.name,
+        zillaBnName: z.bnName,
+        zillaCode: z.code,
+        elo: profile.personalElo,
+        streak: profile.winStreak,
+        isAI: false,
+      };
+      setPendingChallenge(null);
+      setChallengeNotice(null);
+      setPhase("searching");
+      setQueueStatus("Connecting to friend's 1v1 room...");
+
+      const result = await matchmakingProvider.joinFriendRoom(roomCode, summary, {
+        onRemoteMove: (m) => applyRemoteMove(m.from, m.to, m.promotion, m.clockRemainingMs, m.index),
         onRemoteReaction: (chip) => showOpponentReaction(chip),
         onRemoteResign: () => finishGame("win", "Opponent Resigned"),
-      })
-      .then((match) => beginMatch(match));
-    // Clean URL param without reload
-    window.history.replaceState({}, "", window.location.pathname);
-  }, [
-    hydrated,
-    profile.onboarded,
-    profile.zillaId,
-    profile.nickname,
-    profile.personalElo,
-    profile.winStreak,
-    profile.preferredTimeControl,
-    getRankedZilla,
-    applyRemoteMove,
-    showOpponentReaction,
-    finishGame,
-    beginMatch,
-  ]);
+        onRemoteEnd: (info) => {
+          if (!gameOverLockedRef.current) {
+            const out: MatchOutcome =
+              info.winnerColor === "d"
+                ? "draw"
+                : info.winnerColor === playerColor
+                  ? "win"
+                  : "loss";
+            finishGame(out, info.reason);
+          }
+        },
+      });
+
+      clearChallengeFromUrl();
+      if (result.status === "matched") {
+        beginMatch(result.match);
+      } else {
+        setPhase("idle");
+        setChallengeNotice(result.message);
+        showToast(result.message);
+      }
+    },
+    [
+      getRankedZilla,
+      profile.zillaId,
+      profile.nickname,
+      profile.personalElo,
+      profile.winStreak,
+      playerId,
+      playerColor,
+      applyRemoteMove,
+      showOpponentReaction,
+      finishGame,
+      beginMatch,
+      clearChallengeFromUrl,
+      showToast,
+    ]
+  );
+
+  // Detect ?challenge=CODE on page load and preview from MySQL (do NOT strip URL until handled!)
+  const challengeHandledRef = useRef(false);
+  useEffect(() => {
+    if (!hydrated || challengeHandledRef.current) return;
+    const params = new URLSearchParams(window.location.search);
+    const raw = params.get("challenge");
+    if (!raw) return;
+    challengeHandledRef.current = true;
+    const code = extractRoomCode(raw);
+    if (!code) {
+      clearChallengeFromUrl();
+      return;
+    }
+
+    matchmakingProvider.previewFriendRoom(code).then((preview) => {
+      if (!preview || !preview.exists) {
+        setChallengeNotice("This challenge link has expired or does not exist.");
+        clearChallengeFromUrl();
+        return;
+      }
+      if (preview.status === "ended") {
+        setChallengeNotice("This challenge match has already ended.");
+        clearChallengeFromUrl();
+        return;
+      }
+      setPendingChallenge(preview);
+      if (profile.onboarded && preview.status === "waiting") {
+        // Show clean Accept card (or user can tap Join!)
+        setQueueTc(preview.timeControl);
+      }
+    });
+  }, [hydrated, profile.onboarded, clearChallengeFromUrl]);
 
   // Handle player's move on the board
   const handlePlayerMove = useCallback(
@@ -702,28 +809,108 @@ export function GameArena() {
     [showPlayerReaction, showOpponentReaction, isHumanMatch, roomId, opponent]
   );
 
+  const closeChallengeModal = useCallback(() => {
+    challengeAbortRef.current?.abort();
+    challengeAbortRef.current = null;
+    if (challengeRoomId && playerId) {
+      matchmakingProvider.cancelRoom(challengeRoomId, playerId);
+    }
+    setChallengeModalOpen(false);
+    setChallengeCreating(false);
+    setChallengeRoomId(null);
+    setChallengeError(null);
+  }, [challengeRoomId, playerId]);
+
+  const createAndWaitForFriend = useCallback(
+    async (tc: TimeControlId) => {
+      // Cancel previous room if switching time control
+      challengeAbortRef.current?.abort();
+      if (challengeRoomId && playerId) {
+        matchmakingProvider.cancelRoom(challengeRoomId, playerId);
+      }
+
+      setChallengeTc(tc);
+      setChallengeModalOpen(true);
+      setChallengeCreating(true);
+      setChallengeError(null);
+      setChallengeRoomId(null);
+      setPostGameOpen(false);
+      soundEngine.unlock();
+
+      const z = getDistrictById(profile.zillaId);
+      const pid = playerId || `local-${z.id}`;
+      const created = await matchmakingProvider.createFriendRoom(
+        {
+          id: pid,
+          nickname: profile.nickname,
+          zillaId: z.id,
+          zillaName: z.name,
+          zillaBnName: z.bnName,
+          zillaCode: z.code,
+          elo: profile.personalElo,
+          streak: profile.winStreak,
+          isAI: false,
+        },
+        tc
+      );
+
+      setChallengeCreating(false);
+      if (!created) {
+        setChallengeError("Could not create a live room right now. Please try again.");
+        return;
+      }
+
+      setChallengeRoomId(created.roomId);
+      setCopiedChallenge(true);
+      window.setTimeout(() => setCopiedChallenge(false), 2000);
+
+      const ctrl = new AbortController();
+      challengeAbortRef.current = ctrl;
+
+      try {
+        const match = await matchmakingProvider.waitForFriend(
+          created.roomId,
+          pid,
+          created.timeControl,
+          ctrl.signal,
+          {
+            onRemoteMove: (m) => applyRemoteMove(m.from, m.to, m.promotion, m.clockRemainingMs, m.index),
+            onRemoteReaction: (chip) => showOpponentReaction(chip),
+            onRemoteResign: () => finishGame("win", "Opponent Resigned"),
+            onRemoteEnd: (info) => {
+              if (!gameOverLockedRef.current) {
+                const out: MatchOutcome =
+                  info.winnerColor === "d"
+                    ? "draw"
+                    : info.winnerColor === created.hostColor
+                      ? "win"
+                      : "loss";
+                finishGame(out, info.reason);
+              }
+            },
+          }
+        );
+        setChallengeModalOpen(false);
+        setChallengeRoomId(null);
+        beginMatch(match);
+      } catch {
+        // user cancelled or room closed
+      }
+    },
+    [
+      challengeRoomId,
+      playerId,
+      profile,
+      applyRemoteMove,
+      showOpponentReaction,
+      finishGame,
+      beginMatch,
+    ]
+  );
+
   const handleCopyChallenge = useCallback(() => {
-    const z = getDistrictById(profile.zillaId);
-    const code = matchmakingProvider.createFriendRoom(
-      {
-        id: playerId || `local-${z.id}`,
-        nickname: profile.nickname,
-        zillaId: z.id,
-        zillaName: z.name,
-        zillaBnName: z.bnName,
-        zillaCode: z.code,
-        elo: profile.personalElo,
-        streak: profile.winStreak,
-        isAI: false,
-      },
-      queueTc
-    );
-    const url = `${window.location.origin}${window.location.pathname}?challenge=${code}`;
-    navigator.clipboard?.writeText(url).catch(() => {});
-    setCopiedChallenge(true);
-    showToast("1v1 Challenge link copied! Paste in Messenger.");
-    window.setTimeout(() => setCopiedChallenge(false), 2600);
-  }, [profile, queueTc, playerId, showToast]);
+    createAndWaitForFriend(queueTc);
+  }, [createAndWaitForFriend, queueTc]);
 
   const handleResign = useCallback(() => {
     if (phase !== "playing") return;
@@ -950,7 +1137,43 @@ export function GameArena() {
             {/* Idle Quick-Start Overlay */}
             {phase === "idle" && (
               <div className="absolute inset-0 z-20 rounded-none sm:rounded-[6px] bg-[#1E1C19]/70 backdrop-blur-[2px] flex flex-col items-center justify-center p-4 text-center">
+                {pendingChallenge ? (
+                  <div className="bg-[#262421]/95 border border-[#81B64C]/70 rounded-xl p-5 shadow-[0_18px_48px_rgba(0,0,0,0.65)] w-full max-w-[320px]">
+                    <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#81B64C]/20 text-[#9AE05E] text-[10px] font-extrabold uppercase tracking-wider mb-2">
+                      <Link2 className="w-3 h-3" /> 1v1 Challenge Invite
+                    </div>
+                    <h2 className="text-lg font-black text-white leading-tight">
+                      {pendingChallenge.hostName} challenged you!
+                    </h2>
+                    <p className="text-xs text-[#BABABA] mt-1">
+                      {pendingChallenge.hostZillaName} ({pendingChallenge.hostElo}) · {pendingChallenge.timeControl}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => acceptFriendChallenge(pendingChallenge.roomId)}
+                      className="btn-chess-primary w-full py-3 rounded-lg font-extrabold text-base flex items-center justify-center gap-2 mt-4 cursor-pointer"
+                    >
+                      <Swords className="w-5 h-5" />
+                      Accept Challenge
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPendingChallenge(null);
+                        clearChallengeFromUrl();
+                      }}
+                      className="mt-2.5 w-full py-2 rounded-lg bg-[#302E2B] hover:bg-[#3A3834] border border-[#3F3D38] text-xs font-bold text-[#BABABA] cursor-pointer"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                ) : (
                 <div className="bg-[#262421]/95 border border-[#46433D] rounded-xl p-5 shadow-[0_18px_48px_rgba(0,0,0,0.65)] w-full max-w-[310px]">
+                  {challengeNotice && (
+                    <div className="mb-3 px-2.5 py-1.5 rounded-md bg-[#4A2020]/70 border border-[#803737] text-[11px] font-semibold text-[#FFD0D0]">
+                      {challengeNotice}
+                    </div>
+                  )}
                   <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#F5B731]/15 text-[#F5B731] text-[10px] font-extrabold uppercase tracking-wider mb-2">
                     <Trophy className="w-3 h-3" /> {playerZilla.name} #{playerZilla.rank}
                   </div>
@@ -1017,6 +1240,7 @@ export function GameArena() {
                     <span className="font-mono text-[#D4D2CC] font-semibold">{onlineCount}</span> online
                   </div>
                 </div>
+                )}
               </div>
             )}
           </div>
@@ -1389,11 +1613,33 @@ export function GameArena() {
         open={selectorOpen}
         canClose={profile.onboarded}
         onClose={() => setSelectorOpen(false)}
+        challengeBanner={
+          pendingChallenge
+            ? {
+                hostName: pendingChallenge.hostName,
+                hostZillaName: pendingChallenge.hostZillaName,
+                timeControl: pendingChallenge.timeControl,
+              }
+            : null
+        }
         onConfirmAndPlay={(zillaId, nickname, tc) => {
-          if (phase === "idle") {
+          if (pendingChallenge) {
+            acceptFriendChallenge(pendingChallenge.roomId, zillaId, nickname);
+          } else if (phase === "idle") {
             startMatchmaking(tc, zillaId, nickname);
           }
         }}
+      />
+
+      <ChallengeFriendModal
+        open={challengeModalOpen}
+        creating={challengeCreating}
+        roomId={challengeRoomId}
+        timeControl={challengeTc}
+        error={challengeError}
+        onChangeTimeControl={(tc) => setChallengeTc(tc)}
+        onCreateRoom={(tc) => createAndWaitForFriend(tc)}
+        onCancel={closeChallengeModal}
       />
 
       {matchImpact && opponent && (

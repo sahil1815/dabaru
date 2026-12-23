@@ -25,10 +25,34 @@ interface RoomRow extends RowDataPacket {
   white_ms: number;
   black_ms: number;
   resigned_by: string | null;
+  winner_color: string | null;
+  end_reason: string | null;
+  recorded: number;
 }
 
-function makeRoomId(): string {
-  return Math.random().toString(36).slice(2, 10).toUpperCase();
+interface StoredMove {
+  index: number;
+  from: string;
+  to: string;
+  promotion?: string;
+  senderId: string;
+  clockMs: number;
+}
+
+interface StoredReaction {
+  chip: { id: string; label: string; shortLabel: string; category: string };
+  senderId: string;
+  ts: number;
+}
+
+const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+function makeRoomId(len = 6): string {
+  let out = "";
+  for (let i = 0; i < len; i++) {
+    out += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
+  }
+  return out;
 }
 
 function parseJsonArray<T>(raw: string | null): T[] {
@@ -52,8 +76,8 @@ export async function POST(req: NextRequest) {
     const body = (await req.json()) as Record<string, unknown>;
     const action = String(body.action || "");
 
-    // Clean up old stale rooms opportunistically (>30 min old)
-    await pool.query("DELETE FROM live_rooms WHERE updated_at < (NOW() - INTERVAL 30 MINUTE)");
+    // Clean up old stale rooms opportunistically (>2 hours old)
+    await pool.query("DELETE FROM live_rooms WHERE updated_at < (NOW() - INTERVAL 120 MINUTE)");
 
     if (action === "seek") {
       const playerId = String(body.playerId || "").slice(0, 64);
@@ -106,7 +130,7 @@ export async function POST(req: NextRequest) {
           });
         }
 
-        const roomId = makeRoomId();
+        const roomId = makeRoomId(8);
         const hostColor = Math.random() < 0.5 ? "w" : "b";
         await conn.query(
           `INSERT INTO live_rooms
@@ -125,70 +149,123 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "create_friend") {
-      const roomId = String(body.roomId || makeRoomId()).slice(0, 32).toUpperCase();
+      const requested = typeof body.roomId === "string" ? body.roomId.trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 10) : "";
+      const roomId = requested.length >= 4 ? requested : makeRoomId(6);
       const playerId = String(body.playerId || "").slice(0, 64);
       const nickname = String(body.nickname || "Friend").slice(0, 22);
       const zillaId = DISTRICT_MAP[String(body.zillaId)] ? String(body.zillaId) : "dhaka";
       const elo = Math.max(400, Math.min(2800, Math.round(Number(body.elo) || 1200)));
       const tc = body.timeControl === "3+0" ? "3+0" : "1+0";
       const initMs = tc === "3+0" ? 180_000 : 60_000;
+      const hostColor = Math.random() < 0.5 ? "w" : "b";
+
+      if (!playerId) return NextResponse.json({ ok: false, error: "Missing playerId" }, { status: 400 });
 
       await pool.query(
         `INSERT INTO live_rooms
-         (room_id, status, mode, time_control, host_id, host_name, host_zilla_id, host_elo, host_color, moves_json, reactions_json, white_ms, black_ms)
-         VALUES (?, 'waiting', 'friend', ?, ?, ?, ?, ?, 'w', '[]', '[]', ?, ?)
-         ON DUPLICATE KEY UPDATE updated_at = NOW()`,
-        [roomId, tc, playerId, nickname, zillaId, elo, initMs, initMs]
+         (room_id, status, mode, time_control, host_id, host_name, host_zilla_id, host_elo, host_color, moves_json, reactions_json, white_ms, black_ms, recorded)
+         VALUES (?, 'waiting', 'friend', ?, ?, ?, ?, ?, ?, '[]', '[]', ?, ?, 0)
+         ON DUPLICATE KEY UPDATE
+           status = IF(host_id = VALUES(host_id), 'waiting', status),
+           host_name = IF(host_id = VALUES(host_id), VALUES(host_name), host_name),
+           host_zilla_id = IF(host_id = VALUES(host_id), VALUES(host_zilla_id), host_zilla_id),
+           host_elo = IF(host_id = VALUES(host_id), VALUES(host_elo), host_elo),
+           time_control = IF(host_id = VALUES(host_id), VALUES(time_control), time_control),
+           updated_at = NOW()`,
+        [roomId, tc, playerId, nickname, zillaId, elo, hostColor, initMs, initMs]
       );
-      return NextResponse.json({ ok: true, roomId });
+      return NextResponse.json({ ok: true, roomId, hostColor, timeControl: tc });
     }
 
     if (action === "join_friend") {
-      const roomId = String(body.roomId || "").slice(0, 32).toUpperCase();
+      const roomId = String(body.roomId || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 32);
       const playerId = String(body.playerId || "").slice(0, 64);
       const nickname = String(body.nickname || "Friend").slice(0, 22);
       const zillaId = DISTRICT_MAP[String(body.zillaId)] ? String(body.zillaId) : "dhaka";
       const elo = Math.max(400, Math.min(2800, Math.round(Number(body.elo) || 1200)));
 
-      const [rows] = await pool.query<RoomRow[]>(
-        "SELECT * FROM live_rooms WHERE room_id = ? LIMIT 1",
-        [roomId]
-      );
-      if (rows.length === 0) {
-        return NextResponse.json({ ok: true, status: "not_found" });
+      if (!roomId || !playerId) {
+        return NextResponse.json({ ok: false, error: "Missing roomId or playerId" }, { status: 400 });
       }
-      const room = rows[0];
-      if (room.host_id === playerId) {
-        return NextResponse.json({ ok: true, status: "waiting", roomId });
-      }
-      if (room.status === "waiting") {
-        await pool.query(
-          `UPDATE live_rooms
-           SET status = 'playing', guest_id = ?, guest_name = ?, guest_zilla_id = ?, guest_elo = ?
-           WHERE room_id = ?`,
-          [playerId, nickname, zillaId, elo, roomId]
+
+      const conn = await pool.getConnection();
+      try {
+        await conn.beginTransaction();
+        const [rows] = await conn.query<RoomRow[]>(
+          "SELECT * FROM live_rooms WHERE room_id = ? LIMIT 1 FOR UPDATE",
+          [roomId]
         );
-        const hostDistrict = getDistrictById(room.host_zilla_id);
-        return NextResponse.json({
-          ok: true,
-          status: "matched",
-          roomId,
-          playerColor: room.host_color === "w" ? "b" : "w",
-          timeControl: room.time_control === "3+0" ? "3+0" : "1+0",
-          opponent: {
-            id: room.host_id,
-            nickname: room.host_name,
-            zillaId: hostDistrict.id,
-            zillaName: hostDistrict.name,
-            zillaBnName: hostDistrict.bnName,
-            zillaCode: hostDistrict.code,
-            elo: Number(room.host_elo),
-            streak: 0,
-            isAI: false,
-          },
-        });
+        if (rows.length === 0) {
+          await conn.commit();
+          return NextResponse.json({ ok: true, status: "not_found" });
+        }
+        const room = rows[0];
+        if (room.host_id === playerId) {
+          await conn.commit();
+          return NextResponse.json({ ok: true, status: "self", roomId });
+        }
+
+        // Allow guest to rejoin the same active room if they refreshed
+        if (room.status === "playing" && room.guest_id === playerId) {
+          await conn.commit();
+          const hostDistrict = getDistrictById(room.host_zilla_id);
+          return NextResponse.json({
+            ok: true,
+            status: "matched",
+            roomId,
+            playerColor: room.host_color === "w" ? "b" : "w",
+            timeControl: room.time_control === "3+0" ? "3+0" : "1+0",
+            opponent: {
+              id: room.host_id,
+              nickname: room.host_name,
+              zillaId: hostDistrict.id,
+              zillaName: hostDistrict.name,
+              zillaBnName: hostDistrict.bnName,
+              zillaCode: hostDistrict.code,
+              elo: Number(room.host_elo),
+              streak: 0,
+              isAI: false,
+            },
+          });
+        }
+
+        if (room.status === "waiting") {
+          await conn.query(
+            `UPDATE live_rooms
+             SET status = 'playing', guest_id = ?, guest_name = ?, guest_zilla_id = ?, guest_elo = ?
+             WHERE room_id = ?`,
+            [playerId, nickname, zillaId, elo, roomId]
+          );
+          await conn.commit();
+          const hostDistrict = getDistrictById(room.host_zilla_id);
+          return NextResponse.json({
+            ok: true,
+            status: "matched",
+            roomId,
+            playerColor: room.host_color === "w" ? "b" : "w",
+            timeControl: room.time_control === "3+0" ? "3+0" : "1+0",
+            opponent: {
+              id: room.host_id,
+              nickname: room.host_name,
+              zillaId: hostDistrict.id,
+              zillaName: hostDistrict.name,
+              zillaBnName: hostDistrict.bnName,
+              zillaCode: hostDistrict.code,
+              elo: Number(room.host_elo),
+              streak: 0,
+              isAI: false,
+            },
+          });
+        }
+
+        await conn.commit();
+        return NextResponse.json({ ok: true, status: "unavailable" });
+      } catch (err) {
+        await conn.rollback();
+        throw err;
+      } finally {
+        conn.release();
       }
-      return NextResponse.json({ ok: true, status: "unavailable" });
     }
 
     if (action === "cancel") {
@@ -209,53 +286,104 @@ export async function POST(req: NextRequest) {
       const promotion = body.promotion ? String(body.promotion).slice(0, 1) : undefined;
       const clockRemainingMs = Math.max(0, Math.round(Number(body.clockRemainingMs) || 0));
 
-      const [rows] = await pool.query<RoomRow[]>(
-        "SELECT moves_json, host_id, host_color FROM live_rooms WHERE room_id = ? LIMIT 1",
-        [roomId]
-      );
-      if (rows.length === 0) return NextResponse.json({ ok: false }, { status: 404 });
-      const room = rows[0];
-      const moves = parseJsonArray<{ from: string; to: string; promotion?: string; senderId: string; clockMs: number }>(room.moves_json);
-      moves.push({ from, to, promotion, senderId: playerId, clockMs: clockRemainingMs });
+      const conn = await pool.getConnection();
+      try {
+        await conn.beginTransaction();
+        const [rows] = await conn.query<RoomRow[]>(
+          "SELECT moves_json, host_id, host_color FROM live_rooms WHERE room_id = ? LIMIT 1 FOR UPDATE",
+          [roomId]
+        );
+        if (rows.length === 0) {
+          await conn.commit();
+          return NextResponse.json({ ok: false }, { status: 404 });
+        }
+        const room = rows[0];
+        const moves = parseJsonArray<StoredMove>(room.moves_json);
+        const nextIndex = moves.length;
+        moves.push({ index: nextIndex, from, to, promotion, senderId: playerId, clockMs: clockRemainingMs });
 
-      const isHost = room.host_id === playerId;
-      const senderColor = isHost ? room.host_color : room.host_color === "w" ? "b" : "w";
-      const clockCol = senderColor === "w" ? "white_ms" : "black_ms";
+        const isHost = room.host_id === playerId;
+        const senderColor = isHost ? room.host_color : room.host_color === "w" ? "b" : "w";
+        const clockCol = senderColor === "w" ? "white_ms" : "black_ms";
 
-      await pool.query(
-        `UPDATE live_rooms SET moves_json = ?, ${clockCol} = ? WHERE room_id = ?`,
-        [JSON.stringify(moves), clockRemainingMs, roomId]
-      );
-      return NextResponse.json({ ok: true, movesCount: moves.length });
+        await conn.query(
+          `UPDATE live_rooms SET moves_json = ?, ${clockCol} = ? WHERE room_id = ?`,
+          [JSON.stringify(moves), clockRemainingMs, roomId]
+        );
+        await conn.commit();
+        return NextResponse.json({ ok: true, index: nextIndex, movesCount: moves.length });
+      } catch (err) {
+        await conn.rollback();
+        throw err;
+      } finally {
+        conn.release();
+      }
     }
 
     if (action === "reaction") {
       const roomId = String(body.roomId || "").slice(0, 32).toUpperCase();
       const playerId = String(body.playerId || "").slice(0, 64);
-      const chip = body.chip as { id: string; label: string; shortLabel: string; category: string } | undefined;
+      const chip = body.chip as StoredReaction["chip"] | undefined;
       if (!chip) return NextResponse.json({ ok: false }, { status: 400 });
 
-      const [rows] = await pool.query<RoomRow[]>(
-        "SELECT reactions_json FROM live_rooms WHERE room_id = ? LIMIT 1",
-        [roomId]
-      );
-      if (rows.length === 0) return NextResponse.json({ ok: false }, { status: 404 });
-      const reactions = parseJsonArray<{ chip: unknown; senderId: string; ts: number }>(rows[0].reactions_json);
-      reactions.push({ chip, senderId: playerId, ts: Date.now() });
-      const trimmed = reactions.slice(-20);
-      await pool.query("UPDATE live_rooms SET reactions_json = ? WHERE room_id = ?", [
-        JSON.stringify(trimmed),
-        roomId,
-      ]);
-      return NextResponse.json({ ok: true });
+      const conn = await pool.getConnection();
+      try {
+        await conn.beginTransaction();
+        const [rows] = await conn.query<RoomRow[]>(
+          "SELECT reactions_json FROM live_rooms WHERE room_id = ? LIMIT 1 FOR UPDATE",
+          [roomId]
+        );
+        if (rows.length === 0) {
+          await conn.commit();
+          return NextResponse.json({ ok: false }, { status: 404 });
+        }
+        const reactions = parseJsonArray<StoredReaction>(rows[0].reactions_json);
+        reactions.push({ chip, senderId: playerId, ts: Date.now() });
+        const trimmed = reactions.slice(-20);
+        await conn.query("UPDATE live_rooms SET reactions_json = ? WHERE room_id = ?", [
+          JSON.stringify(trimmed),
+          roomId,
+        ]);
+        await conn.commit();
+        return NextResponse.json({ ok: true });
+      } catch (err) {
+        await conn.rollback();
+        throw err;
+      } finally {
+        conn.release();
+      }
     }
 
     if (action === "resign") {
       const roomId = String(body.roomId || "").slice(0, 32).toUpperCase();
       const playerId = String(body.playerId || "").slice(0, 64);
+      const [rows] = await pool.query<RoomRow[]>(
+        "SELECT host_id, host_color FROM live_rooms WHERE room_id = ? LIMIT 1",
+        [roomId]
+      );
+      if (rows.length > 0) {
+        const isHost = rows[0].host_id === playerId;
+        const winnerColor = isHost
+          ? rows[0].host_color === "w" ? "b" : "w"
+          : rows[0].host_color;
+        await pool.query(
+          "UPDATE live_rooms SET status = 'ended', resigned_by = ?, winner_color = ?, end_reason = 'Opponent Resigned' WHERE room_id = ?",
+          [playerId, winnerColor, roomId]
+        );
+      }
+      return NextResponse.json({ ok: true });
+    }
+
+    if (action === "end_room") {
+      const roomId = String(body.roomId || "").slice(0, 32).toUpperCase();
+      const winnerColor =
+        body.winnerColor === "w" || body.winnerColor === "b" || body.winnerColor === "d"
+          ? String(body.winnerColor)
+          : null;
+      const reason = String(body.reason || "Game Over").slice(0, 48);
       await pool.query(
-        "UPDATE live_rooms SET status = 'ended', resigned_by = ? WHERE room_id = ?",
-        [playerId, roomId]
+        "UPDATE live_rooms SET status = 'ended', winner_color = COALESCE(winner_color, ?), end_reason = COALESCE(end_reason, ?) WHERE room_id = ?",
+        [winnerColor, reason, roomId]
       );
       return NextResponse.json({ ok: true });
     }
@@ -275,8 +403,10 @@ export async function GET(req: NextRequest) {
   try {
     await ensureSchema();
     const pool = getPool();
-    const roomId = req.nextUrl.searchParams.get("roomId")?.trim().slice(0, 32).toUpperCase() || "";
+    const roomId =
+      req.nextUrl.searchParams.get("roomId")?.trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 32) || "";
     const playerId = req.nextUrl.searchParams.get("playerId")?.trim().slice(0, 64) || "";
+    const preview = req.nextUrl.searchParams.get("preview") === "1";
     const sinceMove = Math.max(0, Number(req.nextUrl.searchParams.get("sinceMove") || 0));
     const sinceReactionTs = Math.max(0, Number(req.nextUrl.searchParams.get("sinceReactionTs") || 0));
 
@@ -286,13 +416,48 @@ export async function GET(req: NextRequest) {
       "SELECT * FROM live_rooms WHERE room_id = ? LIMIT 1",
       [roomId]
     );
+
+    if (preview) {
+      if (rows.length === 0) {
+        return NextResponse.json({ ok: true, exists: false });
+      }
+      const room = rows[0];
+      const d = getDistrictById(room.host_zilla_id);
+      return NextResponse.json({
+        ok: true,
+        exists: true,
+        roomId: room.room_id,
+        status: room.status,
+        mode: room.mode,
+        timeControl: room.time_control === "3+0" ? "3+0" : "1+0",
+        hostName: room.host_name,
+        hostZillaId: d.id,
+        hostZillaName: d.name,
+        hostZillaBnName: d.bnName,
+        hostElo: Number(room.host_elo),
+      });
+    }
+
     if (rows.length === 0) {
       return NextResponse.json({ ok: true, status: "ended" });
     }
     const room = rows[0];
     const isHost = room.host_id === playerId;
-    const moves = parseJsonArray<{ from: string; to: string; promotion?: string; senderId: string; clockMs: number }>(room.moves_json);
-    const reactions = parseJsonArray<{ chip: { id: string; label: string; shortLabel: string; category: string }; senderId: string; ts: number }>(room.reactions_json);
+
+    // Keep waiting room alive while host actively polls
+    if (isHost && room.status === "waiting") {
+      await pool.query("UPDATE live_rooms SET updated_at = NOW() WHERE room_id = ?", [roomId]);
+    }
+
+    const moves = parseJsonArray<StoredMove>(room.moves_json).map((m, idx) => ({
+      index: typeof m.index === "number" ? m.index : idx,
+      from: m.from,
+      to: m.to,
+      promotion: m.promotion,
+      senderId: m.senderId,
+      clockMs: m.clockMs,
+    }));
+    const reactions = parseJsonArray<StoredReaction>(room.reactions_json);
 
     let opponent = null;
     if (room.status !== "waiting") {
@@ -332,10 +497,14 @@ export async function GET(req: NextRequest) {
       timeControl: room.time_control === "3+0" ? "3+0" : "1+0",
       playerColor: isHost ? room.host_color : room.host_color === "w" ? "b" : "w",
       opponent,
-      newMoves: moves.slice(sinceMove).filter((m) => m.senderId !== playerId),
+      newMoves: moves.filter((m) => m.index >= sinceMove && m.senderId !== playerId),
       totalMoves: moves.length,
+      whiteMs: Number(room.white_ms),
+      blackMs: Number(room.black_ms),
       newReactions: reactions.filter((r) => r.ts > sinceReactionTs && r.senderId !== playerId),
       resignedByOpponent: Boolean(room.resigned_by && room.resigned_by !== playerId),
+      winnerColor: room.winner_color,
+      endReason: room.end_reason,
     });
   } catch (err) {
     console.error("[/api/matchmaking GET] error:", err);

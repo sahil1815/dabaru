@@ -31,7 +31,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, dbConnected: false }, { status: 503 });
   }
 
-  const body = (await req.json()) as {
+  let body: {
+    roomId?: string;
     playerId?: string;
     playerName?: string;
     playerZillaId?: string;
@@ -46,7 +47,14 @@ export async function POST(req: NextRequest) {
     finalFen?: string;
   };
 
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ ok: false, error: "Invalid JSON" }, { status: 400 });
+  }
+
   const playerId = typeof body.playerId === "string" ? body.playerId.trim().slice(0, 64) : "";
+  const rawRoomId = typeof body.roomId === "string" ? body.roomId.trim().slice(0, 32).toUpperCase() : "";
   const playerZillaId =
     typeof body.playerZillaId === "string" && DISTRICT_MAP[body.playerZillaId]
       ? body.playerZillaId
@@ -100,6 +108,25 @@ export async function POST(req: NextRequest) {
     );
     const player = pRows[0];
 
+    // Deduplicate district/match/ticker writes for human 1v1 rooms
+    let shouldWriteSharedMatch = true;
+    if (!isAI && rawRoomId && !rawRoomId.startsWith("AI-") && !rawRoomId.startsWith("FRIEND-")) {
+      const [roomRows] = await conn.query<RowDataPacket[]>(
+        "SELECT room_id, recorded FROM live_rooms WHERE room_id = ? LIMIT 1 FOR UPDATE",
+        [rawRoomId]
+      );
+      if (roomRows.length > 0) {
+        if (Number(roomRows[0].recorded) === 1) {
+          shouldWriteSharedMatch = false;
+        } else {
+          await conn.query(
+            "UPDATE live_rooms SET status = 'ended', recorded = 1, end_reason = COALESCE(end_reason, ?) WHERE room_id = ?",
+            [reason, rawRoomId]
+          );
+        }
+      }
+    }
+
     const [dRows] = await conn.query<DbDistrictRow[]>(
       "SELECT id, name, bn_name, division, code, elo, wins, losses, draws, prev_rank FROM districts FOR UPDATE"
     );
@@ -134,7 +161,7 @@ export async function POST(req: NextRequest) {
     const baseToday = player.today_date === today ? Number(player.today_zilla_elo) : 0;
     const nextToday = baseToday + zillaDelta;
 
-    // Update player row
+    // Always update this player's own stats row
     await conn.query(
       `UPDATE players
        SET nickname = ?, zilla_id = ?, personal_elo = ?, win_streak = ?, best_streak = ?,
@@ -158,107 +185,137 @@ export async function POST(req: NextRequest) {
       ]
     );
 
-    // Snapshot previous ranks across all districts before applying new ELO deltas
-    for (const d of beforeSorted) {
-      const r = beforeRanks.get(d.id) ?? 32;
-      if (Number(d.prev_rank) !== r) {
-        await conn.query("UPDATE districts SET prev_rank = ? WHERE id = ?", [r, d.id]);
+    let newPlayerZillaElo = Number(pZilla.elo);
+    let newRank = oldRank;
+    let overtakenName: string | null = null;
+    let afterRows: DbDistrictRow[] = dRows;
+
+    if (shouldWriteSharedMatch) {
+      // Single batched UPDATE for prev_rank snapshot (1 round-trip instead of 64!)
+      const toUpdate = beforeSorted.filter((d) => Number(d.prev_rank) !== (beforeRanks.get(d.id) ?? 32));
+      if (toUpdate.length > 0) {
+        const caseParts: string[] = [];
+        const params: Array<string | number> = [];
+        const ids: string[] = [];
+        for (const d of toUpdate) {
+          const r = beforeRanks.get(d.id) ?? 32;
+          caseParts.push("WHEN ? THEN ?");
+          params.push(d.id, r);
+          ids.push(d.id);
+        }
+        const inPlaceholders = ids.map(() => "?").join(",");
+        params.push(...ids);
+        await conn.query(
+          `UPDATE districts SET prev_rank = CASE id ${caseParts.join(" ")} END WHERE id IN (${inPlaceholders})`,
+          params
+        );
       }
-    }
 
-    // Apply ELO & W/L/D to player's Zilla
-    const newPlayerZillaElo = Math.max(800, Number(pZilla.elo) + zillaDelta);
-    await conn.query(
-      `UPDATE districts
-       SET elo = ?, wins = wins + ?, losses = losses + ?, draws = draws + ?
-       WHERE id = ?`,
-      [
-        newPlayerZillaElo,
-        outcome === "win" ? 1 : 0,
-        outcome === "loss" ? 1 : 0,
-        outcome === "draw" ? 1 : 0,
-        pZilla.id,
-      ]
-    );
-
-    // Apply ELO & W/L/D to opponent's Zilla if distinct
-    if (oZilla.id !== pZilla.id) {
-      const newOppZillaElo = Math.max(800, Number(oZilla.elo) + oppZillaDelta);
+      // Apply ELO & W/L/D to player's Zilla
+      newPlayerZillaElo = Math.max(800, Number(pZilla.elo) + zillaDelta);
       await conn.query(
         `UPDATE districts
          SET elo = ?, wins = wins + ?, losses = losses + ?, draws = draws + ?
          WHERE id = ?`,
         [
-          newOppZillaElo,
-          outcome === "loss" ? 1 : 0,
+          newPlayerZillaElo,
           outcome === "win" ? 1 : 0,
+          outcome === "loss" ? 1 : 0,
           outcome === "draw" ? 1 : 0,
-          oZilla.id,
+          pZilla.id,
         ]
       );
-    }
 
-    // Recompute ranks after update
-    const [afterRows] = await conn.query<DbDistrictRow[]>(
-      "SELECT id, name, bn_name, division, code, elo, wins, losses, draws, prev_rank FROM districts"
-    );
-    const { rankMap: afterRanks } = computeRanks(afterRows);
-    const newRank = afterRanks.get(pZilla.id) ?? oldRank;
-
-    let overtakenName: string | null = null;
-    if (newRank < oldRank) {
-      const passed = beforeSorted.find((z) => (beforeRanks.get(z.id) ?? 0) === newRank);
-      if (passed && passed.id !== pZilla.id) {
-        overtakenName = passed.name;
+      // Apply ELO & W/L/D to opponent's Zilla if distinct
+      if (oZilla.id !== pZilla.id) {
+        const newOppZillaElo = Math.max(800, Number(oZilla.elo) + oppZillaDelta);
+        await conn.query(
+          `UPDATE districts
+           SET elo = ?, wins = wins + ?, losses = losses + ?, draws = draws + ?
+           WHERE id = ?`,
+          [
+            newOppZillaElo,
+            outcome === "loss" ? 1 : 0,
+            outcome === "win" ? 1 : 0,
+            outcome === "draw" ? 1 : 0,
+            oZilla.id,
+          ]
+        );
       }
-    }
 
-    // Insert real match record
-    await conn.query(
-      `INSERT INTO matches
-       (player_id, player_name, player_zilla_id, opponent_name, opponent_zilla_id, opponent_elo,
-        is_ai, time_control, outcome, reason, personal_delta, zilla_delta, moves_count, final_fen)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        playerId,
-        playerName,
-        pZilla.id,
-        opponentName,
-        oZilla.id,
-        opponentElo,
-        isAI,
-        tc,
-        outcome,
-        reason,
-        personalDelta,
-        zillaDelta,
-        movesCount,
-        finalFen,
-      ]
-    );
+      // Recompute ranks after update
+      const [freshRows] = await conn.query<DbDistrictRow[]>(
+        "SELECT id, name, bn_name, division, code, elo, wins, losses, draws, prev_rank FROM districts"
+      );
+      afterRows = freshRows;
+      const { rankMap: afterRanks } = computeRanks(afterRows);
+      newRank = afterRanks.get(pZilla.id) ?? oldRank;
 
-    // Insert real ticker event
-    let tickerText: string;
-    let tickerType = "match";
-    if (overtakenName) {
-      tickerText = `🚨 ${pZilla.name} just passed ${overtakenName} for #${newRank} after ${playerName}'s win!`;
-      tickerType = "overtake";
-    } else if (outcome === "win" && nextStreak >= 3) {
-      tickerText = `🔥 ${playerName} is on a ${nextStreak}-game streak for ${pZilla.name} (+${zillaDelta} ELO)!`;
-      tickerType = "streak";
-    } else if (outcome === "win") {
-      tickerText = `⚔️ ${playerName} (${pZilla.name}) defeated ${opponentName} (${oZilla.name}) in ${tc} (+${zillaDelta} ELO)!`;
-    } else if (outcome === "loss") {
-      tickerText = `💥 ${opponentName} (${oZilla.name}) beat ${playerName} (${pZilla.name}) in ${tc}!`;
-      tickerType = "upset";
+      if (newRank < oldRank) {
+        const passed = beforeSorted.find((z) => (beforeRanks.get(z.id) ?? 0) === newRank);
+        if (passed && passed.id !== pZilla.id) {
+          overtakenName = passed.name;
+        }
+      }
+
+      // Insert real match record (single row per match, including 1v1 roomId)
+      await conn.query(
+        `INSERT INTO matches
+         (room_id, player_id, player_name, player_zilla_id, opponent_name, opponent_zilla_id, opponent_elo,
+          is_ai, time_control, outcome, reason, personal_delta, zilla_delta, moves_count, final_fen)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          rawRoomId || null,
+          playerId,
+          playerName,
+          pZilla.id,
+          opponentName,
+          oZilla.id,
+          opponentElo,
+          isAI,
+          tc,
+          outcome,
+          reason,
+          personalDelta,
+          zillaDelta,
+          movesCount,
+          finalFen,
+        ]
+      );
+
+      // Insert real ticker event
+      let tickerText: string;
+      let tickerType = "match";
+      if (overtakenName) {
+        tickerText = `🚨 ${pZilla.name} just passed ${overtakenName} for #${newRank} after ${playerName}'s win!`;
+        tickerType = "overtake";
+      } else if (outcome === "win" && nextStreak >= 3) {
+        tickerText = `🔥 ${playerName} is on a ${nextStreak}-game streak for ${pZilla.name} (+${zillaDelta} ELO)!`;
+        tickerType = "streak";
+      } else if (outcome === "win") {
+        tickerText = `⚔️ ${playerName} (${pZilla.name}) defeated ${opponentName} (${oZilla.name}) in ${tc} (+${zillaDelta} ELO)!`;
+      } else if (outcome === "loss") {
+        tickerText = `💥 ${opponentName} (${oZilla.name}) beat ${playerName} (${pZilla.name}) in ${tc}!`;
+        tickerType = "upset";
+      } else {
+        tickerText = `🤝 ${pZilla.name} and ${oZilla.name} fought to a draw in ${tc}!`;
+      }
+
+      await conn.query("INSERT INTO ticker_events (text, type) VALUES (?, ?)", [
+        tickerText.slice(0, 255),
+        tickerType,
+      ]);
     } else {
-      tickerText = `🤝 ${pZilla.name} and ${oZilla.name} fought to a draw in ${tc}!`;
+      // Second player in an already-recorded 1v1 human room: return current live district state
+      const [freshRows] = await conn.query<DbDistrictRow[]>(
+        "SELECT id, name, bn_name, division, code, elo, wins, losses, draws, prev_rank FROM districts"
+      );
+      afterRows = freshRows;
+      const afterPZilla = afterRows.find((d) => d.id === pZilla.id) ?? pZilla;
+      newPlayerZillaElo = Number(afterPZilla.elo);
+      const { rankMap: afterRanks } = computeRanks(afterRows);
+      newRank = afterRanks.get(pZilla.id) ?? oldRank;
     }
-
-    await conn.query("INSERT INTO ticker_events (text, type) VALUES (?, ?)", [
-      tickerText.slice(0, 255),
-      tickerType,
-    ]);
 
     await conn.commit();
 
@@ -304,15 +361,16 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       ok: true,
       dbConnected: true,
+      deduplicated: !shouldWriteSharedMatch,
       impact: {
         outcome,
         personalDelta,
         newPersonalElo,
         zillaDelta,
         newZillaElo: newPlayerZillaElo,
-        oldRank,
+        oldRank: shouldWriteSharedMatch ? oldRank : Number(pZilla.prev_rank) || oldRank,
         newRank,
-        rankDelta: oldRank - newRank,
+        rankDelta: (shouldWriteSharedMatch ? oldRank : Number(pZilla.prev_rank) || oldRank) - newRank,
         opponentZillaId: oZilla.id,
         opponentZillaDelta: oppZillaDelta,
         overtakenName,

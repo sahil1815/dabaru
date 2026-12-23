@@ -68,7 +68,7 @@ export interface RankedZilla extends District {
   winRate: number;
   rank: number;
   prevRank: number;
-  rankDelta: number; // positive = moved UP (e.g. +2 means #7 -> #5)
+  rankDelta: number;
   activePlayers: number;
 }
 
@@ -84,6 +84,7 @@ export interface MatchImpact {
   opponentZillaId: string;
   opponentZillaDelta: number;
   overtakenName: string | null;
+  savedToDb?: boolean;
 }
 
 const PLAYER_ID_KEY = "dabaru_player_id_v1";
@@ -99,6 +100,10 @@ function randomId(prefix: string): string {
       ? crypto.randomUUID().replace(/-/g, "").slice(0, 16)
       : Math.random().toString(36).slice(2, 14) + Date.now().toString(36);
   return `${prefix}-${rand}`;
+}
+
+function sleep(ms: number) {
+  return new Promise<void>((resolve) => window.setTimeout(resolve, ms));
 }
 
 function buildBaselineStandings(): Record<string, ZillaStanding> {
@@ -183,17 +188,18 @@ interface DabaruContextValue {
   rankedZillas: RankedZilla[];
   ticker: TickerItem[];
   onlineCount: number;
+  lastSyncError: string | null;
   selectedMapZillaId: string | null;
   setSelectedMapZillaId: (id: string | null) => void;
   updateProfile: (patch: Partial<PlayerProfile>) => void;
-  completeOnboarding: (zillaId: string, nickname: string, tc: TimeControlId) => void;
+  completeOnboarding: (zillaId: string, nickname: string, tc: TimeControlId) => Promise<void>;
   recordMatchResult: (
     outcome: MatchOutcome,
     opponentElo: number,
     opponentZillaId: string,
     opponentName: string,
     timeControl: TimeControlId,
-    meta?: { reason?: string; movesCount?: number; finalFen?: string; isAI?: boolean }
+    meta?: { roomId?: string | null; reason?: string; movesCount?: number; finalFen?: string; isAI?: boolean }
   ) => Promise<MatchImpact>;
   refreshState: () => Promise<void>;
   getRankedZilla: (id: string) => RankedZilla;
@@ -207,16 +213,22 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
   const [playerId, setPlayerId] = useState("");
   const [sessionId, setSessionId] = useState("");
   const [totalMatches, setTotalMatches] = useState(0);
+  const [lastSyncError, setLastSyncError] = useState<string | null>(null);
   const [profile, setProfile] = useState<PlayerProfile>(buildDefaultProfile);
   const [standings, setStandings] = useState<Record<string, ZillaStanding>>(buildBaselineStandings);
   const [ticker, setTicker] = useState<TickerItem[]>([]);
   const [onlineCount, setOnlineCount] = useState(1);
   const [selectedMapZillaId, setSelectedMapZillaId] = useState<string | null>(null);
+
   const channelRef = useRef<BroadcastChannel | null>(null);
   const playerIdRef = useRef("");
   const sessionIdRef = useRef("");
   const profileRef = useRef<PlayerProfile>(profile);
   const dbConnectedRef = useRef(false);
+  // Monotonic sequence guard so stale background polls never overwrite newer local mutations
+  const mutationSeqRef = useRef(0);
+  const savingMatchRef = useRef(false);
+  const autoHealedProfileRef = useRef(false);
 
   useEffect(() => {
     profileRef.current = profile;
@@ -234,26 +246,62 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const persistStandings = useCallback((next: Record<string, ZillaStanding>) => {
+  const persistStandings = useCallback((next: Record<string, ZillaStanding>, broadcast = true) => {
     try {
       localStorage.setItem(STANDINGS_KEY, JSON.stringify(next));
     } catch {
       // ignore
     }
-    channelRef.current?.postMessage({ type: "standings", standings: next });
+    if (broadcast) channelRef.current?.postMessage({ type: "standings", standings: next });
   }, []);
 
-  const persistTicker = useCallback((next: TickerItem[]) => {
+  const persistTicker = useCallback((next: TickerItem[], broadcast = true) => {
     try {
       localStorage.setItem(TICKER_KEY, JSON.stringify(next));
     } catch {
       // ignore
     }
-    channelRef.current?.postMessage({ type: "ticker", ticker: next });
+    if (broadcast) channelRef.current?.postMessage({ type: "ticker", ticker: next });
   }, []);
+
+  const syncProfileToDb = useCallback(async (next: PlayerProfile): Promise<boolean> => {
+    const pid = playerIdRef.current;
+    if (!pid) return false;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await fetch("/api/profile", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            playerId: pid,
+            nickname: next.nickname,
+            zillaId: next.zillaId,
+            preferredTimeControl: next.preferredTimeControl,
+          }),
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { dbConnected?: boolean; profile?: PlayerProfile };
+          if (data.dbConnected) {
+            setDbConnected(true);
+            setLastSyncError(null);
+            if (data.profile) {
+              setProfile(data.profile);
+              persistProfile(data.profile);
+            }
+            return true;
+          }
+        }
+      } catch {
+        // retry once after brief delay
+      }
+      if (attempt === 0) await sleep(400);
+    }
+    return false;
+  }, [persistProfile]);
 
   const fetchServerState = useCallback(async (pid?: string) => {
     const idToUse = pid ?? playerIdRef.current;
+    const startSeq = mutationSeqRef.current;
     try {
       const qs = idToUse ? `?playerId=${encodeURIComponent(idToUse)}` : "";
       const res = await fetch(`/api/state${qs}`, { cache: "no-store" });
@@ -271,28 +319,44 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
       setDbConnected(true);
-      if (data.standings) {
-        setStandings(data.standings);
+      setLastSyncError(null);
+
+      // Don't clobber standings/ticker while a match write transaction is actively running
+      if (!savingMatchRef.current && mutationSeqRef.current === startSeq) {
+        if (data.standings) {
+          setStandings(data.standings);
+          persistStandings(data.standings, false);
+        }
+        if (Array.isArray(data.ticker)) {
+          setTicker(data.ticker);
+          persistTicker(data.ticker, false);
+        }
+        if (typeof data.totalMatches === "number") {
+          setTotalMatches(data.totalMatches);
+        }
       }
-      if (Array.isArray(data.ticker)) {
-        setTicker(data.ticker);
-      }
+
       if (typeof data.onlineCount === "number") {
         setOnlineCount(Math.max(1, data.onlineCount));
       }
-      if (typeof data.totalMatches === "number") {
-        setTotalMatches(data.totalMatches);
-      }
-      if (data.profile) {
-        setProfile(data.profile);
-        persistProfile(data.profile);
+
+      // Only apply server profile if no newer local profile/match mutation occurred mid-flight
+      if (mutationSeqRef.current === startSeq) {
+        if (data.profile) {
+          setProfile(data.profile);
+          persistProfile(data.profile);
+        } else if (profileRef.current.onboarded && !autoHealedProfileRef.current) {
+          // Auto-heal: previously onboarded local player missing from MySQL -> persist now!
+          autoHealedProfileRef.current = true;
+          syncProfileToDb(profileRef.current);
+        }
       }
       return true;
     } catch {
       setDbConnected(false);
       return false;
     }
-  }, [persistProfile]);
+  }, [persistProfile, persistStandings, persistTicker, syncProfileToDb]);
 
   const sendHeartbeat = useCallback(async (sid?: string, zillaId?: string) => {
     const s = sid ?? sessionIdRef.current;
@@ -310,7 +374,7 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
         setOnlineCount(Math.max(1, data.onlineCount));
       }
     } catch {
-      // ignore transient network blip
+      // ignore transient blip
     }
   }, []);
 
@@ -333,7 +397,11 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
       const rawProfile = localStorage.getItem(PROFILE_KEY);
       if (rawProfile) {
         const parsed = JSON.parse(rawProfile) as Partial<PlayerProfile>;
-        setProfile((prev) => ({ ...prev, ...parsed }));
+        setProfile((prev) => {
+          const merged = { ...prev, ...parsed };
+          profileRef.current = merged;
+          return merged;
+        });
       }
       const rawStandings = localStorage.getItem(STANDINGS_KEY);
       if (rawStandings) {
@@ -409,39 +477,12 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
 
   const rankedZillas = useMemo(() => rankStandings(standings), [standings]);
 
-  const syncProfileToDb = useCallback(async (next: PlayerProfile) => {
-    const pid = playerIdRef.current;
-    if (!pid) return;
-    try {
-      const res = await fetch("/api/profile", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          playerId: pid,
-          nickname: next.nickname,
-          zillaId: next.zillaId,
-          preferredTimeControl: next.preferredTimeControl,
-        }),
-      });
-      if (res.ok) {
-        const data = (await res.json()) as { dbConnected?: boolean; profile?: PlayerProfile };
-        if (data.dbConnected) {
-          setDbConnected(true);
-          if (data.profile) {
-            setProfile(data.profile);
-            persistProfile(data.profile);
-          }
-        }
-      }
-    } catch {
-      // keep optimistic local state
-    }
-  }, [persistProfile]);
-
   const updateProfile = useCallback(
     (patch: Partial<PlayerProfile>) => {
+      mutationSeqRef.current += 1;
       setProfile((prev) => {
         const next = { ...prev, ...patch };
+        profileRef.current = next;
         persistProfile(next);
         if (next.onboarded && (patch.nickname || patch.zillaId || patch.preferredTimeControl)) {
           syncProfileToDb(next);
@@ -454,22 +495,22 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
   );
 
   const completeOnboarding = useCallback(
-    (zillaId: string, nickname: string, tc: TimeControlId) => {
+    async (zillaId: string, nickname: string, tc: TimeControlId) => {
       const district = getDistrictById(zillaId);
       const cleanName = nickname.trim() || generateDefaultHandle(district.name);
-      setProfile((prev) => {
-        const next: PlayerProfile = {
-          ...prev,
-          zillaId: district.id,
-          nickname: cleanName.slice(0, 22),
-          preferredTimeControl: tc,
-          onboarded: true,
-        };
-        persistProfile(next);
-        syncProfileToDb(next);
-        sendHeartbeat(sessionIdRef.current, district.id);
-        return next;
-      });
+      mutationSeqRef.current += 1;
+      const next: PlayerProfile = {
+        ...profileRef.current,
+        zillaId: district.id,
+        nickname: cleanName.slice(0, 22),
+        preferredTimeControl: tc,
+        onboarded: true,
+      };
+      profileRef.current = next;
+      setProfile(next);
+      persistProfile(next);
+      sendHeartbeat(sessionIdRef.current, district.id);
+      await syncProfileToDb(next);
     },
     [persistProfile, syncProfileToDb, sendHeartbeat]
   );
@@ -481,171 +522,188 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
       opponentZillaId: string,
       opponentName: string,
       timeControl: TimeControlId,
-      meta?: { reason?: string; movesCount?: number; finalFen?: string; isAI?: boolean }
+      meta?: { roomId?: string | null; reason?: string; movesCount?: number; finalFen?: string; isAI?: boolean }
     ): Promise<MatchImpact> => {
       const currentProfile = profileRef.current;
+      mutationSeqRef.current += 1;
+      savingMatchRef.current = true;
 
-      // Authoritative MySQL write when database is configured & reachable
-      if (playerIdRef.current) {
-        try {
-          const res = await fetch("/api/matches", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              playerId: playerIdRef.current,
-              playerName: currentProfile.nickname,
-              playerZillaId: currentProfile.zillaId,
-              opponentName,
-              opponentZillaId,
-              opponentElo,
-              isAI: meta?.isAI ?? true,
-              timeControl,
-              outcome,
-              reason: meta?.reason ?? "Finished",
-              movesCount: meta?.movesCount ?? 0,
-              finalFen: meta?.finalFen ?? "",
-            }),
-          });
+      try {
+        // Authoritative MySQL write with 1 automatic retry for transient cold starts
+        if (playerIdRef.current) {
+          for (let attempt = 0; attempt < 2; attempt++) {
+            try {
+              const res = await fetch("/api/matches", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  roomId: meta?.roomId ?? null,
+                  playerId: playerIdRef.current,
+                  playerName: currentProfile.nickname,
+                  playerZillaId: currentProfile.zillaId,
+                  opponentName,
+                  opponentZillaId,
+                  opponentElo,
+                  isAI: meta?.isAI ?? true,
+                  timeControl,
+                  outcome,
+                  reason: meta?.reason ?? "Finished",
+                  movesCount: meta?.movesCount ?? 0,
+                  finalFen: meta?.finalFen ?? "",
+                }),
+              });
 
-          if (res.ok) {
-            const data = (await res.json()) as {
-              ok?: boolean;
-              dbConnected?: boolean;
-              impact?: MatchImpact;
-              profile?: PlayerProfile;
-              standings?: Record<string, ZillaStanding>;
-              ticker?: TickerItem[];
-              totalMatches?: number;
-            };
-            if (data.ok && data.dbConnected && data.impact) {
-              setDbConnected(true);
-              if (data.profile) {
-                setProfile(data.profile);
-                persistProfile(data.profile);
+              if (res.ok) {
+                const data = (await res.json()) as {
+                  ok?: boolean;
+                  dbConnected?: boolean;
+                  impact?: MatchImpact;
+                  profile?: PlayerProfile;
+                  standings?: Record<string, ZillaStanding>;
+                  ticker?: TickerItem[];
+                  totalMatches?: number;
+                };
+                if (data.ok && data.dbConnected && data.impact) {
+                  setDbConnected(true);
+                  setLastSyncError(null);
+                  if (data.profile) {
+                    profileRef.current = data.profile;
+                    setProfile(data.profile);
+                    persistProfile(data.profile);
+                  }
+                  if (data.standings) {
+                    setStandings(data.standings);
+                    persistStandings(data.standings, false);
+                  }
+                  if (Array.isArray(data.ticker)) {
+                    setTicker(data.ticker);
+                    persistTicker(data.ticker, false);
+                  }
+                  if (typeof data.totalMatches === "number") {
+                    setTotalMatches(data.totalMatches);
+                  }
+                  channelRef.current?.postMessage({ type: "refresh" });
+                  return { ...data.impact, savedToDb: true };
+                }
               }
-              if (data.standings) {
-                setStandings(data.standings);
-              }
-              if (Array.isArray(data.ticker)) {
-                setTicker(data.ticker);
-              }
-              if (typeof data.totalMatches === "number") {
-                setTotalMatches(data.totalMatches);
-              }
-              channelRef.current?.postMessage({ type: "refresh" });
-              return data.impact;
+            } catch {
+              // retry once below
             }
+            if (attempt === 0) await sleep(450);
           }
-        } catch {
-          // Fall through to local-only fallback if DB is temporarily unreachable
+          setLastSyncError("Could not save match to database. Check your connection.");
         }
-      }
 
-      // Offline / unconfigured fallback
-      const currentRanked = rankStandings(standings);
-      const playerZillaBefore =
-        currentRanked.find((z) => z.id === currentProfile.zillaId) ?? currentRanked[0];
-      const oppZillaBefore =
-        currentRanked.find((z) => z.id === opponentZillaId) ?? currentRanked[1];
+        // Offline / DB-unreachable local fallback so UX never breaks
+        const currentRanked = rankStandings(standings);
+        const playerZillaBefore =
+          currentRanked.find((z) => z.id === currentProfile.zillaId) ?? currentRanked[0];
+        const oppZillaBefore =
+          currentRanked.find((z) => z.id === opponentZillaId) ?? currentRanked[1];
 
-      const nextStreak = outcome === "win" ? currentProfile.winStreak + 1 : 0;
-      const personalDelta = calculatePersonalEloDelta(currentProfile.personalElo, opponentElo, outcome);
-      const newPersonalElo = Math.max(400, currentProfile.personalElo + personalDelta);
-      const zillaDelta = calculateZillaEloDelta(playerZillaBefore.elo, oppZillaBefore.elo, outcome, nextStreak);
-      const oppZillaDelta =
-        outcome === "win"
-          ? -Math.max(4, Math.round(zillaDelta * 0.65))
-          : outcome === "loss"
-            ? Math.max(5, Math.round(Math.abs(zillaDelta) * 0.8))
-            : -zillaDelta;
+        const nextStreak = outcome === "win" ? currentProfile.winStreak + 1 : 0;
+        const personalDelta = calculatePersonalEloDelta(currentProfile.personalElo, opponentElo, outcome);
+        const newPersonalElo = Math.max(400, currentProfile.personalElo + personalDelta);
+        const zillaDelta = calculateZillaEloDelta(playerZillaBefore.elo, oppZillaBefore.elo, outcome, nextStreak);
+        const oppZillaDelta =
+          outcome === "win"
+            ? -Math.max(4, Math.round(zillaDelta * 0.65))
+            : outcome === "loss"
+              ? Math.max(5, Math.round(Math.abs(zillaDelta) * 0.8))
+              : -zillaDelta;
 
-      const nextProfile: PlayerProfile = {
-        ...currentProfile,
-        personalElo: newPersonalElo,
-        winStreak: nextStreak,
-        bestStreak: Math.max(currentProfile.bestStreak, nextStreak),
-        todayZillaElo: currentProfile.todayZillaElo + zillaDelta,
-        wins: currentProfile.wins + (outcome === "win" ? 1 : 0),
-        losses: currentProfile.losses + (outcome === "loss" ? 1 : 0),
-        draws: currentProfile.draws + (outcome === "draw" ? 1 : 0),
-      };
-      setProfile(nextProfile);
-      persistProfile(nextProfile);
-
-      const nextStandings: Record<string, ZillaStanding> = {};
-      for (const z of currentRanked) {
-        nextStandings[z.id] = {
-          id: z.id,
-          elo: z.elo,
-          wins: z.wins,
-          losses: z.losses,
-          draws: z.draws,
-          prevRank: z.rank,
-          activePlayers: z.activePlayers,
+        const nextProfile: PlayerProfile = {
+          ...currentProfile,
+          personalElo: newPersonalElo,
+          winStreak: nextStreak,
+          bestStreak: Math.max(currentProfile.bestStreak, nextStreak),
+          todayZillaElo: currentProfile.todayZillaElo + zillaDelta,
+          wins: currentProfile.wins + (outcome === "win" ? 1 : 0),
+          losses: currentProfile.losses + (outcome === "loss" ? 1 : 0),
+          draws: currentProfile.draws + (outcome === "draw" ? 1 : 0),
         };
-      }
-      const pz = nextStandings[currentProfile.zillaId];
-      if (pz) {
-        pz.elo = Math.max(800, pz.elo + zillaDelta);
-        if (outcome === "win") pz.wins += 1;
-        else if (outcome === "loss") pz.losses += 1;
-        else pz.draws += 1;
-      }
-      if (opponentZillaId !== currentProfile.zillaId) {
-        const oz = nextStandings[opponentZillaId];
-        if (oz) {
-          oz.elo = Math.max(800, oz.elo + oppZillaDelta);
-          if (outcome === "loss") oz.wins += 1;
-          else if (outcome === "win") oz.losses += 1;
-          else oz.draws += 1;
+        profileRef.current = nextProfile;
+        setProfile(nextProfile);
+        persistProfile(nextProfile);
+
+        const nextStandings: Record<string, ZillaStanding> = {};
+        for (const z of currentRanked) {
+          nextStandings[z.id] = {
+            id: z.id,
+            elo: z.elo,
+            wins: z.wins,
+            losses: z.losses,
+            draws: z.draws,
+            prevRank: z.rank,
+            activePlayers: z.activePlayers,
+          };
         }
-      }
-      setStandings(nextStandings);
-      persistStandings(nextStandings);
-
-      const afterRanked = rankStandings(nextStandings);
-      const playerZillaAfter =
-        afterRanked.find((z) => z.id === currentProfile.zillaId) ?? afterRanked[0];
-      let overtakenName: string | null = null;
-      if (playerZillaAfter.rank < playerZillaBefore.rank) {
-        const justPassed = currentRanked.find((z) => z.rank === playerZillaAfter.rank);
-        if (justPassed && justPassed.id !== currentProfile.zillaId) {
-          overtakenName = justPassed.name;
+        const pz = nextStandings[currentProfile.zillaId];
+        if (pz) {
+          pz.elo = Math.max(800, pz.elo + zillaDelta);
+          if (outcome === "win") pz.wins += 1;
+          else if (outcome === "loss") pz.losses += 1;
+          else pz.draws += 1;
         }
+        if (opponentZillaId !== currentProfile.zillaId) {
+          const oz = nextStandings[opponentZillaId];
+          if (oz) {
+            oz.elo = Math.max(800, oz.elo + oppZillaDelta);
+            if (outcome === "loss") oz.wins += 1;
+            else if (outcome === "win") oz.losses += 1;
+            else oz.draws += 1;
+          }
+        }
+        setStandings(nextStandings);
+        persistStandings(nextStandings);
+
+        const afterRanked = rankStandings(nextStandings);
+        const playerZillaAfter =
+          afterRanked.find((z) => z.id === currentProfile.zillaId) ?? afterRanked[0];
+        let overtakenName: string | null = null;
+        if (playerZillaAfter.rank < playerZillaBefore.rank) {
+          const justPassed = currentRanked.find((z) => z.rank === playerZillaAfter.rank);
+          if (justPassed && justPassed.id !== currentProfile.zillaId) {
+            overtakenName = justPassed.name;
+          }
+        }
+
+        const evText = overtakenName
+          ? `🚨 ${playerZillaBefore.name} just passed ${overtakenName} for #${playerZillaAfter.rank}!`
+          : outcome === "win"
+            ? `⚔️ ${currentProfile.nickname} (${playerZillaBefore.name}) defeated ${opponentName} (${oppZillaBefore.name})!`
+            : outcome === "loss"
+              ? `💥 ${opponentName} (${oppZillaBefore.name}) beat ${currentProfile.nickname} (${playerZillaBefore.name})!`
+              : `🤝 ${playerZillaBefore.name} and ${oppZillaBefore.name} fought to a draw!`;
+        const evType: TickerItem["type"] = overtakenName ? "overtake" : "match";
+
+        setTicker((prev) => {
+          const next: TickerItem[] = [
+            { id: `loc-${Date.now()}`, text: evText, type: evType, timestamp: Date.now() },
+            ...prev,
+          ].slice(0, 18);
+          persistTicker(next);
+          return next;
+        });
+        setTotalMatches((prev) => prev + 1);
+
+        return {
+          outcome,
+          personalDelta,
+          newPersonalElo,
+          zillaDelta,
+          newZillaElo: playerZillaAfter.elo,
+          oldRank: playerZillaBefore.rank,
+          newRank: playerZillaAfter.rank,
+          rankDelta: playerZillaBefore.rank - playerZillaAfter.rank,
+          opponentZillaId,
+          opponentZillaDelta: oppZillaDelta,
+          overtakenName,
+          savedToDb: false,
+        };
+      } finally {
+        savingMatchRef.current = false;
       }
-
-      const evText = overtakenName
-        ? `🚨 ${playerZillaBefore.name} just passed ${overtakenName} for #${playerZillaAfter.rank}!`
-        : outcome === "win"
-          ? `⚔️ ${currentProfile.nickname} (${playerZillaBefore.name}) defeated ${opponentName} (${oppZillaBefore.name})!`
-          : outcome === "loss"
-            ? `💥 ${opponentName} (${oppZillaBefore.name}) beat ${currentProfile.nickname} (${playerZillaBefore.name})!`
-            : `🤝 ${playerZillaBefore.name} and ${oppZillaBefore.name} fought to a draw!`;
-
-      const evType: TickerItem["type"] = overtakenName ? "overtake" : "match";
-      setTicker((prev) => {
-        const next: TickerItem[] = [
-          { id: `loc-${Date.now()}`, text: evText, type: evType, timestamp: Date.now() },
-          ...prev,
-        ].slice(0, 18);
-        persistTicker(next);
-        return next;
-      });
-      setTotalMatches((prev) => prev + 1);
-
-      return {
-        outcome,
-        personalDelta,
-        newPersonalElo,
-        zillaDelta,
-        newZillaElo: playerZillaAfter.elo,
-        oldRank: playerZillaBefore.rank,
-        newRank: playerZillaAfter.rank,
-        rankDelta: playerZillaBefore.rank - playerZillaAfter.rank,
-        opponentZillaId,
-        opponentZillaDelta: oppZillaDelta,
-        overtakenName,
-      };
     },
     [standings, persistProfile, persistStandings, persistTicker]
   );
@@ -667,6 +725,7 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
       rankedZillas,
       ticker,
       onlineCount,
+      lastSyncError,
       selectedMapZillaId,
       setSelectedMapZillaId,
       updateProfile,
@@ -686,6 +745,7 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
       rankedZillas,
       ticker,
       onlineCount,
+      lastSyncError,
       selectedMapZillaId,
       updateProfile,
       completeOnboarding,

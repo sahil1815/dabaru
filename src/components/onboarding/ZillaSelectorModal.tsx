@@ -10,6 +10,7 @@ interface ZillaSelectorModalProps {
   open: boolean;
   canClose: boolean;
   onClose: () => void;
+  challengeBanner?: { hostName: string; hostZillaName: string; timeControl: TimeControlId } | null;
   onConfirmAndPlay?: (zillaId: string, nickname: string, tc: TimeControlId) => void;
 }
 
@@ -17,6 +18,7 @@ export function ZillaSelectorModal({
   open,
   canClose,
   onClose,
+  challengeBanner = null,
   onConfirmAndPlay,
 }: ZillaSelectorModalProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
@@ -72,12 +74,13 @@ export function ZillaSelectorModal({
     setNickname(generateDefaultHandle(selectedDistrict.name));
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const finalName = nickname.trim() || generateDefaultHandle(selectedDistrict.name);
-    completeOnboarding(selectedZillaId, finalName, tc);
+    const chosenTc = challengeBanner ? challengeBanner.timeControl : tc;
+    await completeOnboarding(selectedZillaId, finalName, chosenTc);
     onClose();
-    onConfirmAndPlay?.(selectedZillaId, finalName, tc);
+    onConfirmAndPlay?.(selectedZillaId, finalName, chosenTc);
   };
 
   return (
@@ -115,6 +118,19 @@ export function ZillaSelectorModal({
             </button>
           )}
         </div>
+
+        {/* Friend Challenge Banner when arriving via ?challenge=CODE */}
+        {challengeBanner && (
+          <div className="mx-4 mt-3 px-3.5 py-2.5 rounded-lg bg-[#81B64C]/18 border border-[#81B64C]/60 text-xs flex items-center justify-between gap-2">
+            <div>
+              <span className="font-extrabold text-[#9AE05E]">1v1 Challenge from {challengeBanner.hostName}</span>
+              <span className="text-[#D4D2CC]"> ({challengeBanner.hostZillaName})</span>
+            </div>
+            <span className="shrink-0 px-2 py-0.5 rounded bg-[#201E1B] font-mono text-[10px] font-bold text-[#F5B731]">
+              {challengeBanner.timeControl}
+            </span>
+          </div>
+        )}
 
         {/* Body */}
         <div className="p-4 sm:p-5 overflow-y-auto dabaru-scroll flex flex-col gap-4">
@@ -273,7 +289,11 @@ export function ZillaSelectorModal({
             <Swords className="w-5 h-5" />
             <span className="flex items-center gap-1.5">
               <MapPin className="w-4 h-4 text-[#FFF5CC]" />
-              {canClose ? `Save & Play for ${selectedDistrict.name}` : `Play for ${selectedDistrict.name}`}
+              {challengeBanner
+                ? `Join ${challengeBanner.hostName} (${challengeBanner.timeControl})`
+                : canClose
+                  ? `Save & Play for ${selectedDistrict.name}`
+                  : `Play for ${selectedDistrict.name}`}
             </span>
           </button>
         </div>

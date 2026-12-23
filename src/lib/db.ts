@@ -68,6 +68,23 @@ export function getPool(): Pool {
   return globalThis.__dabaruMysqlPool;
 }
 
+async function ensureColumn(
+  pool: Pool,
+  table: string,
+  column: string,
+  definitionSql: string
+): Promise<void> {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT COUNT(*) AS cnt
+     FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?`,
+    [table, column]
+  );
+  if (Number(rows[0]?.cnt ?? 0) === 0) {
+    await pool.query(`ALTER TABLE \`${table}\` ADD COLUMN \`${column}\` ${definitionSql}`);
+  }
+}
+
 export async function ensureSchema(): Promise<void> {
   if (!isDbConfigured()) return;
   if (!globalThis.__dabaruSchemaPromise) {
@@ -121,6 +138,7 @@ async function runSchemaBootstrap(): Promise<void> {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS matches (
       id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      room_id VARCHAR(32) NULL,
       player_id VARCHAR(64) NOT NULL,
       player_name VARCHAR(32) NOT NULL,
       player_zilla_id VARCHAR(40) NOT NULL,
@@ -138,7 +156,8 @@ async function runSchemaBootstrap(): Promise<void> {
       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
       INDEX idx_matches_created (created_at),
       INDEX idx_matches_player (player_id),
-      INDEX idx_matches_zilla (player_zilla_id)
+      INDEX idx_matches_zilla (player_zilla_id),
+      INDEX idx_matches_room (room_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
   `);
 
@@ -181,11 +200,20 @@ async function runSchemaBootstrap(): Promise<void> {
       white_ms INT NOT NULL,
       black_ms INT NOT NULL,
       resigned_by VARCHAR(64) NULL,
+      winner_color CHAR(1) NULL,
+      end_reason VARCHAR(48) NULL,
+      recorded TINYINT(1) NOT NULL DEFAULT 0,
       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       INDEX idx_rooms_queue (status, mode, time_control, updated_at)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
   `);
+
+  // Idempotent column migrations for pre-existing tables
+  await ensureColumn(pool, "matches", "room_id", "VARCHAR(32) NULL");
+  await ensureColumn(pool, "live_rooms", "winner_color", "CHAR(1) NULL");
+  await ensureColumn(pool, "live_rooms", "end_reason", "VARCHAR(48) NULL");
+  await ensureColumn(pool, "live_rooms", "recorded", "TINYINT(1) NOT NULL DEFAULT 0");
 
   // Seed all 64 Bangladesh districts at clean REAL baseline (1200 ELO, 0W-0L-0D)
   const [rows] = await pool.query<RowDataPacket[]>("SELECT COUNT(*) AS cnt FROM districts");
