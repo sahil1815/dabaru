@@ -19,11 +19,11 @@ interface StauntonPieceProps {
  */
 export function StauntonPiece({ color, type, className = "w-full h-full" }: StauntonPieceProps) {
   const isWhite = color === "w";
-  const fill = isWhite ? "#FFFFFF" : "#34322F";
-  const shade = isWhite ? "#DCDAD2" : "#22211F";
-  const stroke = isWhite ? "#2B2926" : "#181715";
-  const detail = isWhite ? "#2B2926" : "#D6D4CC";
-  const highlight = isWhite ? "#FFFFFF" : "#4E4B46";
+  const fill = isWhite ? "#FFFFFF" : "#363431";
+  const shade = isWhite ? "#EAE8DF" : "#21201D";
+  const stroke = isWhite ? "#2C2A27" : "#181715";
+  const detail = isWhite ? "#2C2A27" : "#DCDAD2";
+  const highlight = isWhite ? "#FFFFFF" : "#56534D";
 
   const common = {
     viewBox: "0 0 45 45",
@@ -36,7 +36,7 @@ export function StauntonPiece({ color, type, className = "w-full h-full" }: Stau
     case "p":
       return (
         <svg {...common}>
-          <g fillRule="evenodd" stroke={stroke} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <g fillRule="evenodd" stroke={stroke} strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round">
             {/* Base */}
             <path d="M10.5 39.5 L34.5 39.5 C34.5 36.2 31.8 34.4 29 33.8 L27.6 26.8 C30.1 25.4 31.4 23.2 31.4 20.6 C31.4 17.5 29.2 15.1 26.4 14.2 C28.1 12.9 29.1 11 29.1 8.9 C29.1 5.3 26.1 2.7 22.5 2.7 C18.9 2.7 15.9 5.3 15.9 8.9 C15.9 11 16.9 12.9 18.6 14.2 C15.8 15.1 13.6 17.5 13.6 20.6 C13.6 23.2 14.9 25.4 17.4 26.8 L16 33.8 C13.2 34.4 10.5 36.2 10.5 39.5 Z" fill={fill} />
             {/* Right-side subtle shadow */}
@@ -55,7 +55,7 @@ export function StauntonPiece({ color, type, className = "w-full h-full" }: Stau
     case "r":
       return (
         <svg {...common}>
-          <g stroke={stroke} strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round">
+          <g stroke={stroke} strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round">
             {/* Base */}
             <path d="M9 39.5 L36 39.5 L36 36 L9 36 Z" fill={fill} />
             <path d="M11.5 36 L12.5 32.5 L32.5 32.5 L33.5 36 Z" fill={fill} />
@@ -83,7 +83,7 @@ export function StauntonPiece({ color, type, className = "w-full h-full" }: Stau
     case "n":
       return (
         <svg {...common}>
-          <g stroke={stroke} strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round">
+          <g stroke={stroke} strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round">
             {/* Base */}
             <path d="M9.5 39.5 L35.5 39.5 L35.5 36.2 C35.5 34.4 33.8 33.4 31.8 33 L13.2 33 C11.2 33.4 9.5 34.4 9.5 36.2 Z" fill={fill} />
             {/* Horse head & neck silhouette */}
@@ -116,7 +116,7 @@ export function StauntonPiece({ color, type, className = "w-full h-full" }: Stau
     case "b":
       return (
         <svg {...common}>
-          <g stroke={stroke} strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round">
+          <g stroke={stroke} strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round">
             {/* Draped bottom ribbons / base */}
             <path d="M8.5 38.8 C12 37.5 16.2 38.5 19.5 36.2 L25.5 36.2 C28.8 38.5 33 37.5 36.5 38.8 C35.5 40.3 33.4 40.9 31.2 40.3 C28 39.4 25.2 38.4 22.5 39.4 C19.8 38.4 17 39.4 13.8 40.3 C11.6 40.9 9.5 40.3 8.5 38.8 Z" fill={fill} />
             {/* Finial ball */}
@@ -150,7 +150,7 @@ export function StauntonPiece({ color, type, className = "w-full h-full" }: Stau
     case "q":
       return (
         <svg {...common}>
-          <g stroke={stroke} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+          <g stroke={stroke} strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round">
             {/* Crown body */}
             <path
               d="M9.8 28.5 L5.6 14.2 L14.4 22.8 L15.2 11.4 L20 21.5 L22.5 9.2 L25 21.5 L29.8 11.4 L30.6 22.8 L39.4 14.2 L35.2 28.5 Z"
@@ -187,7 +187,7 @@ export function StauntonPiece({ color, type, className = "w-full h-full" }: Stau
     case "k":
       return (
         <svg {...common}>
-          <g stroke={stroke} strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round">
+          <g stroke={stroke} strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round">
             {/* Cross */}
             <path d="M22.5 12.2 L22.5 4.2" fill="none" stroke={stroke} strokeWidth="2.8" />
             <path d="M18.6 7.8 L26.4 7.8" fill="none" stroke={stroke} strokeWidth="2.8" />

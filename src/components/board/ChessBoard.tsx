@@ -254,7 +254,7 @@ export function ChessBoard({
           setDragState(null);
           setHoverSquare(null);
         }}
-        className="chess-board-surface relative w-full h-full grid grid-cols-8 grid-rows-8 rounded-[4px] overflow-hidden shadow-[0_8px_28px_rgba(0,0,0,0.45)] cursor-pointer"
+        className="chess-board-surface relative w-full h-full grid grid-cols-8 grid-rows-8 rounded-none sm:rounded-[6px] overflow-hidden shadow-[0_14px_40px_rgba(0,0,0,0.55)] ring-1 ring-black/35 cursor-pointer"
         role="grid"
         aria-label="Chessboard"
       >
@@ -314,7 +314,7 @@ export function ChessBoard({
                 {/* Embedded Chess.com-style coordinates */}
                 {showRankCoord && (
                   <span
-                    className="pointer-events-none absolute top-[2px] left-[3px] text-[10px] sm:text-[11px] font-bold leading-none"
+                    className="pointer-events-none absolute top-[3px] left-[4px] text-[10px] sm:text-[11px] font-bold leading-none opacity-90"
                     style={{ color: coordColor }}
                   >
                     {RANKS[rIdx]}
@@ -322,7 +322,7 @@ export function ChessBoard({
                 )}
                 {showFileCoord && (
                   <span
-                    className="pointer-events-none absolute bottom-[2px] right-[3px] text-[10px] sm:text-[11px] font-bold leading-none"
+                    className="pointer-events-none absolute bottom-[2px] right-[4px] text-[10px] sm:text-[11px] font-bold leading-none opacity-90"
                     style={{ color: coordColor }}
                   >
                     {FILES[fIdx]}
@@ -332,7 +332,7 @@ export function ChessBoard({
                 {/* Staunton SVG Piece */}
                 {piece && (
                   <div
-                    className={`relative z-10 w-[92%] h-[92%] flex items-center justify-center pointer-events-none transition-transform duration-100 ${
+                    className={`relative z-10 w-[86%] h-[86%] flex items-center justify-center pointer-events-none transition-transform duration-100 drop-shadow-[0_2px_2px_rgba(0,0,0,0.28)] ${
                       isBeingDragged ? "opacity-30 scale-95" : "opacity-100"
                     }`}
                   >

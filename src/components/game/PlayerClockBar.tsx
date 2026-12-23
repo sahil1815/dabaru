@@ -56,12 +56,12 @@ export function PlayerClockBar({
   const capturedColor: Color = pieceColor === "w" ? "b" : "w";
 
   return (
-    <div className="relative flex items-center justify-between gap-2 py-1.5 px-1">
+    <div className="relative flex items-center justify-between gap-2.5 py-2 px-2.5 sm:px-0.5">
       {/* Floating Reaction Speech Bubble */}
       {reaction && (
         <div
           key={reaction.key}
-          className={`animate-reaction pointer-events-none absolute left-10 z-30 ${
+          className={`animate-reaction pointer-events-none absolute left-12 z-30 ${
             position === "top" ? "top-full mt-1" : "bottom-full mb-1"
           }`}
         >
@@ -147,18 +147,18 @@ export function PlayerClockBar({
 
       {/* Right: Chess.com-style digital clock */}
       <div
-        className={`shrink-0 min-w-[84px] sm:min-w-[98px] px-2.5 sm:px-3 py-1.5 rounded-md font-mono font-bold text-lg sm:text-xl tabular-nums flex items-center justify-end gap-1.5 transition-colors ${
+        className={`shrink-0 min-w-[92px] sm:min-w-[106px] px-3 py-1.5 rounded-md font-mono font-bold text-xl sm:text-2xl tabular-nums leading-none flex items-center justify-end gap-1.5 transition-colors ${
           isLowTime && isActiveTurn
             ? "bg-[#E02828] text-white clock-danger"
             : isActiveTurn
               ? "bg-white text-[#1E1C19] shadow-[0_2px_10px_rgba(0,0,0,0.3)]"
               : isLowTime
                 ? "bg-[#5A1F1F] text-[#FFB0B0]"
-                : "bg-[#262421] text-[#9B9892] border border-[#3F3D38]"
+                : "bg-[#262421] text-[#9B9892] border border-[#3B3935]"
         }`}
         aria-label={`${nickname} clock ${formatChessClock(clockMs)}`}
       >
-        {isActiveTurn && <Clock className="w-3.5 h-3.5 opacity-70 shrink-0" />}
+        {isActiveTurn && <Clock className="w-3.5 h-3.5 opacity-65 shrink-0" />}
         <span>{formatChessClock(clockMs)}</span>
       </div>
     </div>
