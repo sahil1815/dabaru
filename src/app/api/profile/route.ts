@@ -1,5 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { DISTRICT_MAP } from "@/data/districts";
+import {
+  checkUsernameAvailability,
+  generateUniqueUsername,
+  getSessionFromCookies,
+  mapPlayerRowToProfile,
+} from "@/lib/auth";
 import { ensureSchema, getDhakaDateString, getPool, isDbConfigured, type DbPlayerRow } from "@/lib/db";
 
 export const runtime = "nodejs";
@@ -18,10 +24,14 @@ export async function POST(req: NextRequest) {
       preferredTimeControl?: string;
     };
 
-    const playerId = typeof body.playerId === "string" ? body.playerId.trim().slice(0, 64) : "";
+    await ensureSchema();
+    const pool = getPool();
+
+    const userSession = await getSessionFromCookies(pool, "user");
+    const bodyPlayerId = typeof body.playerId === "string" ? body.playerId.trim().slice(0, 64) : "";
+    const playerId = userSession?.playerId || bodyPlayerId;
     const zillaId = typeof body.zillaId === "string" && DISTRICT_MAP[body.zillaId] ? body.zillaId : "dhaka";
     const rawNick = typeof body.nickname === "string" ? body.nickname.trim().slice(0, 22) : "";
-    const nickname = rawNick || `${DISTRICT_MAP[zillaId].name.replace(/\s+/g, "")}Knight`;
     const tc = body.preferredTimeControl === "3+0" ? "3+0" : "1+0";
     const today = getDhakaDateString();
 
@@ -29,45 +39,80 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false, error: "Missing playerId" }, { status: 400 });
     }
 
-    await ensureSchema();
-    const pool = getPool();
+    // Protect registered accounts from unauthenticated profile overwrites
+    const [existingRows] = await pool.query<DbPlayerRow[]>(
+      "SELECT id, is_registered FROM players WHERE id = ? LIMIT 1",
+      [playerId]
+    );
+    if (
+      existingRows.length > 0 &&
+      Number(existingRows[0].is_registered ?? 0) === 1 &&
+      userSession?.playerId !== playerId
+    ) {
+      return NextResponse.json(
+        { ok: false, error: "Sign in required to edit this registered account." },
+        { status: 401 }
+      );
+    }
+
+    // Enforce globally unique username (generate a unique one if left blank)
+    let finalNick = rawNick;
+    if (!finalNick) {
+      finalNick = await generateUniqueUsername(pool, zillaId, playerId);
+    } else {
+      const avail = await checkUsernameAvailability(pool, finalNick, playerId, zillaId);
+      if (!avail.valid) {
+        return NextResponse.json({ ok: false, error: avail.error }, { status: 400 });
+      }
+      if (!avail.available) {
+        return NextResponse.json(
+          {
+            ok: false,
+            code: "USERNAME_TAKEN",
+            error: avail.error || "That username is already taken.",
+            suggestion: avail.suggestion,
+          },
+          { status: 409 }
+        );
+      }
+      finalNick = avail.username;
+    }
 
     await pool.query(
-      `INSERT INTO players (id, nickname, zilla_id, personal_elo, win_streak, best_streak, today_zilla_elo, today_date, wins, losses, draws, preferred_tc)
-       VALUES (?, ?, ?, 1200, 0, 0, 0, ?, 0, 0, 0, ?)
+      `INSERT INTO players (id, nickname, username_lower, zilla_id, personal_elo, win_streak, best_streak, today_zilla_elo, today_date, wins, losses, draws, preferred_tc, last_seen)
+       VALUES (?, ?, ?, ?, 1200, 0, 0, 0, ?, 0, 0, 0, ?, NOW())
        ON DUPLICATE KEY UPDATE
          nickname = VALUES(nickname),
+         username_lower = VALUES(username_lower),
          zilla_id = VALUES(zilla_id),
-         preferred_tc = VALUES(preferred_tc)`,
-      [playerId, nickname, zillaId, today, tc]
+         preferred_tc = VALUES(preferred_tc),
+         last_seen = NOW()`,
+      [playerId, finalNick, finalNick.toLowerCase(), zillaId, today, tc]
     );
 
     const [rows] = await pool.query<DbPlayerRow[]>(
-      `SELECT id, nickname, zilla_id, personal_elo, win_streak, best_streak,
-              today_zilla_elo, today_date, wins, losses, draws, preferred_tc
+      `SELECT id, nickname, email, is_registered, zilla_id, personal_elo, win_streak,
+              best_streak, today_zilla_elo, today_date, wins, losses, draws, preferred_tc
        FROM players WHERE id = ? LIMIT 1`,
       [playerId]
     );
 
     const p = rows[0];
+    const validZilla = DISTRICT_MAP[p.zilla_id] ? p.zilla_id : "dhaka";
     return NextResponse.json({
       ok: true,
       dbConnected: true,
-      profile: {
-        nickname: p.nickname,
-        zillaId: p.zilla_id,
-        personalElo: Number(p.personal_elo),
-        winStreak: Number(p.win_streak),
-        bestStreak: Number(p.best_streak),
-        todayZillaElo: p.today_date === today ? Number(p.today_zilla_elo) : 0,
-        wins: Number(p.wins),
-        losses: Number(p.losses),
-        draws: Number(p.draws),
-        preferredTimeControl: p.preferred_tc === "3+0" ? "3+0" : "1+0",
-        onboarded: true,
-      },
+      playerId: String(p.id),
+      profile: mapPlayerRowToProfile(p, today, validZilla),
     });
-  } catch (err) {
+  } catch (err: unknown) {
+    const mysqlErr = err as { code?: string };
+    if (mysqlErr?.code === "ER_DUP_ENTRY") {
+      return NextResponse.json(
+        { ok: false, code: "USERNAME_TAKEN", error: "That username is already taken." },
+        { status: 409 }
+      );
+    }
     console.error("[/api/profile] DB error:", err);
     return NextResponse.json({ ok: false, error: "Profile save failed" }, { status: 500 });
   }

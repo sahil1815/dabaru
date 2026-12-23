@@ -1,0 +1,183 @@
+import crypto from "node:crypto";
+import { NextRequest, NextResponse } from "next/server";
+import { type RowDataPacket } from "mysql2/promise";
+import { DISTRICT_MAP } from "@/data/districts";
+import {
+  checkUsernameAvailability,
+  createAuthSession,
+  hashPassword,
+  mapPlayerRowToProfile,
+  setSessionCookie,
+  validateEmail,
+  validateUsername,
+} from "@/lib/auth";
+import { ensureSchema, getDhakaDateString, getPool, isDbConfigured, type DbPlayerRow } from "@/lib/db";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+export async function POST(req: NextRequest) {
+  if (!isDbConfigured()) {
+    return NextResponse.json({ ok: false, error: "Database is not configured." }, { status: 503 });
+  }
+
+  try {
+    const body = (await req.json()) as {
+      username?: string;
+      password?: string;
+      email?: string;
+      zillaId?: string;
+      guestPlayerId?: string;
+      preferredTimeControl?: string;
+    };
+
+    const usernameCheck = validateUsername(String(body.username || ""));
+    if (!usernameCheck.valid) {
+      return NextResponse.json({ ok: false, error: usernameCheck.error }, { status: 400 });
+    }
+
+    const password = typeof body.password === "string" ? body.password : "";
+    if (password.length < 6) {
+      return NextResponse.json(
+        { ok: false, error: "Password must be at least 6 characters." },
+        { status: 400 }
+      );
+    }
+
+    const emailCheck = validateEmail(String(body.email || ""));
+    if (!emailCheck.valid) {
+      return NextResponse.json({ ok: false, error: emailCheck.error }, { status: 400 });
+    }
+
+    const zillaId =
+      typeof body.zillaId === "string" && DISTRICT_MAP[body.zillaId] ? body.zillaId : "dhaka";
+    const tc = body.preferredTimeControl === "3+0" ? "3+0" : "1+0";
+    const guestId =
+      typeof body.guestPlayerId === "string" ? body.guestPlayerId.trim().slice(0, 64) : "";
+    const today = getDhakaDateString();
+
+    await ensureSchema();
+    const pool = getPool();
+
+    // Check whether guest row exists and is eligible for in-place upgrade
+    let upgradeGuestId: string | null = null;
+    if (guestId) {
+      const [gRows] = await pool.query<DbPlayerRow[]>(
+        "SELECT id, is_registered FROM players WHERE id = ? LIMIT 1",
+        [guestId]
+      );
+      if (gRows.length > 0 && Number(gRows[0].is_registered ?? 0) === 0) {
+        upgradeGuestId = String(gRows[0].id);
+      }
+    }
+
+    // Verify global username uniqueness
+    const avail = await checkUsernameAvailability(
+      pool,
+      usernameCheck.display,
+      upgradeGuestId ?? undefined,
+      zillaId
+    );
+    if (!avail.available) {
+      return NextResponse.json(
+        {
+          ok: false,
+          code: "USERNAME_TAKEN",
+          error: avail.error || "That username is already taken.",
+          suggestion: avail.suggestion,
+        },
+        { status: 409 }
+      );
+    }
+
+    // Verify optional email uniqueness
+    if (emailCheck.normalized) {
+      const [eRows] = await pool.query<RowDataPacket[]>(
+        upgradeGuestId
+          ? "SELECT id FROM players WHERE email = ? AND id <> ? LIMIT 1"
+          : "SELECT id FROM players WHERE email = ? LIMIT 1",
+        upgradeGuestId ? [emailCheck.normalized, upgradeGuestId] : [emailCheck.normalized]
+      );
+      if (eRows.length > 0) {
+        return NextResponse.json(
+          { ok: false, code: "EMAIL_TAKEN", error: "An account with this email already exists." },
+          { status: 409 }
+        );
+      }
+    }
+
+    const passwordHash = hashPassword(password);
+    let finalPlayerId: string;
+
+    if (upgradeGuestId) {
+      finalPlayerId = upgradeGuestId;
+      await pool.query(
+        `UPDATE players
+         SET nickname = ?, username_lower = ?, email = ?, password_hash = ?,
+             is_registered = 1, zilla_id = ?, preferred_tc = ?, last_seen = NOW()
+         WHERE id = ?`,
+        [
+          usernameCheck.display,
+          usernameCheck.lower,
+          emailCheck.normalized,
+          passwordHash,
+          zillaId,
+          tc,
+          finalPlayerId,
+        ]
+      );
+    } else {
+      finalPlayerId = `u-${crypto.randomBytes(8).toString("hex")}`;
+      await pool.query(
+        `INSERT INTO players
+         (id, nickname, username_lower, email, password_hash, is_registered, zilla_id,
+          personal_elo, win_streak, best_streak, today_zilla_elo, today_date,
+          wins, losses, draws, preferred_tc, last_seen)
+         VALUES (?, ?, ?, ?, ?, 1, ?, 1200, 0, 0, 0, ?, 0, 0, 0, ?, NOW())`,
+        [
+          finalPlayerId,
+          usernameCheck.display,
+          usernameCheck.lower,
+          emailCheck.normalized,
+          passwordHash,
+          zillaId,
+          today,
+          tc,
+        ]
+      );
+    }
+
+    const [rows] = await pool.query<DbPlayerRow[]>(
+      `SELECT id, nickname, email, is_registered, zilla_id, personal_elo, win_streak,
+              best_streak, today_zilla_elo, today_date, wins, losses, draws, preferred_tc
+       FROM players WHERE id = ? LIMIT 1`,
+      [finalPlayerId]
+    );
+    const p = rows[0];
+    const validZilla = DISTRICT_MAP[p.zilla_id] ? p.zilla_id : "dhaka";
+
+    const { token, maxAgeSec } = await createAuthSession(pool, {
+      playerId: finalPlayerId,
+      role: "user",
+      ttlDays: 30,
+    });
+
+    const res = NextResponse.json({
+      ok: true,
+      playerId: finalPlayerId,
+      profile: mapPlayerRowToProfile(p, today, validZilla),
+    });
+    setSessionCookie(res, "user", token, maxAgeSec);
+    return res;
+  } catch (err: unknown) {
+    const mysqlErr = err as { code?: string };
+    if (mysqlErr?.code === "ER_DUP_ENTRY") {
+      return NextResponse.json(
+        { ok: false, error: "Username or email is already taken." },
+        { status: 409 }
+      );
+    }
+    console.error("[/api/auth/signup] error:", err);
+    return NextResponse.json({ ok: false, error: "Could not create account." }, { status: 500 });
+  }
+}

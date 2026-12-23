@@ -47,6 +47,17 @@ export interface PlayerProfile {
   draws: number;
   preferredTimeControl: TimeControlId;
   onboarded: boolean;
+  isRegistered?: boolean;
+  email?: string | null;
+}
+
+export type PlayerActivity = "lobby" | "searching" | "playing";
+
+export interface AuthActionResult {
+  ok: boolean;
+  error?: string;
+  suggestion?: string;
+  code?: string;
 }
 
 export interface ZillaStanding {
@@ -192,7 +203,17 @@ interface DabaruContextValue {
   selectedMapZillaId: string | null;
   setSelectedMapZillaId: (id: string | null) => void;
   updateProfile: (patch: Partial<PlayerProfile>) => void;
-  completeOnboarding: (zillaId: string, nickname: string, tc: TimeControlId) => Promise<void>;
+  completeOnboarding: (zillaId: string, nickname: string, tc: TimeControlId) => Promise<AuthActionResult>;
+  signupAccount: (payload: {
+    username: string;
+    password: string;
+    email?: string;
+    zillaId?: string;
+    preferredTimeControl?: TimeControlId;
+  }) => Promise<AuthActionResult>;
+  loginAccount: (payload: { identifier: string; password: string }) => Promise<AuthActionResult>;
+  logoutAccount: () => Promise<void>;
+  setActivity: (activity: PlayerActivity) => void;
   recordMatchResult: (
     outcome: MatchOutcome,
     opponentElo: number,
@@ -229,6 +250,7 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
   const mutationSeqRef = useRef(0);
   const savingMatchRef = useRef(false);
   const autoHealedProfileRef = useRef(false);
+  const activityRef = useRef<PlayerActivity>("lobby");
 
   useEffect(() => {
     profileRef.current = profile;
@@ -264,9 +286,9 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
     if (broadcast) channelRef.current?.postMessage({ type: "ticker", ticker: next });
   }, []);
 
-  const syncProfileToDb = useCallback(async (next: PlayerProfile): Promise<boolean> => {
+  const syncProfileToDb = useCallback(async (next: PlayerProfile): Promise<AuthActionResult> => {
     const pid = playerIdRef.current;
-    if (!pid) return false;
+    if (!pid) return { ok: false, error: "Missing player ID." };
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         const res = await fetch("/api/profile", {
@@ -279,24 +301,48 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
             preferredTimeControl: next.preferredTimeControl,
           }),
         });
-        if (res.ok) {
-          const data = (await res.json()) as { dbConnected?: boolean; profile?: PlayerProfile };
-          if (data.dbConnected) {
-            setDbConnected(true);
-            setLastSyncError(null);
-            if (data.profile) {
-              setProfile(data.profile);
-              persistProfile(data.profile);
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          dbConnected?: boolean;
+          code?: string;
+          error?: string;
+          suggestion?: string;
+          playerId?: string;
+          profile?: PlayerProfile;
+        };
+        if (res.status === 409 || res.status === 400 || res.status === 401) {
+          return {
+            ok: false,
+            code: data.code,
+            error: data.error || "Could not save username.",
+            suggestion: data.suggestion,
+          };
+        }
+        if (res.ok && data.ok !== false && data.dbConnected) {
+          setDbConnected(true);
+          setLastSyncError(null);
+          if (data.playerId) {
+            playerIdRef.current = data.playerId;
+            setPlayerId(data.playerId);
+            try {
+              localStorage.setItem(PLAYER_ID_KEY, data.playerId);
+            } catch {
+              // ignore
             }
-            return true;
           }
+          if (data.profile) {
+            profileRef.current = data.profile;
+            setProfile(data.profile);
+            persistProfile(data.profile);
+          }
+          return { ok: true };
         }
       } catch {
         // retry once after brief delay
       }
       if (attempt === 0) await sleep(400);
     }
-    return false;
+    return { ok: false, error: "Network error saving profile." };
   }, [persistProfile]);
 
   const fetchServerState = useCallback(async (pid?: string) => {
@@ -312,6 +358,7 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
         ticker?: TickerItem[];
         onlineCount?: number;
         totalMatches?: number;
+        playerId?: string | null;
         profile?: PlayerProfile | null;
       };
       if (!data.dbConnected) {
@@ -342,11 +389,21 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
 
       // Only apply server profile if no newer local profile/match mutation occurred mid-flight
       if (mutationSeqRef.current === startSeq) {
+        if (data.playerId && data.profile?.isRegistered) {
+          playerIdRef.current = data.playerId;
+          setPlayerId(data.playerId);
+          try {
+            localStorage.setItem(PLAYER_ID_KEY, data.playerId);
+          } catch {
+            // ignore
+          }
+        }
         if (data.profile) {
+          profileRef.current = data.profile;
           setProfile(data.profile);
           persistProfile(data.profile);
-        } else if (profileRef.current.onboarded && !autoHealedProfileRef.current) {
-          // Auto-heal: previously onboarded local player missing from MySQL -> persist now!
+        } else if (profileRef.current.onboarded && !profileRef.current.isRegistered && !autoHealedProfileRef.current) {
+          // Auto-heal: previously onboarded local guest missing from MySQL -> persist now!
           autoHealedProfileRef.current = true;
           syncProfileToDb(profileRef.current);
         }
@@ -358,15 +415,21 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
     }
   }, [persistProfile, persistStandings, persistTicker, syncProfileToDb]);
 
-  const sendHeartbeat = useCallback(async (sid?: string, zillaId?: string) => {
+  const sendHeartbeat = useCallback(async (sid?: string, zillaId?: string, actOverride?: PlayerActivity) => {
     const s = sid ?? sessionIdRef.current;
     const z = zillaId ?? profileRef.current.zillaId;
+    const act = actOverride ?? activityRef.current;
     if (!s) return;
     try {
       const res = await fetch("/api/heartbeat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionId: s, zillaId: z }),
+        body: JSON.stringify({
+          sessionId: s,
+          zillaId: z,
+          playerId: playerIdRef.current || undefined,
+          activity: act,
+        }),
       });
       if (!res.ok) return;
       const data = (await res.json()) as { dbConnected?: boolean; onlineCount?: number };
@@ -377,6 +440,15 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
       // ignore transient blip
     }
   }, []);
+
+  const setActivity = useCallback(
+    (activity: PlayerActivity) => {
+      if (activityRef.current === activity) return;
+      activityRef.current = activity;
+      sendHeartbeat(sessionIdRef.current, profileRef.current.zillaId, activity);
+    },
+    [sendHeartbeat]
+  );
 
   // Hydrate stable IDs, local cache, then pull authoritative MySQL state
   useEffect(() => {
@@ -495,25 +567,157 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
   );
 
   const completeOnboarding = useCallback(
-    async (zillaId: string, nickname: string, tc: TimeControlId) => {
+    async (zillaId: string, nickname: string, tc: TimeControlId): Promise<AuthActionResult> => {
       const district = getDistrictById(zillaId);
-      const cleanName = nickname.trim() || generateDefaultHandle(district.name);
+      const cleanName = nickname.trim();
       mutationSeqRef.current += 1;
-      const next: PlayerProfile = {
+      const candidate: PlayerProfile = {
         ...profileRef.current,
         zillaId: district.id,
-        nickname: cleanName.slice(0, 22),
+        nickname: cleanName || generateDefaultHandle(district.name),
         preferredTimeControl: tc,
         onboarded: true,
       };
-      profileRef.current = next;
-      setProfile(next);
-      persistProfile(next);
+      // Validate & persist globally unique username against MySQL first
+      const result = await syncProfileToDb({ ...candidate, nickname: cleanName });
+      if (!result.ok && (result.code === "USERNAME_TAKEN" || result.error)) {
+        // Keep modal open when username is invalid/taken so user can pick another
+        if (result.code === "USERNAME_TAKEN") return result;
+      }
+      if (!result.ok && !dbConnectedRef.current) {
+        profileRef.current = candidate;
+        setProfile(candidate);
+        persistProfile(candidate);
+        return { ok: true };
+      }
       sendHeartbeat(sessionIdRef.current, district.id);
-      await syncProfileToDb(next);
+      return result;
     },
     [persistProfile, syncProfileToDb, sendHeartbeat]
   );
+
+  const signupAccount = useCallback(
+    async (payload: {
+      username: string;
+      password: string;
+      email?: string;
+      zillaId?: string;
+      preferredTimeControl?: TimeControlId;
+    }): Promise<AuthActionResult> => {
+      mutationSeqRef.current += 1;
+      try {
+        const res = await fetch("/api/auth/signup", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            username: payload.username,
+            password: payload.password,
+            email: payload.email || "",
+            zillaId: payload.zillaId || profileRef.current.zillaId,
+            preferredTimeControl: payload.preferredTimeControl || profileRef.current.preferredTimeControl,
+            guestPlayerId: !profileRef.current.isRegistered ? playerIdRef.current : undefined,
+          }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          playerId?: string;
+          profile?: PlayerProfile;
+          error?: string;
+          code?: string;
+          suggestion?: string;
+        };
+        if (!res.ok || !data.ok || !data.profile || !data.playerId) {
+          return {
+            ok: false,
+            code: data.code,
+            error: data.error || "Could not create account.",
+            suggestion: data.suggestion,
+          };
+        }
+        playerIdRef.current = data.playerId;
+        setPlayerId(data.playerId);
+        profileRef.current = data.profile;
+        setProfile(data.profile);
+        setDbConnected(true);
+        try {
+          localStorage.setItem(PLAYER_ID_KEY, data.playerId);
+        } catch {
+          // ignore
+        }
+        persistProfile(data.profile);
+        sendHeartbeat(sessionIdRef.current, data.profile.zillaId);
+        return { ok: true };
+      } catch {
+        return { ok: false, error: "Network error. Please try again." };
+      }
+    },
+    [persistProfile, sendHeartbeat]
+  );
+
+  const loginAccount = useCallback(
+    async (payload: { identifier: string; password: string }): Promise<AuthActionResult> => {
+      mutationSeqRef.current += 1;
+      try {
+        const res = await fetch("/api/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          playerId?: string;
+          profile?: PlayerProfile;
+          error?: string;
+        };
+        if (!res.ok || !data.ok || !data.profile || !data.playerId) {
+          return { ok: false, error: data.error || "Invalid username/email or password." };
+        }
+        playerIdRef.current = data.playerId;
+        setPlayerId(data.playerId);
+        profileRef.current = data.profile;
+        setProfile(data.profile);
+        setDbConnected(true);
+        try {
+          localStorage.setItem(PLAYER_ID_KEY, data.playerId);
+        } catch {
+          // ignore
+        }
+        persistProfile(data.profile);
+        sendHeartbeat(sessionIdRef.current, data.profile.zillaId);
+        return { ok: true };
+      } catch {
+        return { ok: false, error: "Network error. Please try again." };
+      }
+    },
+    [persistProfile, sendHeartbeat]
+  );
+
+  const logoutAccount = useCallback(async () => {
+    mutationSeqRef.current += 1;
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } catch {
+      // ignore
+    }
+    // Start a fresh guest ID so the signed-out device doesn't reuse the account ID
+    const newGuestId = randomId("u");
+    playerIdRef.current = newGuestId;
+    setPlayerId(newGuestId);
+    const freshGuest: PlayerProfile = {
+      ...buildDefaultProfile(),
+      onboarded: false,
+      isRegistered: false,
+      email: null,
+    };
+    profileRef.current = freshGuest;
+    setProfile(freshGuest);
+    try {
+      localStorage.setItem(PLAYER_ID_KEY, newGuestId);
+      localStorage.removeItem(PROFILE_KEY);
+    } catch {
+      // ignore
+    }
+  }, []);
 
   const recordMatchResult = useCallback(
     async (
@@ -730,6 +934,10 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
       setSelectedMapZillaId,
       updateProfile,
       completeOnboarding,
+      signupAccount,
+      loginAccount,
+      logoutAccount,
+      setActivity,
       recordMatchResult,
       refreshState: async () => {
         await fetchServerState();
@@ -749,6 +957,10 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
       selectedMapZillaId,
       updateProfile,
       completeOnboarding,
+      signupAccount,
+      loginAccount,
+      logoutAccount,
+      setActivity,
       recordMatchResult,
       fetchServerState,
       getRankedZilla,

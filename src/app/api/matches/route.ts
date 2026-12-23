@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { type RowDataPacket } from "mysql2/promise";
 import { DISTRICTS, DISTRICT_MAP } from "@/data/districts";
+import { checkUsernameAvailability, generateUniqueUsername, getSessionFromCookies } from "@/lib/auth";
 import { calculatePersonalEloDelta, calculateZillaEloDelta, type MatchOutcome } from "@/lib/elo";
 import {
   ensureSchema,
@@ -87,6 +88,24 @@ export async function POST(req: NextRequest) {
 
   await ensureSchema();
   const pool = getPool();
+
+  // Prefer authenticated session playerId when available
+  const userSession = await getSessionFromCookies(pool, "user");
+  const effectivePlayerId = userSession?.playerId || playerId;
+
+  // Ensure a unique username if inserting a brand-new player row
+  const [existsCheck] = await pool.query<RowDataPacket[]>(
+    "SELECT id FROM players WHERE id = ? LIMIT 1",
+    [effectivePlayerId]
+  );
+  let insertNick = playerName;
+  if (existsCheck.length === 0) {
+    const avail = await checkUsernameAvailability(pool, playerName, undefined, playerZillaId);
+    if (!avail.available) {
+      insertNick = avail.suggestion || (await generateUniqueUsername(pool, playerZillaId));
+    }
+  }
+
   const conn = await pool.getConnection();
   const today = getDhakaDateString();
 
@@ -95,18 +114,19 @@ export async function POST(req: NextRequest) {
 
     // Ensure player row exists and lock it
     await conn.query(
-      `INSERT IGNORE INTO players (id, nickname, zilla_id, personal_elo, win_streak, best_streak, today_zilla_elo, today_date, wins, losses, draws, preferred_tc)
-       VALUES (?, ?, ?, 1200, 0, 0, 0, ?, 0, 0, 0, ?)`,
-      [playerId, playerName, playerZillaId, today, tc]
+      `INSERT IGNORE INTO players (id, nickname, username_lower, zilla_id, personal_elo, win_streak, best_streak, today_zilla_elo, today_date, wins, losses, draws, preferred_tc, last_seen)
+       VALUES (?, ?, ?, ?, 1200, 0, 0, 0, ?, 0, 0, 0, ?, NOW())`,
+      [effectivePlayerId, insertNick, insertNick.toLowerCase(), playerZillaId, today, tc]
     );
 
     const [pRows] = await conn.query<DbPlayerRow[]>(
-      `SELECT id, nickname, zilla_id, personal_elo, win_streak, best_streak,
+      `SELECT id, nickname, email, is_registered, zilla_id, personal_elo, win_streak, best_streak,
               today_zilla_elo, today_date, wins, losses, draws, preferred_tc
        FROM players WHERE id = ? FOR UPDATE`,
-      [playerId]
+      [effectivePlayerId]
     );
     const player = pRows[0];
+    const effectivePlayerName = String(player.nickname || insertNick);
 
     // Deduplicate district/match/ticker writes for human 1v1 rooms
     let shouldWriteSharedMatch = true;
@@ -161,16 +181,15 @@ export async function POST(req: NextRequest) {
     const baseToday = player.today_date === today ? Number(player.today_zilla_elo) : 0;
     const nextToday = baseToday + zillaDelta;
 
-    // Always update this player's own stats row
+    // Always update this player's own stats row (preserving their unique nickname)
     await conn.query(
       `UPDATE players
-       SET nickname = ?, zilla_id = ?, personal_elo = ?, win_streak = ?, best_streak = ?,
+       SET zilla_id = ?, personal_elo = ?, win_streak = ?, best_streak = ?,
            today_zilla_elo = ?, today_date = ?,
            wins = wins + ?, losses = losses + ?, draws = draws + ?,
-           preferred_tc = ?
+           preferred_tc = ?, last_seen = NOW()
        WHERE id = ?`,
       [
-        playerName,
         playerZillaId,
         newPersonalElo,
         nextStreak,
@@ -181,7 +200,7 @@ export async function POST(req: NextRequest) {
         outcome === "loss" ? 1 : 0,
         outcome === "draw" ? 1 : 0,
         tc,
-        playerId,
+        effectivePlayerId,
       ]
     );
 
@@ -266,8 +285,8 @@ export async function POST(req: NextRequest) {
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           rawRoomId || null,
-          playerId,
-          playerName,
+          effectivePlayerId,
+          effectivePlayerName,
           pZilla.id,
           opponentName,
           oZilla.id,
@@ -376,7 +395,7 @@ export async function POST(req: NextRequest) {
         overtakenName,
       },
       profile: {
-        nickname: playerName,
+        nickname: effectivePlayerName,
         zillaId: playerZillaId,
         personalElo: newPersonalElo,
         winStreak: nextStreak,
@@ -387,6 +406,8 @@ export async function POST(req: NextRequest) {
         draws: Number(player.draws) + (outcome === "draw" ? 1 : 0),
         preferredTimeControl: tc,
         onboarded: true,
+        isRegistered: Number(player.is_registered ?? 0) === 1,
+        email: player.email ? String(player.email) : null,
       },
       standings,
       ticker: tickerRows.map((t) => ({

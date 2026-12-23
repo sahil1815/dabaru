@@ -85,6 +85,23 @@ async function ensureColumn(
   }
 }
 
+async function ensureIndex(
+  pool: Pool,
+  table: string,
+  indexName: string,
+  createSql: string
+): Promise<void> {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT COUNT(*) AS cnt
+     FROM INFORMATION_SCHEMA.STATISTICS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ?`,
+    [table, indexName]
+  );
+  if (Number(rows[0]?.cnt ?? 0) === 0) {
+    await pool.query(createSql);
+  }
+}
+
 export async function ensureSchema(): Promise<void> {
   if (!isDbConfigured()) return;
   if (!globalThis.__dabaruSchemaPromise) {
@@ -209,11 +226,79 @@ async function runSchemaBootstrap(): Promise<void> {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
   `);
 
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+      token_hash CHAR(64) NOT NULL PRIMARY KEY,
+      player_id VARCHAR(64) NULL,
+      role ENUM('user','admin') NOT NULL DEFAULT 'user',
+      expires_at TIMESTAMP NOT NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_auth_player (player_id),
+      INDEX idx_auth_expires (expires_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  `);
+
   // Idempotent column migrations for pre-existing tables
   await ensureColumn(pool, "matches", "room_id", "VARCHAR(32) NULL");
   await ensureColumn(pool, "live_rooms", "winner_color", "CHAR(1) NULL");
   await ensureColumn(pool, "live_rooms", "end_reason", "VARCHAR(48) NULL");
   await ensureColumn(pool, "live_rooms", "recorded", "TINYINT(1) NOT NULL DEFAULT 0");
+
+  // Optional accounts + unique username + activity tracking columns
+  await ensureColumn(pool, "players", "username_lower", "VARCHAR(32) NULL");
+  await ensureColumn(pool, "players", "email", "VARCHAR(190) NULL");
+  await ensureColumn(pool, "players", "password_hash", "VARCHAR(255) NULL");
+  await ensureColumn(pool, "players", "is_registered", "TINYINT(1) NOT NULL DEFAULT 0");
+  await ensureColumn(pool, "players", "last_seen", "TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP");
+  await ensureColumn(pool, "active_sessions", "player_id", "VARCHAR(64) NULL");
+  await ensureColumn(pool, "active_sessions", "activity", "VARCHAR(16) NOT NULL DEFAULT 'lobby'");
+
+  // Backfill & deduplicate players.username_lower BEFORE adding unique index
+  const [missingLower] = await pool.query<RowDataPacket[]>(
+    "SELECT COUNT(*) AS cnt FROM players WHERE username_lower IS NULL OR username_lower = ''"
+  );
+  if (Number(missingLower[0]?.cnt ?? 0) > 0) {
+    const [allPlayers] = await pool.query<RowDataPacket[]>(
+      "SELECT id, nickname, username_lower FROM players ORDER BY created_at ASC, id ASC"
+    );
+    const used = new Set<string>();
+    for (const row of allPlayers) {
+      const existing = typeof row.username_lower === "string" ? row.username_lower.trim().toLowerCase() : "";
+      if (existing && !used.has(existing)) {
+        used.add(existing);
+        continue;
+      }
+      const rawBase = String(row.nickname || "player")
+        .trim()
+        .replace(/[^A-Za-z0-9_-]/g, "")
+        .slice(0, 18) || "player";
+      let candidate = rawBase;
+      let suffix = 2;
+      while (used.has(candidate.toLowerCase())) {
+        candidate = `${rawBase.slice(0, 18)}${suffix}`;
+        suffix += 1;
+      }
+      used.add(candidate.toLowerCase());
+      await pool.query(
+        "UPDATE players SET nickname = ?, username_lower = ? WHERE id = ?",
+        [candidate, candidate.toLowerCase(), String(row.id)]
+      );
+    }
+  }
+
+  // Safely add unique indexes once data is deduplicated
+  await ensureIndex(
+    pool,
+    "players",
+    "uq_players_username_lower",
+    "CREATE UNIQUE INDEX uq_players_username_lower ON players (username_lower)"
+  );
+  await ensureIndex(
+    pool,
+    "players",
+    "uq_players_email",
+    "CREATE UNIQUE INDEX uq_players_email ON players (email)"
+  );
 
   // Seed all 64 Bangladesh districts at clean REAL baseline (1200 ELO, 0W-0L-0D)
   const [rows] = await pool.query<RowDataPacket[]>("SELECT COUNT(*) AS cnt FROM districts");
@@ -256,6 +341,10 @@ export interface DbDistrictRow extends RowDataPacket {
 export interface DbPlayerRow extends RowDataPacket {
   id: string;
   nickname: string;
+  username_lower?: string | null;
+  email?: string | null;
+  password_hash?: string | null;
+  is_registered?: number;
   zilla_id: string;
   personal_elo: number;
   win_streak: number;

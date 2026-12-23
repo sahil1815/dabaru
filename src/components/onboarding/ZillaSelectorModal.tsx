@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Dices, MapPin, Search, Shield, Swords, Zap, Clock, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, Dices, Loader2, MapPin, Search, Shield, Swords, Zap, Clock, X } from "lucide-react";
 import { getDistrictById, POPULAR_DISTRICT_IDS, searchDistricts } from "@/data/districts";
 import { generateDefaultHandle } from "@/data/rivals";
 import { TIME_CONTROLS, useDabaru, type TimeControlId } from "@/lib/leaderboardStore";
@@ -11,6 +11,7 @@ interface ZillaSelectorModalProps {
   canClose: boolean;
   onClose: () => void;
   challengeBanner?: { hostName: string; hostZillaName: string; timeControl: TimeControlId } | null;
+  onOpenAuth?: () => void;
   onConfirmAndPlay?: (zillaId: string, nickname: string, tc: TimeControlId) => void;
 }
 
@@ -19,15 +20,24 @@ export function ZillaSelectorModal({
   canClose,
   onClose,
   challengeBanner = null,
+  onOpenAuth,
   onConfirmAndPlay,
 }: ZillaSelectorModalProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
-  const { profile, rankedZillas, completeOnboarding } = useDabaru();
+  const { profile, playerId, rankedZillas, completeOnboarding } = useDabaru();
 
   const [selectedZillaId, setSelectedZillaId] = useState(profile.zillaId);
   const [nickname, setNickname] = useState(profile.nickname);
   const [tc, setTc] = useState<TimeControlId>(profile.preferredTimeControl);
   const [search, setSearch] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [nickCheck, setNickCheck] = useState<{
+    checking: boolean;
+    available: boolean;
+    error?: string;
+    suggestion?: string;
+  }>({ checking: false, available: true });
 
   useEffect(() => {
     if (open) {
@@ -35,8 +45,52 @@ export function ZillaSelectorModal({
       setNickname(profile.nickname);
       setTc(profile.preferredTimeControl);
       setSearch("");
+      setSubmitError(null);
     }
   }, [open, profile.zillaId, profile.nickname, profile.preferredTimeControl]);
+
+  // Live debounced global unique-username check
+  useEffect(() => {
+    if (!open || profile.isRegistered) return;
+    const trimmed = nickname.trim();
+    if (trimmed.length === 0) {
+      setNickCheck({ checking: false, available: true });
+      return;
+    }
+    if (trimmed.length < 3) {
+      setNickCheck({ checking: false, available: false, error: "At least 3 characters." });
+      return;
+    }
+    let cancelled = false;
+    setNickCheck((prev) => ({ ...prev, checking: true }));
+    const t = window.setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `/api/username/check?username=${encodeURIComponent(trimmed)}&playerId=${encodeURIComponent(
+            playerId
+          )}&zillaId=${encodeURIComponent(selectedZillaId)}`
+        );
+        if (cancelled) return;
+        const data = (await res.json()) as {
+          available?: boolean;
+          error?: string;
+          suggestion?: string;
+        };
+        setNickCheck({
+          checking: false,
+          available: Boolean(data.available),
+          error: data.error,
+          suggestion: data.suggestion,
+        });
+      } catch {
+        if (!cancelled) setNickCheck({ checking: false, available: true });
+      }
+    }, 300);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
+  }, [open, nickname, playerId, selectedZillaId, profile.isRegistered]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -70,17 +124,46 @@ export function ZillaSelectorModal({
     }, 30);
   };
 
-  const handleRandomName = () => {
+  const handleRandomName = async () => {
+    setSubmitError(null);
+    try {
+      const res = await fetch("/api/username/check", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ zillaId: selectedZillaId, playerId }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { ok?: boolean; username?: string };
+        if (data.ok && data.username) {
+          setNickname(data.username);
+          return;
+        }
+      }
+    } catch {
+      // local fallback below
+    }
     setNickname(generateDefaultHandle(selectedDistrict.name));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const finalName = nickname.trim() || generateDefaultHandle(selectedDistrict.name);
-    const chosenTc = challengeBanner ? challengeBanner.timeControl : tc;
-    await completeOnboarding(selectedZillaId, finalName, chosenTc);
-    onClose();
-    onConfirmAndPlay?.(selectedZillaId, finalName, chosenTc);
+    setSubmitError(null);
+    setSaving(true);
+    try {
+      const chosenTc = challengeBanner ? challengeBanner.timeControl : tc;
+      const result = await completeOnboarding(selectedZillaId, nickname.trim(), chosenTc);
+      if (!result.ok) {
+        setSubmitError(result.error || "Please choose a different username.");
+        if (result.suggestion) {
+          setNickCheck({ checking: false, available: false, error: result.error, suggestion: result.suggestion });
+        }
+        return;
+      }
+      onClose();
+      onConfirmAndPlay?.(selectedZillaId, nickname.trim() || selectedDistrict.name, chosenTc);
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -244,6 +327,38 @@ export function ZillaSelectorModal({
                 <span className="hidden sm:inline">Random</span>
               </button>
             </div>
+            {!profile.isRegistered && nickname.trim().length > 0 && (
+              <div className="mt-1 flex items-center justify-between gap-2 text-[11px]">
+                {nickCheck.checking ? (
+                  <span className="inline-flex items-center gap-1 text-[#9B9892]">
+                    <Loader2 className="w-3 h-3 animate-spin" /> Checking availability...
+                  </span>
+                ) : nickCheck.available ? (
+                  <span className="inline-flex items-center gap-1 text-[#81B64C] font-semibold">
+                    <CheckCircle2 className="w-3 h-3" /> Unique username available!
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 text-[#FF8585] font-semibold">
+                    <AlertCircle className="w-3 h-3" /> {nickCheck.error || "Already taken"}
+                  </span>
+                )}
+                {!nickCheck.available && nickCheck.suggestion && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNickname(nickCheck.suggestion!);
+                      setSubmitError(null);
+                    }}
+                    className="font-mono text-[10px] font-bold text-[#F5B731] hover:underline cursor-pointer shrink-0"
+                  >
+                    Try {nickCheck.suggestion}
+                  </button>
+                )}
+              </div>
+            )}
+            {submitError && (
+              <p className="mt-1 text-[11px] font-semibold text-[#FF8585]">{submitError}</p>
+            )}
           </div>
 
           {/* Time Control selector */}
@@ -281,12 +396,13 @@ export function ZillaSelectorModal({
         </div>
 
         {/* Footer CTA */}
-        <div className="px-5 py-4 bg-[#201E1B] border-t border-[#3F3D38]">
+        <div className="px-5 py-4 bg-[#201E1B] border-t border-[#3F3D38] flex flex-col gap-2">
           <button
             type="submit"
+            disabled={saving || (!profile.isRegistered && nickname.trim().length > 0 && !nickCheck.checking && !nickCheck.available)}
             className="btn-chess-primary w-full py-3 rounded-lg font-extrabold text-base flex items-center justify-center gap-2 cursor-pointer"
           >
-            <Swords className="w-5 h-5" />
+            {saving ? <Loader2 className="w-5 h-5 animate-spin" /> : <Swords className="w-5 h-5" />}
             <span className="flex items-center gap-1.5">
               <MapPin className="w-4 h-4 text-[#FFF5CC]" />
               {challengeBanner
@@ -296,6 +412,18 @@ export function ZillaSelectorModal({
                   : `Play for ${selectedDistrict.name}`}
             </span>
           </button>
+          {!profile.isRegistered && onOpenAuth && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenAuth();
+              }}
+              className="text-[11px] font-semibold text-[#BABABA] hover:text-[#81B64C] transition-colors cursor-pointer"
+            >
+              Already have a saved account? Sign in
+            </button>
+          )}
         </div>
       </form>
     </dialog>

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { type RowDataPacket } from "mysql2/promise";
 import { DISTRICTS, DISTRICT_MAP } from "@/data/districts";
+import { getSessionFromCookies, mapPlayerRowToProfile } from "@/lib/auth";
 import {
   ensureSchema,
   getDhakaDateString,
@@ -22,7 +23,7 @@ export async function GET(req: NextRequest) {
   try {
     await ensureSchema();
     const pool = getPool();
-    const playerId = req.nextUrl.searchParams.get("playerId")?.trim().slice(0, 64) || null;
+    const queryPlayerId = req.nextUrl.searchParams.get("playerId")?.trim().slice(0, 64) || null;
     const today = getDhakaDateString();
 
     const [districtRows] = await pool.query<DbDistrictRow[]>(
@@ -87,30 +88,39 @@ export async function GET(req: NextRequest) {
       };
     }
 
+    // Prefer authenticated user session cookie over guest localStorage playerId
+    const userSession = await getSessionFromCookies(pool, "user");
+    let effectivePlayerId: string | null = null;
     let profile = null;
-    if (playerId) {
+
+    if (userSession?.playerId) {
       const [pRows] = await pool.query<DbPlayerRow[]>(
-        `SELECT id, nickname, zilla_id, personal_elo, win_streak, best_streak,
-                today_zilla_elo, today_date, wins, losses, draws, preferred_tc
+        `SELECT id, nickname, email, is_registered, zilla_id, personal_elo, win_streak,
+                best_streak, today_zilla_elo, today_date, wins, losses, draws, preferred_tc
          FROM players WHERE id = ? LIMIT 1`,
-        [playerId]
+        [userSession.playerId]
       );
       if (pRows.length > 0) {
         const p = pRows[0];
+        effectivePlayerId = String(p.id);
         const validZilla = DISTRICT_MAP[p.zilla_id] ? p.zilla_id : "dhaka";
-        profile = {
-          nickname: p.nickname,
-          zillaId: validZilla,
-          personalElo: Number(p.personal_elo),
-          winStreak: Number(p.win_streak),
-          bestStreak: Number(p.best_streak),
-          todayZillaElo: p.today_date === today ? Number(p.today_zilla_elo) : 0,
-          wins: Number(p.wins),
-          losses: Number(p.losses),
-          draws: Number(p.draws),
-          preferredTimeControl: p.preferred_tc === "3+0" ? "3+0" : "1+0",
-          onboarded: true,
-        };
+        profile = mapPlayerRowToProfile(p, today, validZilla);
+      }
+    }
+
+    if (!profile && queryPlayerId) {
+      const [pRows] = await pool.query<DbPlayerRow[]>(
+        `SELECT id, nickname, email, is_registered, zilla_id, personal_elo, win_streak,
+                best_streak, today_zilla_elo, today_date, wins, losses, draws, preferred_tc
+         FROM players WHERE id = ? LIMIT 1`,
+        [queryPlayerId]
+      );
+      // Only return unauthenticated profile if it is a guest (never leak registered profile without session cookie)
+      if (pRows.length > 0 && Number(pRows[0].is_registered ?? 0) === 0) {
+        const p = pRows[0];
+        effectivePlayerId = String(p.id);
+        const validZilla = DISTRICT_MAP[p.zilla_id] ? p.zilla_id : "dhaka";
+        profile = mapPlayerRowToProfile(p, today, validZilla);
       }
     }
 
@@ -121,6 +131,7 @@ export async function GET(req: NextRequest) {
       ticker,
       onlineCount: Math.max(1, totalOnline),
       totalMatches,
+      playerId: effectivePlayerId,
       profile,
     });
   } catch (err) {

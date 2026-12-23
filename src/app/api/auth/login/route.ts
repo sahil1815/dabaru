@@ -1,0 +1,75 @@
+import { NextRequest, NextResponse } from "next/server";
+import { DISTRICT_MAP } from "@/data/districts";
+import {
+  createAuthSession,
+  mapPlayerRowToProfile,
+  setSessionCookie,
+  verifyPassword,
+} from "@/lib/auth";
+import { ensureSchema, getDhakaDateString, getPool, isDbConfigured, type DbPlayerRow } from "@/lib/db";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+export async function POST(req: NextRequest) {
+  if (!isDbConfigured()) {
+    return NextResponse.json({ ok: false, error: "Database is not configured." }, { status: 503 });
+  }
+
+  try {
+    const body = (await req.json()) as { identifier?: string; password?: string };
+    const identifier = String(body.identifier || "").trim().toLowerCase();
+    const password = typeof body.password === "string" ? body.password : "";
+
+    if (!identifier || !password) {
+      return NextResponse.json(
+        { ok: false, error: "Enter your username (or email) and password." },
+        { status: 400 }
+      );
+    }
+
+    await ensureSchema();
+    const pool = getPool();
+    const isEmail = identifier.includes("@");
+
+    const [rows] = await pool.query<DbPlayerRow[]>(
+      isEmail
+        ? `SELECT id, nickname, email, password_hash, is_registered, zilla_id, personal_elo,
+                  win_streak, best_streak, today_zilla_elo, today_date, wins, losses, draws, preferred_tc
+           FROM players WHERE email = ? AND is_registered = 1 LIMIT 1`
+        : `SELECT id, nickname, email, password_hash, is_registered, zilla_id, personal_elo,
+                  win_streak, best_streak, today_zilla_elo, today_date, wins, losses, draws, preferred_tc
+           FROM players WHERE username_lower = ? AND is_registered = 1 LIMIT 1`,
+      [identifier]
+    );
+
+    if (rows.length === 0 || !verifyPassword(password, rows[0].password_hash)) {
+      return NextResponse.json(
+        { ok: false, error: "Invalid username/email or password." },
+        { status: 401 }
+      );
+    }
+
+    const p = rows[0];
+    await pool.query("UPDATE players SET last_seen = NOW() WHERE id = ?", [p.id]);
+
+    const { token, maxAgeSec } = await createAuthSession(pool, {
+      playerId: String(p.id),
+      role: "user",
+      ttlDays: 30,
+    });
+
+    const today = getDhakaDateString();
+    const validZilla = DISTRICT_MAP[p.zilla_id] ? p.zilla_id : "dhaka";
+    const res = NextResponse.json({
+      ok: true,
+      playerId: String(p.id),
+      profile: mapPlayerRowToProfile(p, today, validZilla),
+    });
+    setSessionCookie(res, "user", token, maxAgeSec);
+    return res;
+  } catch (err) {
+    console.error("[/api/auth/login] error:", err);
+    return NextResponse.json({ ok: false, error: "Sign in failed." }, { status: 500 });
+  }
+}

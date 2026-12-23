@@ -8,13 +8,21 @@ export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
   if (!isDbConfigured()) {
-    return NextResponse.json({ ok: true, dbConnected: false, onlineCount: 1 });
+    return NextResponse.json({ ok: true, dbConnected: false, onlineCount: 1, playingCount: 0 });
   }
 
   try {
-    const body = (await req.json()) as { sessionId?: string; zillaId?: string };
+    const body = (await req.json()) as {
+      sessionId?: string;
+      zillaId?: string;
+      playerId?: string;
+      activity?: string;
+    };
     const sessionId = typeof body.sessionId === "string" ? body.sessionId.trim().slice(0, 64) : "";
     const zillaId = typeof body.zillaId === "string" && DISTRICT_MAP[body.zillaId] ? body.zillaId : "dhaka";
+    const playerId = typeof body.playerId === "string" ? body.playerId.trim().slice(0, 64) || null : null;
+    const activity =
+      body.activity === "playing" || body.activity === "searching" ? body.activity : "lobby";
 
     if (!sessionId) {
       return NextResponse.json({ ok: false, error: "Missing sessionId" }, { status: 400 });
@@ -24,23 +32,36 @@ export async function POST(req: NextRequest) {
     const pool = getPool();
 
     await pool.query(
-      `INSERT INTO active_sessions (session_id, zilla_id, last_seen)
-       VALUES (?, ?, NOW())
-       ON DUPLICATE KEY UPDATE zilla_id = VALUES(zilla_id), last_seen = NOW()`,
-      [sessionId, zillaId]
+      `INSERT INTO active_sessions (session_id, zilla_id, player_id, activity, last_seen)
+       VALUES (?, ?, ?, ?, NOW())
+       ON DUPLICATE KEY UPDATE
+         zilla_id = VALUES(zilla_id),
+         player_id = COALESCE(VALUES(player_id), player_id),
+         activity = VALUES(activity),
+         last_seen = NOW()`,
+      [sessionId, zillaId, playerId, activity]
     );
+
+    if (playerId) {
+      pool.query("UPDATE players SET last_seen = NOW() WHERE id = ?", [playerId]).catch(() => {});
+    }
 
     // Opportunistically prune stale sessions older than 90 seconds
     await pool.query("DELETE FROM active_sessions WHERE last_seen < (NOW() - INTERVAL 90 SECOND)");
 
     const [rows] = await pool.query<RowDataPacket[]>(
-      "SELECT COUNT(*) AS cnt FROM active_sessions WHERE last_seen >= (NOW() - INTERVAL 60 SECOND)"
+      `SELECT
+         COUNT(*) AS online_cnt,
+         SUM(CASE WHEN activity = 'playing' THEN 1 ELSE 0 END) AS playing_cnt
+       FROM active_sessions
+       WHERE last_seen >= (NOW() - INTERVAL 60 SECOND)`
     );
 
     return NextResponse.json({
       ok: true,
       dbConnected: true,
-      onlineCount: Math.max(1, Number(rows[0]?.cnt ?? 1)),
+      onlineCount: Math.max(1, Number(rows[0]?.online_cnt ?? 1)),
+      playingCount: Number(rows[0]?.playing_cnt ?? 0),
     });
   } catch (err) {
     console.error("[/api/heartbeat] DB error:", err);

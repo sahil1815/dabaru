@@ -13,6 +13,8 @@ import {
   Share2,
   Swords,
   Trophy,
+  UserCheck,
+  UserPlus,
   Users,
   Volume2,
   VolumeX,
@@ -24,6 +26,7 @@ import { ChessBoard, type KingOutcomeBadges, type MoveMeta } from "@/components/
 import { BangladeshMap, MiniBangladeshMap } from "@/components/map/BangladeshMap";
 import { LiveDramaTicker } from "@/components/map/LiveDramaTicker";
 import { ZillaLeaderboard } from "@/components/map/ZillaLeaderboard";
+import { AuthModal } from "@/components/auth/AuthModal";
 import { ZillaSelectorModal } from "@/components/onboarding/ZillaSelectorModal";
 import { ChallengeFriendModal } from "./ChallengeFriendModal";
 import { MatchmakingOverlay } from "./MatchmakingOverlay";
@@ -70,6 +73,7 @@ export function GameArena() {
     onlineCount,
     lastSyncError,
     updateProfile,
+    setActivity,
     recordMatchResult,
     getRankedZilla,
   } = useDabaru();
@@ -80,6 +84,8 @@ export function GameArena() {
   // UI state
   const [phase, setPhase] = useState<GamePhase>("idle");
   const [selectorOpen, setSelectorOpen] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authInitialTab, setAuthInitialTab] = useState<"signup" | "login">("signup");
   const [muted, setMuted] = useState(false);
   const [sideTab, setSideTab] = useState<"game" | "map" | "leaderboard">("map");
   const [mobileTab, setMobileTab] = useState<"arena" | "map" | "leaderboard">("arena");
@@ -170,6 +176,12 @@ export function GameArena() {
       showToast(lastSyncError);
     }
   }, [lastSyncError, showToast]);
+
+  // Keep real-time player activity synced for /admin analytics
+  useEffect(() => {
+    if (!hydrated) return;
+    setActivity(phase === "playing" ? "playing" : phase === "searching" ? "searching" : "lobby");
+  }, [hydrated, phase, setActivity]);
   // Keep clock refs synced
   useEffect(() => {
     whiteMsRef.current = whiteMs;
@@ -1074,6 +1086,33 @@ export function GameArena() {
             )}
           </button>
 
+          {/* Optional Account Button (Sign In / Saved Account badge) */}
+          <button
+            type="button"
+            onClick={() => {
+              setAuthInitialTab(profile.isRegistered ? "login" : "signup");
+              setAuthModalOpen(true);
+            }}
+            className={`flex items-center gap-1 px-2 py-1 rounded-md border text-xs font-bold transition-colors cursor-pointer ${
+              profile.isRegistered
+                ? "bg-[#81B64C]/18 border-[#81B64C]/55 text-[#9AE05E] hover:bg-[#81B64C]/28"
+                : "bg-[#302E2B] hover:bg-[#3B3935] border-[#3A3833] text-[#D4D2CC] hover:text-white"
+            }`}
+            title={profile.isRegistered ? "Manage your saved account" : "Optional: Save your progress with a free account"}
+          >
+            {profile.isRegistered ? (
+              <>
+                <UserCheck className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline max-w-[84px] truncate">{profile.nickname}</span>
+              </>
+            ) : (
+              <>
+                <UserPlus className="w-3.5 h-3.5 text-[#81B64C] shrink-0" />
+                <span className="hidden sm:inline">Save</span>
+              </>
+            )}
+          </button>
+
           {/* Mute toggle */}
           <button
             type="button"
@@ -1622,6 +1661,10 @@ export function GameArena() {
               }
             : null
         }
+        onOpenAuth={() => {
+          setAuthInitialTab("login");
+          setAuthModalOpen(true);
+        }}
         onConfirmAndPlay={(zillaId, nickname, tc) => {
           if (pendingChallenge) {
             acceptFriendChallenge(pendingChallenge.roomId, zillaId, nickname);
@@ -1629,6 +1672,12 @@ export function GameArena() {
             startMatchmaking(tc, zillaId, nickname);
           }
         }}
+      />
+
+      <AuthModal
+        open={authModalOpen}
+        initialTab={authInitialTab}
+        onClose={() => setAuthModalOpen(false)}
       />
 
       <ChallengeFriendModal
@@ -1662,6 +1711,12 @@ export function GameArena() {
             }}
             onCopyChallenge={handleCopyChallenge}
             onReviewBoard={() => setPostGameOpen(false)}
+            showSaveAccountPrompt={!profile.isRegistered}
+            onOpenSignup={() => {
+              setPostGameOpen(false);
+              setAuthInitialTab("signup");
+              setAuthModalOpen(true);
+            }}
           />
           <ShareCardModal
             open={shareOpen}

@@ -1,0 +1,455 @@
+"use client";
+
+import React, { useEffect, useRef, useState } from "react";
+import {
+  CheckCircle2,
+  Dices,
+  Eye,
+  EyeOff,
+  Loader2,
+  LogOut,
+  ShieldCheck,
+  UserCheck,
+  UserPlus,
+  X,
+  AlertCircle,
+} from "lucide-react";
+import { getDistrictById } from "@/data/districts";
+import { useDabaru } from "@/lib/leaderboardStore";
+
+interface AuthModalProps {
+  open: boolean;
+  initialTab?: "signup" | "login";
+  onClose: () => void;
+}
+
+interface UsernameStatus {
+  checking: boolean;
+  valid: boolean;
+  available: boolean;
+  error?: string;
+  suggestion?: string;
+}
+
+export function AuthModal({ open, initialTab = "signup", onClose }: AuthModalProps) {
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const { profile, playerId, signupAccount, loginAccount, logoutAccount } = useDabaru();
+
+  const [tab, setTab] = useState<"signup" | "login">(initialTab);
+  const [username, setUsername] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [identifier, setIdentifier] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [suggestion, setSuggestion] = useState<string | null>(null);
+  const [usernameStatus, setUsernameStatus] = useState<UsernameStatus>({
+    checking: false,
+    valid: true,
+    available: true,
+  });
+
+  useEffect(() => {
+    if (open) {
+      setTab(initialTab);
+      setFormError(null);
+      setSuggestion(null);
+      setPassword("");
+      if (!profile.isRegistered && profile.onboarded) {
+        setUsername(profile.nickname);
+      }
+    }
+  }, [open, initialTab, profile.isRegistered, profile.onboarded, profile.nickname]);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (open && !dialog.open) dialog.showModal();
+    else if (!open && dialog.open) dialog.close();
+  }, [open]);
+
+  // Live debounced unique-username check in Create Account tab
+  useEffect(() => {
+    if (!open || tab !== "signup" || profile.isRegistered) return;
+    const trimmed = username.trim();
+    if (trimmed.length < 3) {
+      setUsernameStatus({ checking: false, valid: trimmed.length === 0, available: false });
+      return;
+    }
+
+    let cancelled = false;
+    setUsernameStatus((prev) => ({ ...prev, checking: true }));
+    const t = window.setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `/api/username/check?username=${encodeURIComponent(trimmed)}&playerId=${encodeURIComponent(
+            playerId
+          )}&zillaId=${encodeURIComponent(profile.zillaId)}`
+        );
+        if (cancelled) return;
+        const data = (await res.json()) as {
+          valid?: boolean;
+          available?: boolean;
+          error?: string;
+          suggestion?: string;
+        };
+        setUsernameStatus({
+          checking: false,
+          valid: Boolean(data.valid),
+          available: Boolean(data.available),
+          error: data.error,
+          suggestion: data.suggestion,
+        });
+      } catch {
+        if (!cancelled) setUsernameStatus({ checking: false, valid: true, available: true });
+      }
+    }, 320);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
+  }, [open, tab, username, playerId, profile.zillaId, profile.isRegistered]);
+
+  const handleGenerateUnique = async () => {
+    try {
+      const res = await fetch("/api/username/check", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ zillaId: profile.zillaId, playerId }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { ok?: boolean; username?: string };
+        if (data.ok && data.username) {
+          setUsername(data.username);
+          setSuggestion(null);
+          setFormError(null);
+        }
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+    setSuggestion(null);
+    setSubmitting(true);
+
+    try {
+      if (tab === "signup") {
+        const res = await signupAccount({
+          username: username.trim(),
+          password,
+          email: email.trim() || undefined,
+          zillaId: profile.zillaId,
+          preferredTimeControl: profile.preferredTimeControl,
+        });
+        if (!res.ok) {
+          setFormError(res.error || "Could not create account.");
+          if (res.suggestion) setSuggestion(res.suggestion);
+          return;
+        }
+        onClose();
+      } else {
+        const res = await loginAccount({ identifier: identifier.trim(), password });
+        if (!res.ok) {
+          setFormError(res.error || "Invalid credentials.");
+          return;
+        }
+        onClose();
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    setSubmitting(true);
+    await logoutAccount();
+    setSubmitting(false);
+    onClose();
+  };
+
+  const district = getDistrictById(profile.zillaId);
+
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-labelledby="auth-modal-title"
+      onCancel={onClose}
+      className="w-[min(420px,calc(100vw-1.25rem))] rounded-2xl bg-[#262421] text-white border border-[#423F39] shadow-[0_28px_72px_rgba(0,0,0,0.82)] overflow-hidden"
+    >
+      {/* Header */}
+      <div className="px-5 pt-5 pb-3.5 bg-[#201E1B] border-b border-[#3B3935] flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <div className="w-8 h-8 rounded-lg bg-[#81B64C]/20 border border-[#81B64C]/50 flex items-center justify-center">
+            {profile.isRegistered ? (
+              <ShieldCheck className="w-4 h-4 text-[#81B64C]" />
+            ) : (
+              <UserPlus className="w-4 h-4 text-[#81B64C]" />
+            )}
+          </div>
+          <div>
+            <h1 id="auth-modal-title" className="text-base font-extrabold text-white leading-tight">
+              {profile.isRegistered ? "Your Saved Account" : "Save Your Progress"}
+            </h1>
+            <p className="text-[11px] text-[#BABABA]">
+              {profile.isRegistered
+                ? "Protected & synced across all your devices"
+                : "Optional — keep your rating & unique username forever"}
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close account modal"
+          className="p-1.5 rounded-md text-[#BABABA] hover:text-white hover:bg-[#383531] cursor-pointer"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      {/* Already signed-in view */}
+      {profile.isRegistered ? (
+        <div className="p-5 flex flex-col gap-4">
+          <div className="rounded-xl bg-[#201E1B] border border-[#3B3935] p-4 flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <UserCheck className="w-5 h-5 text-[#81B64C] shrink-0" />
+                <span className="font-extrabold text-lg text-white truncate">
+                  {profile.nickname}
+                </span>
+              </div>
+              <span className="font-mono text-base font-black text-[#81B64C]">
+                {profile.personalElo}
+              </span>
+            </div>
+            {profile.email && (
+              <div className="text-xs text-[#BABABA] truncate">{profile.email}</div>
+            )}
+            <div className="grid grid-cols-3 gap-2 mt-2 pt-2.5 border-t border-[#3B3935] text-center">
+              <div>
+                <div className="text-[10px] text-[#8E8B86] uppercase">Zilla</div>
+                <div className="text-xs font-bold text-[#F5B731] truncate">{district.name}</div>
+              </div>
+              <div>
+                <div className="text-[10px] text-[#8E8B86] uppercase">Record</div>
+                <div className="font-mono text-xs font-bold text-white">
+                  {profile.wins}W-{profile.losses}L
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px] text-[#8E8B86] uppercase">Best Streak</div>
+                <div className="font-mono text-xs font-bold text-[#F5B731]">
+                  {profile.bestStreak}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={handleLogout}
+            className="w-full py-2.5 rounded-xl bg-[#4A2020] hover:bg-[#612929] border border-[#723333] text-xs font-bold text-[#FFD0D0] flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            <LogOut className="w-4 h-4" /> Sign Out
+          </button>
+        </div>
+      ) : (
+        <form onSubmit={handleSubmit} className="p-5 flex flex-col gap-3.5">
+          {/* Tab Switcher */}
+          <div className="grid grid-cols-2 rounded-lg bg-[#1D1B18] border border-[#3A3833] p-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                setTab("signup");
+                setFormError(null);
+                setSuggestion(null);
+              }}
+              className={`py-2 rounded-md text-xs font-bold cursor-pointer transition-colors ${
+                tab === "signup" ? "bg-[#81B64C] text-white" : "text-[#BABABA] hover:text-white"
+              }`}
+            >
+              Create Account
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setTab("login");
+                setFormError(null);
+                setSuggestion(null);
+              }}
+              className={`py-2 rounded-md text-xs font-bold cursor-pointer transition-colors ${
+                tab === "login" ? "bg-[#81B64C] text-white" : "text-[#BABABA] hover:text-white"
+              }`}
+            >
+              Sign In
+            </button>
+          </div>
+
+          {tab === "signup" ? (
+            <>
+              <div className="rounded-lg bg-[#81B64C]/12 border border-[#81B64C]/35 px-3 py-2 text-[11px] text-[#CBE6A8]">
+                Totally optional — upgrading keeps your current <strong>{profile.personalElo} ELO</strong> and <strong>{profile.wins}W-{profile.losses}L</strong> record safe forever!
+              </div>
+
+              {/* Unique Username */}
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label htmlFor="auth-username" className="text-[11px] font-bold uppercase tracking-wider text-[#BABABA]">
+                    Unique Username
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleGenerateUnique}
+                    className="inline-flex items-center gap-1 text-[10px] font-bold text-[#F5B731] hover:underline cursor-pointer"
+                  >
+                    <Dices className="w-3 h-3" /> Auto-generate
+                  </button>
+                </div>
+                <input
+                  id="auth-username"
+                  type="text"
+                  required
+                  minLength={3}
+                  maxLength={22}
+                  value={username}
+                  onChange={(e) => {
+                    setUsername(e.target.value);
+                    setFormError(null);
+                  }}
+                  placeholder="e.g. DhakaTiger99"
+                  className="w-full px-3 py-2.5 rounded-lg bg-[#1A1815] border border-[#3F3D38] text-sm text-white placeholder:text-[#6E6B66] focus:outline-none focus:border-[#81B64C]"
+                />
+                {username.trim().length >= 3 && (
+                  <div className="mt-1 flex items-center justify-between gap-2 text-[11px]">
+                    {usernameStatus.checking ? (
+                      <span className="inline-flex items-center gap-1 text-[#9B9892]">
+                        <Loader2 className="w-3 h-3 animate-spin" /> Checking...
+                      </span>
+                    ) : usernameStatus.available ? (
+                      <span className="inline-flex items-center gap-1 text-[#81B64C] font-semibold">
+                        <CheckCircle2 className="w-3 h-3" /> Username available!
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-[#FF8585] font-semibold">
+                        <AlertCircle className="w-3 h-3" /> {usernameStatus.error || "Taken"}
+                      </span>
+                    )}
+                    {!usernameStatus.available && usernameStatus.suggestion && (
+                      <button
+                        type="button"
+                        onClick={() => setUsername(usernameStatus.suggestion!)}
+                        className="text-[#F5B731] font-mono text-[10px] font-bold hover:underline cursor-pointer shrink-0"
+                      >
+                        Try {usernameStatus.suggestion}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Optional Email */}
+              <div>
+                <label htmlFor="auth-email" className="block text-[11px] font-bold uppercase tracking-wider text-[#BABABA] mb-1">
+                  Email <span className="text-[#787570] normal-case font-normal">(optional)</span>
+                </label>
+                <input
+                  id="auth-email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  className="w-full px-3 py-2.5 rounded-lg bg-[#1A1815] border border-[#3F3D38] text-sm text-white placeholder:text-[#6E6B66] focus:outline-none focus:border-[#81B64C]"
+                />
+              </div>
+            </>
+          ) : (
+            <div>
+              <label htmlFor="auth-identifier" className="block text-[11px] font-bold uppercase tracking-wider text-[#BABABA] mb-1">
+                Username or Email
+              </label>
+              <input
+                id="auth-identifier"
+                type="text"
+                required
+                value={identifier}
+                onChange={(e) => setIdentifier(e.target.value)}
+                placeholder="DhakaTiger99 or you@example.com"
+                className="w-full px-3 py-2.5 rounded-lg bg-[#1A1815] border border-[#3F3D38] text-sm text-white placeholder:text-[#6E6B66] focus:outline-none focus:border-[#81B64C]"
+              />
+            </div>
+          )}
+
+          {/* Password */}
+          <div>
+            <label htmlFor="auth-password" className="block text-[11px] font-bold uppercase tracking-wider text-[#BABABA] mb-1">
+              Password
+            </label>
+            <div className="relative">
+              <input
+                id="auth-password"
+                type={showPassword ? "text" : "password"}
+                required
+                minLength={tab === "signup" ? 6 : 1}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder={tab === "signup" ? "Minimum 6 characters" : "Enter your password"}
+                className="w-full pl-3 pr-10 py-2.5 rounded-lg bg-[#1A1815] border border-[#3F3D38] text-sm text-white placeholder:text-[#6E6B66] focus:outline-none focus:border-[#81B64C]"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#8E8B86] hover:text-white cursor-pointer"
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
+
+          {formError && (
+            <div className="rounded-lg bg-[#4A2020]/70 border border-[#803737] px-3 py-2 text-xs font-semibold text-[#FFD0D0] flex items-center justify-between gap-2">
+              <span>{formError}</span>
+              {suggestion && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUsername(suggestion);
+                    setFormError(null);
+                    setSuggestion(null);
+                  }}
+                  className="text-[#F5B731] underline shrink-0 cursor-pointer"
+                >
+                  Use {suggestion}
+                </button>
+              )}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={submitting || (tab === "signup" && username.trim().length >= 3 && !usernameStatus.checking && !usernameStatus.available)}
+            className="btn-chess-primary w-full py-3 rounded-xl font-extrabold text-sm flex items-center justify-center gap-2 cursor-pointer mt-1"
+          >
+            {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+            {tab === "signup" ? "Create Free Account" : "Sign In"}
+          </button>
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="py-1 text-[11px] font-semibold text-[#9B9892] hover:text-white cursor-pointer"
+          >
+            Continue playing without an account
+          </button>
+        </form>
+      )}
+    </dialog>
+  );
+}

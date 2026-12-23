@@ -30,6 +30,8 @@ interface PostGameModalProps {
   onOpenShareCard: () => void;
   onCopyChallenge: () => void;
   onReviewBoard: () => void;
+  showSaveAccountPrompt?: boolean;
+  onOpenSignup?: () => void;
 }
 
 const CONFETTI_PIECES = [
@@ -105,6 +107,8 @@ export function PostGameModal({
   onOpenShareCard,
   onCopyChallenge,
   onReviewBoard,
+  showSaveAccountPrompt = false,
+  onOpenSignup,
 }: PostGameModalProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const [copied, setCopied] = useState(false);
@@ -385,6 +389,16 @@ export function PostGameModal({
           >
             <Eye className="w-3.5 h-3.5" /> Review Final Board &amp; Moves
           </button>
+
+          {showSaveAccountPrompt && onOpenSignup && (
+            <button
+              type="button"
+              onClick={onOpenSignup}
+              className="py-1 text-[11px] font-semibold text-[#9AE05E] hover:underline cursor-pointer"
+            >
+              Save your rating forever → Create free account
+            </button>
+          )}
         </div>
       </div>
     </dialog>
