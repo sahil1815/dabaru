@@ -75,8 +75,8 @@ const wasmFiles = matching.filter((f) => f.endsWith(".wasm"));
 
 const manifest = {
   available: Boolean(jsEntry && wasmFiles.length > 0),
-  entry: jsEntry ? `/stockfish/${jsEntry}` : null,
-  wasm: wasmFiles.map((w) => `/stockfish/${w}`),
+  entry: jsEntry ? `/api/stockfish/${jsEntry}` : null,
+  wasm: wasmFiles.map((w) => `/api/stockfish/${w}`),
   files: matching,
 };
 
