@@ -442,7 +442,7 @@ export function ChessBoard({
                   return (
                     <div
                       key={`kb-${piece.color}-${kingBadges.reason}`}
-                      className={`king-badge-anim absolute -top-[10%] -right-[10%] z-30 w-[44%] h-[44%] min-w-[18px] min-h-[18px] rounded-full flex items-center justify-center shadow-[0_3px_10px_rgba(0,0,0,0.55)] ring-2 ring-[#262421] pointer-events-none ${
+                      className={`king-badge-anim absolute ${visRow === 0 ? "top-[4%]" : "-top-[8%]"} ${visCol === 7 ? "right-[4%]" : "-right-[8%]"} z-30 w-[40%] h-[40%] min-w-[18px] min-h-[18px] rounded-full flex items-center justify-center shadow-[0_3px_10px_rgba(0,0,0,0.55)] ring-2 ring-[#262421] pointer-events-none ${
                         isWinBadge
                           ? "bg-[#81B64C] text-white"
                           : isDrawBadge
