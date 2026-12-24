@@ -126,7 +126,7 @@ export async function POST(req: NextRequest) {
         const [waiting] = await conn.query<RoomRow[]>(
           `SELECT * FROM live_rooms
            WHERE status = 'waiting' AND mode = 'queue' AND time_control = ?
-             AND host_id <> ? AND updated_at >= (NOW() - INTERVAL 15 SECOND)
+             AND host_id <> ? AND updated_at >= (NOW() - INTERVAL 20 SECOND)
            ORDER BY updated_at ASC LIMIT 1 FOR UPDATE`,
           [tc, playerId]
         );

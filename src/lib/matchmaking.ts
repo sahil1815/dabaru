@@ -61,12 +61,17 @@ export interface MatchmakingCallbacks {
   onRemoteEnd?: (info: { winnerColor: string | null; reason: string }) => void;
 }
 
+export interface FindMatchOptions {
+  onlineCount?: number;
+}
+
 export interface MatchmakingProvider {
   findMatch(
     player: PlayerSummary,
     timeControl: TimeControlId,
     signal: AbortSignal,
-    callbacks?: MatchmakingCallbacks
+    callbacks?: MatchmakingCallbacks,
+    options?: FindMatchOptions
   ): Promise<MatchFoundPayload>;
   createFriendRoom(
     player: PlayerSummary,
@@ -192,11 +197,16 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
     player: PlayerSummary,
     timeControl: TimeControlId,
     signal: AbortSignal,
-    callbacks: MatchmakingCallbacks = {}
+    callbacks: MatchmakingCallbacks = {},
+    options: FindMatchOptions = {}
   ): Promise<MatchFoundPayload> {
     this.callbacks = callbacks;
     this.stopPolling();
-    const queueWindowMs = 5200 + Math.floor(Math.random() * 1200);
+    const onlineCount = options.onlineCount ?? 1;
+    const hasOtherPlayersOnline = onlineCount >= 2;
+    const queueWindowMs = hasOtherPlayersOnline
+      ? 12_000
+      : 5200 + Math.floor(Math.random() * 600);
 
     return new Promise((resolve, reject) => {
       if (signal.aborted) {
@@ -236,13 +246,32 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
       timers.push(
         window.setTimeout(() => {
           if (!settled) callbacks.onStatus?.(`Matching skill rating near ${player.elo} ELO...`);
-        }, 1800)
+        }, 2200)
       );
-      timers.push(
-        window.setTimeout(() => {
-          if (!settled) callbacks.onStatus?.("Pairing with an available opponent (or AI bot)...");
-        }, 3800)
-      );
+      if (hasOtherPlayersOnline) {
+        timers.push(
+          window.setTimeout(() => {
+            if (!settled) {
+              callbacks.onStatus?.(
+                `${onlineCount} players online — searching for a live human match...`
+              );
+            }
+          }, 5500)
+        );
+        timers.push(
+          window.setTimeout(() => {
+            if (!settled) {
+              callbacks.onStatus?.("Final check for a human opponent before starting...");
+            }
+          }, 9200)
+        );
+      } else {
+        timers.push(
+          window.setTimeout(() => {
+            if (!settled) callbacks.onStatus?.("Pairing with an available opponent (or AI bot)...");
+          }, 3600)
+        );
+      }
 
       fetch("/api/matchmaking", {
         method: "POST",

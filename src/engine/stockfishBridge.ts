@@ -7,6 +7,73 @@ export interface StockfishResult {
   promotion?: string;
 }
 
+interface PvCandidate {
+  uci: string;
+  cp: number;
+  mate: number | null;
+}
+
+function getStrengthConfig(targetElo: number, moveTimeMs: number) {
+  if (targetElo < 1050) {
+    return {
+      useLimit: true,
+      uciElo: 1320,
+      skillLevel: 0,
+      depth: 1,
+      multiPv: 4,
+      clampedMs: Math.max(80, Math.min(140, Math.round(moveTimeMs))),
+    };
+  }
+  if (targetElo <= 1220) {
+    return {
+      useLimit: true,
+      uciElo: 1320,
+      skillLevel: 0,
+      depth: 2,
+      multiPv: 4,
+      clampedMs: Math.max(100, Math.min(200, Math.round(moveTimeMs))),
+    };
+  }
+  if (targetElo <= 1320) {
+    return {
+      useLimit: true,
+      uciElo: 1320,
+      skillLevel: 1,
+      depth: 3,
+      multiPv: 3,
+      clampedMs: Math.max(120, Math.min(260, Math.round(moveTimeMs))),
+    };
+  }
+  if (targetElo <= 1450) {
+    return {
+      useLimit: true,
+      uciElo: 1400,
+      skillLevel: 2,
+      depth: 4,
+      multiPv: 3,
+      clampedMs: Math.max(140, Math.min(340, Math.round(moveTimeMs))),
+    };
+  }
+  if (targetElo <= 1650) {
+    return {
+      useLimit: true,
+      uciElo: Math.round(targetElo),
+      skillLevel: 5,
+      depth: 6,
+      multiPv: 1,
+      clampedMs: Math.max(160, Math.min(500, Math.round(moveTimeMs))),
+    };
+  }
+  return {
+    useLimit: false,
+    uciElo: 0,
+    skillLevel: Math.max(6, Math.min(16, Math.round((targetElo - 1200) / 55))),
+    depth: targetElo >= 1850 ? 10 : 8,
+    multiPv: 1,
+    clampedMs: Math.max(180, Math.min(850, Math.round(moveTimeMs))),
+  };
+}
+
 class StockfishBridge {
   private worker: Worker | null = null;
   private ready = false;
@@ -14,6 +81,9 @@ class StockfishBridge {
   private failed = false;
   private pendingResolve: ((res: StockfishResult | null) => void) | null = null;
   private pendingTimeout: number | null = null;
+  private pendingTargetElo = 1200;
+  private pendingMultiPv = 1;
+  private pvCandidates = new Map<number, PvCandidate>();
 
   public async ensureReady(): Promise<boolean> {
     if (this.failed) return false;
@@ -70,6 +140,8 @@ class StockfishBridge {
             settled = true;
             window.clearTimeout(timer);
             resolve(true);
+          } else if (line.startsWith("info ") && line.includes(" multipv ") && line.includes(" pv ")) {
+            this.parseInfoLine(line);
           } else if (line.startsWith("bestmove")) {
             this.handleBestMove(line);
           }
@@ -93,6 +165,83 @@ class StockfishBridge {
     }
   }
 
+  private parseInfoLine(line: string): void {
+    const pvIdxMatch = line.match(/\bmultipv\s+(\d+)\b/);
+    const pvMoveMatch = line.match(/\bpv\s+([a-h][1-8][a-h][1-8][qrbn]?)/);
+    if (!pvIdxMatch || !pvMoveMatch) return;
+
+    const pvIdx = Number(pvIdxMatch[1]);
+    const uci = pvMoveMatch[1];
+
+    const mateMatch = line.match(/\bscore\s+mate\s+(-?\d+)\b/);
+    const cpMatch = line.match(/\bscore\s+cp\s+(-?\d+)\b/);
+
+    let cp = 0;
+    let mate: number | null = null;
+    if (mateMatch) {
+      mate = Number(mateMatch[1]);
+      cp = mate > 0 ? 10_000 - mate * 100 : -10_000 - mate * 100;
+    } else if (cpMatch) {
+      cp = Number(cpMatch[1]);
+    } else {
+      return;
+    }
+
+    this.pvCandidates.set(pvIdx, { uci, cp, mate });
+  }
+
+  private pickHumanizedUci(fallbackUci: string): string {
+    if (this.pendingMultiPv <= 1 || this.pvCandidates.size < 2) {
+      return fallbackUci;
+    }
+
+    const sorted = Array.from(this.pvCandidates.entries())
+      .sort((a, b) => a[0] - b[0])
+      .map(([, v]) => v);
+    const best = sorted[0];
+    if (!best) return fallbackUci;
+
+    // Always play forced mate-in-1/2 so AI doesn't look broken
+    if (best.mate !== null && best.mate > 0 && best.mate <= 2) {
+      return best.uci;
+    }
+
+    const targetElo = this.pendingTargetElo;
+    const isSafeAlt = (cand: PvCandidate | undefined, maxDropCp: number) => {
+      if (!cand) return false;
+      // Avoid hanging mate-in-1
+      if (cand.mate !== null && cand.mate === -1) return false;
+      return best.cp - cand.cp <= maxDropCp;
+    };
+
+    const roll = Math.random();
+    if (targetElo <= 1150) {
+      if (roll < 0.48) return best.uci;
+      if (roll < 0.80 && isSafeAlt(sorted[1], 240)) return sorted[1].uci;
+      const deepAlts = sorted.slice(2, 4).filter((c) => isSafeAlt(c, 360));
+      if (deepAlts.length > 0) {
+        return deepAlts[Math.floor(Math.random() * deepAlts.length)].uci;
+      }
+      if (isSafeAlt(sorted[1], 240)) return sorted[1].uci;
+      return best.uci;
+    }
+
+    if (targetElo <= 1320) {
+      if (roll < 0.58) return best.uci;
+      if (roll < 0.86 && isSafeAlt(sorted[1], 180)) return sorted[1].uci;
+      if (isSafeAlt(sorted[2], 280)) return sorted[2].uci;
+      if (isSafeAlt(sorted[1], 180)) return sorted[1].uci;
+      return best.uci;
+    }
+
+    // 1321..1450
+    if (roll < 0.72) return best.uci;
+    if (roll < 0.92 && isSafeAlt(sorted[1], 120)) return sorted[1].uci;
+    if (isSafeAlt(sorted[2], 180)) return sorted[2].uci;
+    if (isSafeAlt(sorted[1], 120)) return sorted[1].uci;
+    return best.uci;
+  }
+
   private handleBestMove(line: string) {
     if (this.pendingTimeout !== null) {
       window.clearTimeout(this.pendingTimeout);
@@ -103,15 +252,20 @@ class StockfishBridge {
     if (!resolve) return;
 
     const parts = line.trim().split(/\s+/);
-    const uci = parts[1];
-    if (!uci || uci === "(none)" || uci.length < 4) {
+    const rawUci = parts[1];
+    if (!rawUci || rawUci === "(none)" || rawUci.length < 4) {
+      this.pvCandidates.clear();
       resolve(null);
       return;
     }
+
+    const chosenUci = this.pickHumanizedUci(rawUci);
+    this.pvCandidates.clear();
+
     resolve({
-      from: uci.slice(0, 2),
-      to: uci.slice(2, 4),
-      promotion: uci.length > 4 ? uci[4] : undefined,
+      from: chosenUci.slice(0, 2),
+      to: chosenUci.slice(2, 4),
+      promotion: chosenUci.length > 4 ? chosenUci[4] : undefined,
     });
   }
 
@@ -130,10 +284,10 @@ class StockfishBridge {
       this.pendingResolve = null;
     }
 
-    // Calibrate Stockfish Skill Level (0..20) & depth to match opponent rating
-    const skillLevel = Math.max(1, Math.min(18, Math.round((targetElo - 750) / 70)));
-    const depth = targetElo >= 1650 ? 11 : targetElo >= 1350 ? 8 : targetElo >= 1100 ? 6 : 4;
-    const clampedMs = Math.max(150, Math.min(1400, Math.round(moveTimeMs)));
+    const cfg = getStrengthConfig(targetElo, moveTimeMs);
+    this.pendingTargetElo = targetElo;
+    this.pendingMultiPv = cfg.multiPv;
+    this.pvCandidates.clear();
 
     return new Promise((resolve) => {
       this.pendingResolve = resolve;
@@ -142,13 +296,21 @@ class StockfishBridge {
           this.worker?.postMessage("stop");
           const r = this.pendingResolve;
           this.pendingResolve = null;
+          this.pvCandidates.clear();
           r(null);
         }
-      }, clampedMs + 2200);
+      }, cfg.clampedMs + 2200);
 
-      this.worker!.postMessage(`setoption name Skill Level value ${skillLevel}`);
+      this.worker!.postMessage(
+        `setoption name UCI_LimitStrength value ${cfg.useLimit ? "true" : "false"}`
+      );
+      if (cfg.useLimit) {
+        this.worker!.postMessage(`setoption name UCI_Elo value ${cfg.uciElo}`);
+      }
+      this.worker!.postMessage(`setoption name Skill Level value ${cfg.skillLevel}`);
+      this.worker!.postMessage(`setoption name MultiPV value ${cfg.multiPv}`);
       this.worker!.postMessage(`position fen ${fen}`);
-      this.worker!.postMessage(`go depth ${depth} movetime ${clampedMs}`);
+      this.worker!.postMessage(`go depth ${cfg.depth} movetime ${cfg.clampedMs}`);
     });
   }
 
@@ -158,6 +320,7 @@ class StockfishBridge {
       this.pendingTimeout = null;
     }
     this.pendingResolve = null;
+    this.pvCandidates.clear();
     this.worker?.terminate();
     this.worker = null;
     this.ready = false;

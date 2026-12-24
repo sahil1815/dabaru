@@ -574,23 +574,29 @@ export function GameArena() {
       };
 
       try {
-        const match = await matchmakingProvider.findMatch(summary, tc, ctrl.signal, {
-          onStatus: (msg) => setQueueStatus(msg),
-          onRemoteMove: (m) => applyRemoteMove(m.from, m.to, m.promotion, m.clockRemainingMs, m.index),
-          onRemoteReaction: (chip) => showOpponentReaction(chip),
-          onRemoteResign: () => finishGame("win", "Opponent Resigned"),
-          onRemoteEnd: (info) => {
-            if (!gameOverLockedRef.current) {
-              const out: MatchOutcome =
-                info.winnerColor === "d"
-                  ? "draw"
-                  : info.winnerColor === playerColor
-                    ? "win"
-                    : "loss";
-              finishGame(out, info.reason);
-            }
+        const match = await matchmakingProvider.findMatch(
+          summary,
+          tc,
+          ctrl.signal,
+          {
+            onStatus: (msg) => setQueueStatus(msg),
+            onRemoteMove: (m) => applyRemoteMove(m.from, m.to, m.promotion, m.clockRemainingMs, m.index),
+            onRemoteReaction: (chip) => showOpponentReaction(chip),
+            onRemoteResign: () => finishGame("win", "Opponent Resigned"),
+            onRemoteEnd: (info) => {
+              if (!gameOverLockedRef.current) {
+                const out: MatchOutcome =
+                  info.winnerColor === "d"
+                    ? "draw"
+                    : info.winnerColor === playerColor
+                      ? "win"
+                      : "loss";
+                finishGame(out, info.reason);
+              }
+            },
           },
-        });
+          { onlineCount }
+        );
 
         if (queueTimerRef.current) window.clearInterval(queueTimerRef.current);
         beginMatch(match);
@@ -609,6 +615,7 @@ export function GameArena() {
       profile.nickname,
       profile.personalElo,
       profile.winStreak,
+      onlineCount,
       playerId,
       applyRemoteMove,
       showOpponentReaction,
