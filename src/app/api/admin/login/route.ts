@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAuthSession, setSessionCookie, verifyAdminPassword } from "@/lib/auth";
 import { ensureSchema, getPool, isDbConfigured } from "@/lib/db";
+import { checkRateLimit, getClientIpHash, rateLimitResponse } from "@/lib/rateLimit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,14 +19,29 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    await ensureSchema();
+    const pool = getPool();
+
+    const rl = await checkRateLimit(pool, {
+      scope: "admin_login",
+      key: getClientIpHash(req),
+      limit: 10,
+      windowSec: 900,
+    });
+    if (!rl.allowed) {
+      return rateLimitResponse(
+        rl.retryAfterSec,
+        "Too many admin login attempts. Please wait 15 minutes and try again."
+      );
+    }
+
     const body = (await req.json()) as { password?: string };
     const password = typeof body.password === "string" ? body.password : "";
     if (!verifyAdminPassword(password)) {
       return NextResponse.json({ ok: false, error: "Incorrect admin password." }, { status: 401 });
     }
 
-    await ensureSchema();
-    const { token, maxAgeSec } = await createAuthSession(getPool(), {
+    const { token, maxAgeSec } = await createAuthSession(pool, {
       playerId: null,
       role: "admin",
       ttlDays: 1,

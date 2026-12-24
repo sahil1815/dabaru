@@ -7,6 +7,7 @@ import {
   verifyPassword,
 } from "@/lib/auth";
 import { ensureSchema, getDhakaDateString, getPool, isDbConfigured, type DbPlayerRow } from "@/lib/db";
+import { checkRateLimit, getClientIpHash, rateLimitResponse } from "@/lib/rateLimit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,6 +31,20 @@ export async function POST(req: NextRequest) {
 
     await ensureSchema();
     const pool = getPool();
+
+    const rl = await checkRateLimit(pool, {
+      scope: "auth_login",
+      key: getClientIpHash(req),
+      limit: 15,
+      windowSec: 900,
+    });
+    if (!rl.allowed) {
+      return rateLimitResponse(
+        rl.retryAfterSec,
+        "Too many sign-in attempts. Please wait a few minutes and try again."
+      );
+    }
+
     const isEmail = identifier.includes("@");
 
     const [rows] = await pool.query<DbPlayerRow[]>(

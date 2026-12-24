@@ -12,6 +12,7 @@ import {
   validateUsername,
 } from "@/lib/auth";
 import { ensureSchema, getDhakaDateString, getPool, isDbConfigured, type DbPlayerRow } from "@/lib/db";
+import { checkRateLimit, getClientIpHash, rateLimitResponse } from "@/lib/rateLimit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -58,6 +59,19 @@ export async function POST(req: NextRequest) {
 
     await ensureSchema();
     const pool = getPool();
+
+    const rl = await checkRateLimit(pool, {
+      scope: "auth_signup",
+      key: getClientIpHash(req),
+      limit: 10,
+      windowSec: 3600,
+    });
+    if (!rl.allowed) {
+      return rateLimitResponse(
+        rl.retryAfterSec,
+        "Too many sign-up attempts from this network. Please try again later."
+      );
+    }
 
     // Check whether guest row exists and is eligible for in-place upgrade
     let upgradeGuestId: string | null = null;

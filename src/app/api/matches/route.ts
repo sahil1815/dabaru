@@ -3,6 +3,7 @@ import { type RowDataPacket } from "mysql2/promise";
 import { DISTRICTS, DISTRICT_MAP } from "@/data/districts";
 import { checkUsernameAvailability, generateUniqueUsername, getSessionFromCookies } from "@/lib/auth";
 import { calculatePersonalEloDelta, calculateZillaEloDelta, type MatchOutcome } from "@/lib/elo";
+import { checkRateLimit, getClientIpHash, rateLimitResponse } from "@/lib/rateLimit";
 import {
   ensureSchema,
   getDhakaDateString,
@@ -89,9 +90,32 @@ export async function POST(req: NextRequest) {
   await ensureSchema();
   const pool = getPool();
 
+  const ipRl = await checkRateLimit(pool, {
+    scope: "match_ip",
+    key: getClientIpHash(req),
+    limit: 40,
+    windowSec: 300,
+  });
+  if (!ipRl.allowed) {
+    return rateLimitResponse(ipRl.retryAfterSec, "Too many match submissions. Please slow down.");
+  }
+
   // Prefer authenticated session playerId when available
   const userSession = await getSessionFromCookies(pool, "user");
   const effectivePlayerId = userSession?.playerId || playerId;
+
+  const playerRl = await checkRateLimit(pool, {
+    scope: "match_player",
+    key: effectivePlayerId,
+    limit: 6,
+    windowSec: 120,
+  });
+  if (!playerRl.allowed) {
+    return rateLimitResponse(
+      playerRl.retryAfterSec,
+      "Matches are being recorded too quickly. Please wait a moment."
+    );
+  }
 
   // Ensure a unique username if inserting a brand-new player row
   const [existsCheck] = await pool.query<RowDataPacket[]>(

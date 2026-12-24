@@ -238,6 +238,16 @@ async function runSchemaBootstrap(): Promise<void> {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
   `);
 
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS rate_limits (
+      bucket_key VARCHAR(128) NOT NULL PRIMARY KEY,
+      hit_count INT NOT NULL DEFAULT 1,
+      window_start TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      expires_at TIMESTAMP NOT NULL,
+      INDEX idx_rate_expires (expires_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  `);
+
   // Idempotent column migrations for pre-existing tables
   await ensureColumn(pool, "matches", "room_id", "VARCHAR(32) NULL");
   await ensureColumn(pool, "live_rooms", "winner_color", "CHAR(1) NULL");

@@ -23,10 +23,37 @@ const jetbrains = JetBrains_Mono({
   display: "swap",
 });
 
+const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://dabaru.vercel.app";
+
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
   title: "Dabaru (দাবারু) — ৬৪ ঘর, ৬৪ জেলা | Bangladesh Chess War",
   description:
     "Fast, zero-login 1+0 Bullet & 3+0 Blitz chess arena for Bangladesh's 64 districts. Every match moves your Zilla up the live leaderboard!",
+  openGraph: {
+    title: "Dabaru (দাবারু) — ৬৪ ঘর, ৬৪ জেলা | Bangladesh Chess War",
+    description:
+      "Fast, zero-login 1+0 Bullet & 3+0 Blitz chess arena for Bangladesh's 64 districts. Defend your Zilla on the live leaderboard!",
+    url: "/",
+    siteName: "Dabaru (দাবারু)",
+    locale: "en_US",
+    type: "website",
+    images: [
+      {
+        url: "/og-image.png",
+        width: 1200,
+        height: 630,
+        alt: "Dabaru (দাবারু) — ৬৪ ঘর, ৬৪ জেলা | Bangladesh 64-District Chess War",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Dabaru (দাবারু) — ৬৪ ঘর, ৬৪ জেলা | Bangladesh Chess War",
+    description:
+      "Fast, zero-login 1+0 Bullet & 3+0 Blitz chess arena for Bangladesh's 64 districts. Defend your Zilla!",
+    images: ["/og-image.png"],
+  },
 };
 
 export const viewport: Viewport = {

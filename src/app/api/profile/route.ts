@@ -7,6 +7,7 @@ import {
   mapPlayerRowToProfile,
 } from "@/lib/auth";
 import { ensureSchema, getDhakaDateString, getPool, isDbConfigured, type DbPlayerRow } from "@/lib/db";
+import { checkRateLimit, getClientIpHash, rateLimitResponse } from "@/lib/rateLimit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -26,6 +27,19 @@ export async function POST(req: NextRequest) {
 
     await ensureSchema();
     const pool = getPool();
+
+    const rl = await checkRateLimit(pool, {
+      scope: "profile_save",
+      key: getClientIpHash(req),
+      limit: 30,
+      windowSec: 600,
+    });
+    if (!rl.allowed) {
+      return rateLimitResponse(
+        rl.retryAfterSec,
+        "Too many profile updates. Please wait a moment and try again."
+      );
+    }
 
     const userSession = await getSessionFromCookies(pool, "user");
     const bodyPlayerId = typeof body.playerId === "string" ? body.playerId.trim().slice(0, 64) : "";
