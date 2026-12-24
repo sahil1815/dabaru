@@ -1,4 +1,4 @@
-// Realistic human thinking delay scaled by move number, position complexity, and clock pressure.
+// Realistic human thinking delay scaled by move number, position complexity, rating, and clock pressure.
 
 export interface PacingInput {
   ply: number;
@@ -6,27 +6,35 @@ export interface PacingInput {
   aiRemainingMs: number;
   isCaptureOrCheck: boolean;
   isForced: boolean;
+  targetElo?: number;
 }
 
 export function computeHumanThinkDelayMs(input: PacingInput): number {
-  const { ply, legalMoveCount, aiRemainingMs, isCaptureOrCheck, isForced } = input;
+  const { ply, legalMoveCount, aiRemainingMs, isCaptureOrCheck, isForced, targetElo = 1200 } = input;
+  const isBeginner = targetElo <= 650;
 
-  // Severe time trouble: blitz instinct moves (relaxed slightly so casual humans aren't auto-flagged)
+  // Severe time trouble: blitz instinct moves (slower for low-rated beginners so new players aren't auto-flagged)
   if (aiRemainingMs < 7_000) {
-    return Math.round(340 + Math.random() * 260);
+    return isBeginner
+      ? Math.round(420 + Math.random() * 300)
+      : Math.round(340 + Math.random() * 260);
   }
   if (aiRemainingMs < 15_000) {
-    return Math.round(460 + Math.random() * 340);
+    return isBeginner
+      ? Math.round(580 + Math.random() * 400)
+      : Math.round(460 + Math.random() * 340);
   }
 
   // Forced move: crisp reply
   if (isForced || legalMoveCount <= 2) {
-    return Math.round(520 + Math.random() * 280);
+    const base = 520 + Math.random() * 280;
+    return Math.round(isBeginner ? base * 1.15 : base);
   }
 
   // Opening phase: smooth, natural rhythm
   if (ply < 8) {
-    return Math.round(620 + Math.random() * 620);
+    const base = 620 + Math.random() * 620;
+    return Math.round(isBeginner ? base * 1.18 : base);
   }
 
   // Tactical / complex middlegame
@@ -39,6 +47,11 @@ export function computeHumanThinkDelayMs(input: PacingInput): number {
     maxDelay = 2050;
   }
 
+  if (isBeginner) {
+    minDelay *= 1.18;
+    maxDelay *= 1.18;
+  }
+
   // Speed up slightly in 1+0 bullet when under 35s
   if (aiRemainingMs < 35_000) {
     minDelay *= 0.76;
@@ -46,5 +59,5 @@ export function computeHumanThinkDelayMs(input: PacingInput): number {
   }
 
   const raw = minDelay + Math.random() * (maxDelay - minDelay);
-  return Math.round(Math.max(540, Math.min(2400, raw)));
+  return Math.round(Math.max(540, Math.min(2600, raw)));
 }

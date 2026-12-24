@@ -14,14 +14,34 @@ interface PvCandidate {
 }
 
 function getStrengthConfig(targetElo: number, moveTimeMs: number) {
-  if (targetElo < 1050) {
+  if (targetElo <= 550) {
+    return {
+      useLimit: true,
+      uciElo: 1320,
+      skillLevel: 0,
+      depth: 1,
+      multiPv: 6,
+      clampedMs: Math.max(70, Math.min(110, Math.round(moveTimeMs))),
+    };
+  }
+  if (targetElo <= 850) {
+    return {
+      useLimit: true,
+      uciElo: 1320,
+      skillLevel: 0,
+      depth: 1,
+      multiPv: 5,
+      clampedMs: Math.max(80, Math.min(130, Math.round(moveTimeMs))),
+    };
+  }
+  if (targetElo <= 1050) {
     return {
       useLimit: true,
       uciElo: 1320,
       skillLevel: 0,
       depth: 1,
       multiPv: 4,
-      clampedMs: Math.max(80, Math.min(140, Math.round(moveTimeMs))),
+      clampedMs: Math.max(80, Math.min(150, Math.round(moveTimeMs))),
     };
   }
   if (targetElo <= 1220) {
@@ -201,20 +221,47 @@ class StockfishBridge {
     const best = sorted[0];
     if (!best) return fallbackUci;
 
-    // Always play forced mate-in-1/2 so AI doesn't look broken
+    const targetElo = this.pendingTargetElo;
+    // For very low beginner ratings (<=550), only spot mate-in-1/2 half the time
     if (best.mate !== null && best.mate > 0 && best.mate <= 2) {
-      return best.uci;
+      if (targetElo > 550 || Math.random() < 0.5) {
+        return best.uci;
+      }
     }
 
-    const targetElo = this.pendingTargetElo;
     const isSafeAlt = (cand: PvCandidate | undefined, maxDropCp: number) => {
       if (!cand) return false;
-      // Avoid hanging mate-in-1
-      if (cand.mate !== null && cand.mate === -1) return false;
+      // Avoid hanging mate-in-1 (except at ultra-beginner <=550)
+      if (targetElo > 550 && cand.mate !== null && cand.mate === -1) return false;
       return best.cp - cand.cp <= maxDropCp;
     };
 
     const roll = Math.random();
+    if (targetElo <= 550) {
+      if (roll < 0.22) return best.uci;
+      const alts = sorted.slice(1, 6).filter((c) => isSafeAlt(c, 500));
+      if (alts.length > 0) {
+        return alts[Math.floor(Math.random() * alts.length)].uci;
+      }
+      return sorted[Math.min(sorted.length - 1, 1 + Math.floor(Math.random() * 3))].uci;
+    }
+
+    if (targetElo <= 850) {
+      if (roll < 0.35) return best.uci;
+      if (roll < 0.75) {
+        const midAlts = sorted.slice(1, 3).filter((c) => isSafeAlt(c, 320));
+        if (midAlts.length > 0) {
+          return midAlts[Math.floor(Math.random() * midAlts.length)].uci;
+        }
+      }
+      const deepAlts = sorted.slice(3, 5).filter((c) => isSafeAlt(c, 450));
+      if (deepAlts.length > 0) {
+        return deepAlts[Math.floor(Math.random() * deepAlts.length)].uci;
+      }
+      if (isSafeAlt(sorted[1], 320)) return sorted[1].uci;
+      return best.uci;
+    }
+
     if (targetElo <= 1150) {
       if (roll < 0.48) return best.uci;
       if (roll < 0.80 && isSafeAlt(sorted[1], 240)) return sorted[1].uci;

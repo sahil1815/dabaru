@@ -6,6 +6,7 @@
 
 import { type Color } from "chess.js";
 import { pickRivalForMatch, type ReactionChip } from "@/data/rivals";
+import { INITIAL_AI_RATING } from "./elo";
 import { type TimeControlId } from "./leaderboardStore";
 
 export interface PlayerSummary {
@@ -63,6 +64,7 @@ export interface MatchmakingCallbacks {
 
 export interface FindMatchOptions {
   onlineCount?: number;
+  aiRating?: number;
 }
 
 export interface MatchmakingProvider {
@@ -358,7 +360,10 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
           settled = true;
           cleanupTimers();
           cancelWaiting();
-          const rival = pickRivalForMatch(player.zillaId, player.elo);
+          const rival = pickRivalForMatch(
+            player.zillaId,
+            options.aiRating ?? INITIAL_AI_RATING
+          );
           this.activeRoomId = `ai-${rival.id}`;
           this.activePlayerId = player.id;
           resolve({

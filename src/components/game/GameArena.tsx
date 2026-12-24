@@ -595,7 +595,7 @@ export function GameArena() {
               }
             },
           },
-          { onlineCount }
+          { onlineCount, aiRating: profile.aiRating }
         );
 
         if (queueTimerRef.current) window.clearInterval(queueTimerRef.current);
@@ -614,6 +614,7 @@ export function GameArena() {
       profile.zillaId,
       profile.nickname,
       profile.personalElo,
+      profile.aiRating,
       profile.winStreak,
       onlineCount,
       playerId,
@@ -692,6 +693,7 @@ export function GameArena() {
       profile.zillaId,
       profile.nickname,
       profile.personalElo,
+      profile.aiRating,
       profile.winStreak,
       playerId,
       playerColor,

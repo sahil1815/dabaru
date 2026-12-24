@@ -3,7 +3,15 @@ import { type RowDataPacket } from "mysql2/promise";
 import { DISTRICTS, DISTRICT_MAP } from "@/data/districts";
 import { AI_OPPONENT_ZILLA_ID } from "@/data/rivals";
 import { checkUsernameAvailability, generateUniqueUsername, getSessionFromCookies } from "@/lib/auth";
-import { calculatePersonalEloDelta, calculateZillaEloDelta, type MatchOutcome } from "@/lib/elo";
+import {
+  calculatePersonalEloDeltaForMatch,
+  calculateZillaEloDelta,
+  computeNextAiRating,
+  INITIAL_AI_RATING,
+  MAX_AI_RATING,
+  MIN_AI_RATING,
+  type MatchOutcome,
+} from "@/lib/elo";
 import { checkRateLimit, getClientIpHash, rateLimitResponse } from "@/lib/rateLimit";
 import {
   ensureSchema,
@@ -75,7 +83,10 @@ export async function POST(req: NextRequest) {
       ? body.outcome
       : "draw";
   const tc = body.timeControl === "3+0" ? "3+0" : "1+0";
-  const opponentElo = Math.max(400, Math.min(2800, Math.round(Number(body.opponentElo) || 1200)));
+  const opponentElo = Math.max(
+    MIN_AI_RATING,
+    Math.min(2800, Math.round(Number(body.opponentElo) || 1200))
+  );
   const playerName =
     (typeof body.playerName === "string" ? body.playerName.trim().slice(0, 22) : "") ||
     `${DISTRICT_MAP[playerZillaId].name}Player`;
@@ -147,7 +158,7 @@ export async function POST(req: NextRequest) {
     );
 
     const [pRows] = await conn.query<DbPlayerRow[]>(
-      `SELECT id, nickname, email, is_registered, zilla_id, personal_elo, win_streak, best_streak,
+      `SELECT id, nickname, email, is_registered, zilla_id, personal_elo, ai_rating, win_streak, best_streak,
               today_zilla_elo, today_date, wins, losses, draws, preferred_tc
        FROM players WHERE id = ? FOR UPDATE`,
       [effectivePlayerId]
@@ -201,12 +212,25 @@ export async function POST(req: NextRequest) {
     const nextBestStreak = Math.max(prevBestStreak, nextStreak);
     const prevPersonalElo = Number(player.personal_elo);
 
-    const personalDelta = calculatePersonalEloDelta(prevPersonalElo, opponentElo, outcome);
+    // Authoritative per-player AI ladder rating from DB (starts at 350; win->500/+100; loss->-50)
+    const currentAiRating = Math.max(
+      MIN_AI_RATING,
+      Math.min(MAX_AI_RATING, Number(player.ai_rating ?? INITIAL_AI_RATING))
+    );
+    const effectiveOpponentElo = isAI ? currentAiRating : opponentElo;
+    const nextAiRating = isAI ? computeNextAiRating(currentAiRating, outcome) : currentAiRating;
+
+    const personalDelta = calculatePersonalEloDeltaForMatch(
+      prevPersonalElo,
+      effectiveOpponentElo,
+      outcome,
+      Boolean(isAI)
+    );
     const newPersonalElo = Math.max(400, prevPersonalElo + personalDelta);
 
     const zillaDelta = calculateZillaEloDelta(
       Number(pZilla.elo),
-      oZilla ? Number(oZilla.elo) : opponentElo,
+      oZilla ? Number(oZilla.elo) : effectiveOpponentElo,
       outcome,
       nextStreak
     );
@@ -224,13 +248,14 @@ export async function POST(req: NextRequest) {
     // Always update this player's own stats row (NEVER modify zilla_id or unique nickname)
     await conn.query(
       `UPDATE players
-       SET personal_elo = ?, win_streak = ?, best_streak = ?,
+       SET personal_elo = ?, ai_rating = ?, win_streak = ?, best_streak = ?,
            today_zilla_elo = ?, today_date = ?,
            wins = wins + ?, losses = losses + ?, draws = draws + ?,
            preferred_tc = ?, last_seen = NOW()
        WHERE id = ?`,
       [
         newPersonalElo,
+        nextAiRating,
         nextStreak,
         nextBestStreak,
         nextToday,
@@ -329,7 +354,7 @@ export async function POST(req: NextRequest) {
           pZilla.id,
           opponentName,
           oZilla ? oZilla.id : AI_OPPONENT_ZILLA_ID,
-          opponentElo,
+          effectiveOpponentElo,
           isAI,
           tc,
           outcome,
@@ -443,6 +468,7 @@ export async function POST(req: NextRequest) {
         nickname: effectivePlayerName,
         zillaId: lockedPlayerZillaId,
         personalElo: newPersonalElo,
+        aiRating: nextAiRating,
         winStreak: nextStreak,
         bestStreak: nextBestStreak,
         todayZillaElo: nextToday,

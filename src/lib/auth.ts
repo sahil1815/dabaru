@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { type Pool, type RowDataPacket } from "mysql2/promise";
 import { getDistrictById } from "@/data/districts";
+import { INITIAL_AI_RATING, MAX_AI_RATING, MIN_AI_RATING } from "@/lib/elo";
 
 export const USER_SESSION_COOKIE = "dabaru_user_session";
 export const ADMIN_SESSION_COOKIE = "dabaru_admin_session";
@@ -258,6 +259,10 @@ export function mapPlayerRowToProfile(
     nickname: String(p.nickname),
     zillaId: validDistrictId,
     personalElo: Number(p.personal_elo),
+    aiRating: Math.max(
+      MIN_AI_RATING,
+      Math.min(MAX_AI_RATING, Number(p.ai_rating ?? INITIAL_AI_RATING))
+    ),
     winStreak: Number(p.win_streak),
     bestStreak: Number(p.best_streak),
     todayZillaElo: p.today_date === today ? Number(p.today_zilla_elo) : 0,

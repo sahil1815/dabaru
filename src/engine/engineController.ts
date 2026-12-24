@@ -1,6 +1,45 @@
-import { Chess } from "chess.js";
+import { Chess, type Move } from "chess.js";
 import { computeHumanThinkDelayMs } from "./humanPacing";
 import { stockfishBridge } from "./stockfishBridge";
+
+function getBeginnerMoveProbability(targetElo: number): number {
+  if (targetElo <= 250) return 0.62;
+  if (targetElo <= 350) return 0.50;
+  if (targetElo <= 500) return 0.34;
+  if (targetElo <= 650) return 0.20;
+  if (targetElo <= 850) return 0.10;
+  return 0;
+}
+
+function pickBeginnerHumanMove(
+  legal: Move[],
+  targetElo: number
+): { from: string; to: string; promotion?: string } | null {
+  if (legal.length === 0) return null;
+
+  // Chance to spot mate-in-1 scales with rating (~45% at 350, higher as ladder climbs)
+  const mateMove = legal.find((m) => m.san.includes("#"));
+  if (mateMove && (targetElo >= 600 || Math.random() < (targetElo <= 350 ? 0.45 : 0.65))) {
+    return { from: mateMove.from, to: mateMove.to, promotion: mateMove.promotion };
+  }
+
+  // Prefer natural beginner moves: simple pawn pushes, developing pieces, occasional captures; avoid unnecessary king walks
+  const nonKing = legal.filter((m) => m.piece !== "k");
+  const pool = nonKing.length > 0 ? nonKing : legal;
+  const captures = pool.filter((m) => Boolean(m.captured));
+  const pawnsAndMinors = pool.filter((m) => m.piece === "p" || m.piece === "n" || m.piece === "b");
+
+  const roll = Math.random();
+  let chosenPool = pool;
+  if (captures.length > 0 && roll < 0.32) {
+    chosenPool = captures;
+  } else if (pawnsAndMinors.length > 0 && roll < 0.78) {
+    chosenPool = pawnsAndMinors;
+  }
+
+  const pick = chosenPool[Math.floor(Math.random() * chosenPool.length)] ?? legal[0];
+  return { from: pick.from, to: pick.to, promotion: pick.promotion };
+}
 
 export interface EngineMoveResult {
   from: string;
@@ -87,6 +126,7 @@ class EngineController {
       aiRemainingMs,
       isCaptureOrCheck: chess.inCheck() || legal.some((m) => Boolean(m.captured)),
       isForced: legal.length === 1,
+      targetElo,
     });
 
     const startTime = performance.now();
@@ -95,15 +135,29 @@ class EngineController {
     let chosen: { from: string; to: string; promotion?: string } | null = null;
     let engineUsed: EngineMoveResult["engineUsed"] = "alphabeta";
 
-    // Try Stockfish WASM first (calibrated by Skill Level & depth)
-    try {
-      const sf = await stockfishBridge.findMove(fen, targetElo, searchBudget);
-      if (sf && legal.some((m) => m.from === sf.from && m.to === sf.to)) {
-        chosen = sf;
-        engineUsed = "stockfish";
+    // For ultra-low beginner AI ladder ratings (<= 850), blend realistic human beginner moves
+    // so a 350 bot genuinely plays like a 350 beginner rather than a Stockfish engine.
+    const beginnerProb = getBeginnerMoveProbability(targetElo);
+    if (beginnerProb > 0 && Math.random() < beginnerProb) {
+      const bm = pickBeginnerHumanMove(legal, targetElo);
+      if (bm) {
+        chosen = bm;
+        const sfReady = await stockfishBridge.ensureReady().catch(() => false);
+        engineUsed = sfReady ? "stockfish" : "alphabeta";
       }
-    } catch {
-      chosen = null;
+    }
+
+    // Try Stockfish WASM first (calibrated by Skill Level, depth & MultiPV)
+    if (!chosen) {
+      try {
+        const sf = await stockfishBridge.findMove(fen, targetElo, searchBudget);
+        if (sf && legal.some((m) => m.from === sf.from && m.to === sf.to)) {
+          chosen = sf;
+          engineUsed = "stockfish";
+        }
+      } catch {
+        chosen = null;
+      }
     }
 
     if (signal?.aborted) return null;

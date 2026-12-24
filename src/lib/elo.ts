@@ -2,6 +2,26 @@ import { Chess, type PieceSymbol, type Color } from "chess.js";
 
 export type MatchOutcome = "win" | "loss" | "draw";
 
+export const INITIAL_AI_RATING = 350;
+export const MIN_AI_RATING = 200;
+export const MAX_AI_RATING = 2200;
+
+export function computeNextAiRating(currentAiRating: number, outcome: MatchOutcome): number {
+  const safeCurrent = Number.isFinite(currentAiRating)
+    ? Math.max(MIN_AI_RATING, Math.min(MAX_AI_RATING, Math.round(currentAiRating)))
+    : INITIAL_AI_RATING;
+
+  if (outcome === "win") {
+    return safeCurrent === INITIAL_AI_RATING
+      ? 500
+      : Math.min(MAX_AI_RATING, safeCurrent + 100);
+  }
+  if (outcome === "loss") {
+    return Math.max(MIN_AI_RATING, safeCurrent - 50);
+  }
+  return safeCurrent;
+}
+
 export function calculatePersonalEloDelta(
   playerElo: number,
   opponentElo: number,
@@ -11,6 +31,20 @@ export function calculatePersonalEloDelta(
   const expected = 1 / (1 + Math.pow(10, (opponentElo - playerElo) / 400));
   const actual = outcome === "win" ? 1 : outcome === "draw" ? 0.5 : 0;
   return Math.round(kFactor * (actual - expected));
+}
+
+export function calculatePersonalEloDeltaForMatch(
+  playerElo: number,
+  opponentElo: number,
+  outcome: MatchOutcome,
+  isAI: boolean
+): number {
+  const base = calculatePersonalEloDelta(playerElo, opponentElo, outcome);
+  if (!isAI) return base;
+  // Keep personal ELO feedback meaningful even when beating/losing to low ladder AI bots
+  if (outcome === "win") return Math.max(5, Math.min(28, base));
+  if (outcome === "loss") return Math.max(-20, Math.min(-5, base));
+  return Math.max(-4, Math.min(4, base));
 }
 
 // Zilla war impact — slightly amplified so every win visibly pushes the player's district up

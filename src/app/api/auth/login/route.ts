@@ -49,10 +49,10 @@ export async function POST(req: NextRequest) {
 
     const [rows] = await pool.query<DbPlayerRow[]>(
       isEmail
-        ? `SELECT id, nickname, email, password_hash, is_registered, zilla_id, personal_elo,
+        ? `SELECT id, nickname, email, password_hash, is_registered, zilla_id, personal_elo, ai_rating,
                   win_streak, best_streak, today_zilla_elo, today_date, wins, losses, draws, preferred_tc
            FROM players WHERE email = ? AND is_registered = 1 LIMIT 1`
-        : `SELECT id, nickname, email, password_hash, is_registered, zilla_id, personal_elo,
+        : `SELECT id, nickname, email, password_hash, is_registered, zilla_id, personal_elo, ai_rating,
                   win_streak, best_streak, today_zilla_elo, today_date, wins, losses, draws, preferred_tc
            FROM players WHERE username_lower = ? AND is_registered = 1 LIMIT 1`,
       [identifier]

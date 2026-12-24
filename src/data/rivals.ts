@@ -1,3 +1,5 @@
+import { INITIAL_AI_RATING, MAX_AI_RATING, MIN_AI_RATING } from "@/lib/elo";
+
 export const AI_OPPONENT_ZILLA_ID = "ai";
 
 const AI_BOT_PREFIXES = [
@@ -48,14 +50,13 @@ export interface RivalProfile {
 
 export function pickRivalForMatch(
   _excludeDistrictId: string,
-  targetElo: number
+  aiRating: number = INITIAL_AI_RATING
 ): RivalProfile {
   const prefix = AI_BOT_PREFIXES[Math.floor(Math.random() * AI_BOT_PREFIXES.length)];
   const name = `${prefix}${Math.floor(10 + Math.random() * 89)}`;
 
-  // Keep AI rating close to player's rating so matches feel tense and fair
-  const delta = Math.round((Math.random() * 2 - 1) * 110);
-  const elo = Math.max(850, Math.min(2000, targetElo + delta));
+  // Use exact progressive per-player AI ladder rating (starts at 350; win->500/+100; loss->-50)
+  const elo = Math.max(MIN_AI_RATING, Math.min(MAX_AI_RATING, Math.round(aiRating)));
 
   return {
     id: `ai-bot-${Date.now()}-${Math.floor(Math.random() * 999)}`,

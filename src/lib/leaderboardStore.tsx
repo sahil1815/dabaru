@@ -3,7 +3,15 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { DISTRICTS, DISTRICT_MAP, type District, getDistrictById } from "@/data/districts";
 import { AI_OPPONENT_ZILLA_ID, generateDefaultHandle, type TickerItem } from "@/data/rivals";
-import { calculatePersonalEloDelta, calculateZillaEloDelta, type MatchOutcome } from "./elo";
+import {
+  calculatePersonalEloDeltaForMatch,
+  calculateZillaEloDelta,
+  computeNextAiRating,
+  INITIAL_AI_RATING,
+  MAX_AI_RATING,
+  MIN_AI_RATING,
+  type MatchOutcome,
+} from "./elo";
 
 export type TimeControlId = "1+0" | "3+0";
 
@@ -39,6 +47,7 @@ export interface PlayerProfile {
   nickname: string;
   zillaId: string;
   personalElo: number;
+  aiRating: number;
   winStreak: number;
   bestStreak: number;
   todayZillaElo: number;
@@ -139,6 +148,7 @@ function buildDefaultProfile(): PlayerProfile {
     nickname: "DhakaKnight99",
     zillaId: "dhaka",
     personalElo: 1200,
+    aiRating: INITIAL_AI_RATING,
     winStreak: 0,
     bestStreak: 0,
     todayZillaElo: 0,
@@ -469,8 +479,12 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
       const rawProfile = localStorage.getItem(PROFILE_KEY);
       if (rawProfile) {
         const parsed = JSON.parse(rawProfile) as Partial<PlayerProfile>;
+        const safeAiRating =
+          typeof parsed.aiRating === "number" && Number.isFinite(parsed.aiRating)
+            ? Math.max(MIN_AI_RATING, Math.min(MAX_AI_RATING, Math.round(parsed.aiRating)))
+            : INITIAL_AI_RATING;
         setProfile((prev) => {
-          const merged = { ...prev, ...parsed };
+          const merged = { ...prev, ...parsed, aiRating: safeAiRating };
           profileRef.current = merged;
           return merged;
         });
@@ -817,8 +831,16 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
           : (currentRanked.find((z) => z.id === opponentZillaId) ?? null);
 
         const nextStreak = outcome === "win" ? currentProfile.winStreak + 1 : 0;
-        const personalDelta = calculatePersonalEloDelta(currentProfile.personalElo, opponentElo, outcome);
+        const personalDelta = calculatePersonalEloDeltaForMatch(
+          currentProfile.personalElo,
+          opponentElo,
+          outcome,
+          isAIMatch
+        );
         const newPersonalElo = Math.max(400, currentProfile.personalElo + personalDelta);
+        const nextAiRating = isAIMatch
+          ? computeNextAiRating(currentProfile.aiRating, outcome)
+          : currentProfile.aiRating;
         const zillaDelta = calculateZillaEloDelta(
           playerZillaBefore.elo,
           oppZillaBefore ? oppZillaBefore.elo : opponentElo,
@@ -836,6 +858,7 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
         const nextProfile: PlayerProfile = {
           ...currentProfile,
           personalElo: newPersonalElo,
+          aiRating: nextAiRating,
           winStreak: nextStreak,
           bestStreak: Math.max(currentProfile.bestStreak, nextStreak),
           todayZillaElo: currentProfile.todayZillaElo + zillaDelta,
