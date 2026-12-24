@@ -7,20 +7,22 @@ import {
   Eye,
   EyeOff,
   Loader2,
+  Lock,
   LogOut,
+  MapPin,
   ShieldCheck,
   UserCheck,
   UserPlus,
   X,
   AlertCircle,
 } from "lucide-react";
-import { getDistrictById } from "@/data/districts";
+import { DISTRICTS, getDistrictById } from "@/data/districts";
 import { useDabaru } from "@/lib/leaderboardStore";
 
 interface AuthModalProps {
   open: boolean;
   initialTab?: "signup" | "login";
-  onClose: () => void;
+  onClose: (authed?: boolean) => void;
 }
 
 interface UsernameStatus {
@@ -40,6 +42,7 @@ export function AuthModal({ open, initialTab = "signup", onClose }: AuthModalPro
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [identifier, setIdentifier] = useState("");
+  const [selectedZillaId, setSelectedZillaId] = useState(profile.zillaId);
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -56,11 +59,12 @@ export function AuthModal({ open, initialTab = "signup", onClose }: AuthModalPro
       setFormError(null);
       setSuggestion(null);
       setPassword("");
+      setSelectedZillaId(profile.zillaId);
       if (!profile.isRegistered && profile.onboarded) {
         setUsername(profile.nickname);
       }
     }
-  }, [open, initialTab, profile.isRegistered, profile.onboarded, profile.nickname]);
+  }, [open, initialTab, profile.isRegistered, profile.onboarded, profile.nickname, profile.zillaId]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -85,7 +89,7 @@ export function AuthModal({ open, initialTab = "signup", onClose }: AuthModalPro
         const res = await fetch(
           `/api/username/check?username=${encodeURIComponent(trimmed)}&playerId=${encodeURIComponent(
             playerId
-          )}&zillaId=${encodeURIComponent(profile.zillaId)}`
+          )}&zillaId=${encodeURIComponent(profile.onboarded ? profile.zillaId : selectedZillaId)}`
         );
         if (cancelled) return;
         const data = (await res.json()) as {
@@ -110,14 +114,17 @@ export function AuthModal({ open, initialTab = "signup", onClose }: AuthModalPro
       cancelled = true;
       window.clearTimeout(t);
     };
-  }, [open, tab, username, playerId, profile.zillaId, profile.isRegistered]);
+  }, [open, tab, username, playerId, profile.zillaId, profile.onboarded, selectedZillaId, profile.isRegistered]);
 
   const handleGenerateUnique = async () => {
     try {
       const res = await fetch("/api/username/check", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ zillaId: profile.zillaId, playerId }),
+        body: JSON.stringify({
+          zillaId: profile.onboarded ? profile.zillaId : selectedZillaId,
+          playerId,
+        }),
       });
       if (res.ok) {
         const data = (await res.json()) as { ok?: boolean; username?: string };
@@ -144,7 +151,7 @@ export function AuthModal({ open, initialTab = "signup", onClose }: AuthModalPro
           username: username.trim(),
           password,
           email: email.trim() || undefined,
-          zillaId: profile.zillaId,
+          zillaId: profile.onboarded ? profile.zillaId : selectedZillaId,
           preferredTimeControl: profile.preferredTimeControl,
         });
         if (!res.ok) {
@@ -152,14 +159,14 @@ export function AuthModal({ open, initialTab = "signup", onClose }: AuthModalPro
           if (res.suggestion) setSuggestion(res.suggestion);
           return;
         }
-        onClose();
+        onClose(true);
       } else {
         const res = await loginAccount({ identifier: identifier.trim(), password });
         if (!res.ok) {
           setFormError(res.error || "Invalid credentials.");
           return;
         }
-        onClose();
+        onClose(true);
       }
     } finally {
       setSubmitting(false);
@@ -170,16 +177,17 @@ export function AuthModal({ open, initialTab = "signup", onClose }: AuthModalPro
     setSubmitting(true);
     await logoutAccount();
     setSubmitting(false);
-    onClose();
+    onClose(false);
   };
 
   const district = getDistrictById(profile.zillaId);
+  const sortedDistricts = [...DISTRICTS].sort((a, b) => a.name.localeCompare(b.name));
 
   return (
     <dialog
       ref={dialogRef}
       aria-labelledby="auth-modal-title"
-      onCancel={onClose}
+      onCancel={() => onClose(false)}
       className="w-[min(420px,calc(100vw-1.25rem))] rounded-2xl bg-[#262421] text-white border border-[#423F39] shadow-[0_28px_72px_rgba(0,0,0,0.82)] overflow-hidden"
     >
       {/* Header */}
@@ -205,7 +213,7 @@ export function AuthModal({ open, initialTab = "signup", onClose }: AuthModalPro
         </div>
         <button
           type="button"
-          onClick={onClose}
+          onClick={() => onClose(false)}
           aria-label="Close account modal"
           className="p-1.5 rounded-md text-[#BABABA] hover:text-white hover:bg-[#383531] cursor-pointer"
         >
@@ -233,7 +241,9 @@ export function AuthModal({ open, initialTab = "signup", onClose }: AuthModalPro
             )}
             <div className="grid grid-cols-3 gap-2 mt-2 pt-2.5 border-t border-[#3B3935] text-center">
               <div>
-                <div className="text-[10px] text-[#8E8B86] uppercase">Zilla</div>
+                <div className="text-[10px] text-[#8E8B86] uppercase flex items-center justify-center gap-0.5">
+                  Zilla <Lock className="w-2.5 h-2.5 text-[#F5B731]" />
+                </div>
                 <div className="text-xs font-bold text-[#F5B731] truncate">{district.name}</div>
               </div>
               <div>
@@ -354,6 +364,41 @@ export function AuthModal({ open, initialTab = "signup", onClose }: AuthModalPro
                 )}
               </div>
 
+              {/* Home Zilla (Locked permanently) */}
+              {profile.onboarded ? (
+                <div className="rounded-lg bg-[#201E1B] border border-[#F5B731]/40 px-3 py-2 flex items-center gap-2 text-xs">
+                  <Lock className="w-3.5 h-3.5 text-[#F5B731] shrink-0" />
+                  <span className="text-[#D4D2CC]">
+                    Home Zilla: <strong className="text-[#F5B731]">{district.name}</strong>{" "}
+                    <span className="font-bangla text-[#BABABA]">({district.bnName})</span> — permanently locked
+                  </span>
+                </div>
+              ) : (
+                <div>
+                  <label htmlFor="auth-zilla" className="block text-[11px] font-bold uppercase tracking-wider text-[#BABABA] mb-1">
+                    Home Zilla <span className="text-[#F5B731] normal-case font-semibold">(Locked Forever)</span>
+                  </label>
+                  <div className="relative">
+                    <MapPin className="w-4 h-4 text-[#F5B731] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <select
+                      id="auth-zilla"
+                      value={selectedZillaId}
+                      onChange={(e) => setSelectedZillaId(e.target.value)}
+                      className="w-full pl-9 pr-3 py-2.5 rounded-lg bg-[#1A1815] border border-[#3F3D38] text-sm text-white focus:outline-none focus:border-[#81B64C]"
+                    >
+                      {sortedDistricts.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.name} ({d.bnName})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <p className="mt-1 text-[10px] text-[#9B9892]">
+                    Cannot be changed after creating your account.
+                  </p>
+                </div>
+              )}
+
               {/* Optional Email */}
               <div>
                 <label htmlFor="auth-email" className="block text-[11px] font-bold uppercase tracking-wider text-[#BABABA] mb-1">
@@ -443,7 +488,7 @@ export function AuthModal({ open, initialTab = "signup", onClose }: AuthModalPro
 
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => onClose(false)}
             className="py-1 text-[11px] font-semibold text-[#9B9892] hover:text-white cursor-pointer"
           >
             Continue playing without an account

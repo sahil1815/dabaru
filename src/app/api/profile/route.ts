@@ -53,13 +53,20 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false, error: "Missing playerId" }, { status: 400 });
     }
 
-    // Protect registered accounts from unauthenticated profile overwrites
+    // Protect registered accounts & permanently lock Zilla for existing players
     const [existingRows] = await pool.query<DbPlayerRow[]>(
-      "SELECT id, is_registered FROM players WHERE id = ? LIMIT 1",
+      "SELECT id, zilla_id, is_registered FROM players WHERE id = ? LIMIT 1",
       [playerId]
     );
+    const isExistingPlayer = existingRows.length > 0;
+    const lockedZillaId = isExistingPlayer
+      ? DISTRICT_MAP[existingRows[0].zilla_id]
+        ? existingRows[0].zilla_id
+        : "dhaka"
+      : zillaId;
+
     if (
-      existingRows.length > 0 &&
+      isExistingPlayer &&
       Number(existingRows[0].is_registered ?? 0) === 1 &&
       userSession?.playerId !== playerId
     ) {
@@ -69,12 +76,30 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Reject any attempt to switch home Zilla for an existing username/player
+    if (
+      isExistingPlayer &&
+      typeof body.zillaId === "string" &&
+      body.zillaId.trim().length > 0 &&
+      body.zillaId !== lockedZillaId
+    ) {
+      return NextResponse.json(
+        {
+          ok: false,
+          code: "ZILLA_LOCKED",
+          error: "Your home Zilla is permanently locked to your username and cannot be changed.",
+          lockedZillaId,
+        },
+        { status: 403 }
+      );
+    }
+
     // Enforce globally unique username (generate a unique one if left blank)
     let finalNick = rawNick;
     if (!finalNick) {
-      finalNick = await generateUniqueUsername(pool, zillaId, playerId);
+      finalNick = await generateUniqueUsername(pool, lockedZillaId, playerId);
     } else {
-      const avail = await checkUsernameAvailability(pool, finalNick, playerId, zillaId);
+      const avail = await checkUsernameAvailability(pool, finalNick, playerId, lockedZillaId);
       if (!avail.valid) {
         return NextResponse.json({ ok: false, error: avail.error }, { status: 400 });
       }
@@ -92,17 +117,24 @@ export async function POST(req: NextRequest) {
       finalNick = avail.username;
     }
 
-    await pool.query(
-      `INSERT INTO players (id, nickname, username_lower, zilla_id, personal_elo, win_streak, best_streak, today_zilla_elo, today_date, wins, losses, draws, preferred_tc, last_seen)
-       VALUES (?, ?, ?, ?, 1200, 0, 0, 0, ?, 0, 0, 0, ?, NOW())
-       ON DUPLICATE KEY UPDATE
-         nickname = VALUES(nickname),
-         username_lower = VALUES(username_lower),
-         zilla_id = VALUES(zilla_id),
-         preferred_tc = VALUES(preferred_tc),
-         last_seen = NOW()`,
-      [playerId, finalNick, finalNick.toLowerCase(), zillaId, today, tc]
-    );
+    if (isExistingPlayer) {
+      // NEVER update zilla_id on an existing player
+      await pool.query(
+        `UPDATE players
+         SET nickname = ?,
+             username_lower = ?,
+             preferred_tc = ?,
+             last_seen = NOW()
+         WHERE id = ?`,
+        [finalNick, finalNick.toLowerCase(), tc, playerId]
+      );
+    } else {
+      await pool.query(
+        `INSERT INTO players (id, nickname, username_lower, zilla_id, personal_elo, win_streak, best_streak, today_zilla_elo, today_date, wins, losses, draws, preferred_tc, last_seen)
+         VALUES (?, ?, ?, ?, 1200, 0, 0, 0, ?, 0, 0, 0, ?, NOW())`,
+        [playerId, finalNick, finalNick.toLowerCase(), lockedZillaId, today, tc]
+      );
+    }
 
     const [rows] = await pool.query<DbPlayerRow[]>(
       `SELECT id, nickname, email, is_registered, zilla_id, personal_elo, win_streak,

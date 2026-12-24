@@ -310,7 +310,7 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
           playerId?: string;
           profile?: PlayerProfile;
         };
-        if (res.status === 409 || res.status === 400 || res.status === 401) {
+        if (res.status === 409 || res.status === 403 || res.status === 400 || res.status === 401) {
           return {
             ok: false,
             code: data.code,
@@ -553,33 +553,40 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
     (patch: Partial<PlayerProfile>) => {
       mutationSeqRef.current += 1;
       setProfile((prev) => {
-        const next = { ...prev, ...patch };
+        // NEVER allow changing zillaId once the player is onboarded
+        const safePatch = prev.onboarded ? { ...patch, zillaId: prev.zillaId } : patch;
+        const next = { ...prev, ...safePatch };
         profileRef.current = next;
         persistProfile(next);
-        if (next.onboarded && (patch.nickname || patch.zillaId || patch.preferredTimeControl)) {
+        if (next.onboarded && (safePatch.nickname || safePatch.preferredTimeControl)) {
           syncProfileToDb(next);
-          if (patch.zillaId) sendHeartbeat(sessionIdRef.current, patch.zillaId);
         }
         return next;
       });
     },
-    [persistProfile, syncProfileToDb, sendHeartbeat]
+    [persistProfile, syncProfileToDb]
   );
 
   const completeOnboarding = useCallback(
     async (zillaId: string, nickname: string, tc: TimeControlId): Promise<AuthActionResult> => {
-      const district = getDistrictById(zillaId);
+      // Once onboarded, home Zilla is permanently locked
+      const lockedOrChosenZilla = profileRef.current.onboarded ? profileRef.current.zillaId : zillaId;
+      const district = getDistrictById(lockedOrChosenZilla);
       const cleanName = nickname.trim();
       mutationSeqRef.current += 1;
       const candidate: PlayerProfile = {
         ...profileRef.current,
         zillaId: district.id,
-        nickname: cleanName || generateDefaultHandle(district.name),
+        nickname: cleanName || profileRef.current.nickname || generateDefaultHandle(district.name),
         preferredTimeControl: tc,
         onboarded: true,
       };
       // Validate & persist globally unique username against MySQL first
       const result = await syncProfileToDb({ ...candidate, nickname: cleanName });
+      if (!result.ok && result.code === "ZILLA_LOCKED") {
+        await fetchServerState();
+        return result;
+      }
       if (!result.ok && (result.code === "USERNAME_TAKEN" || result.error)) {
         // Keep modal open when username is invalid/taken so user can pick another
         if (result.code === "USERNAME_TAKEN") return result;
@@ -593,7 +600,7 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
       sendHeartbeat(sessionIdRef.current, district.id);
       return result;
     },
-    [persistProfile, syncProfileToDb, sendHeartbeat]
+    [persistProfile, syncProfileToDb, sendHeartbeat, fetchServerState]
   );
 
   const signupAccount = useCallback(

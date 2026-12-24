@@ -73,24 +73,28 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Check whether guest row exists and is eligible for in-place upgrade
+    // Check whether guest row exists and is eligible for in-place upgrade (preserving locked Zilla!)
     let upgradeGuestId: string | null = null;
+    let lockedGuestZillaId: string | null = null;
     if (guestId) {
       const [gRows] = await pool.query<DbPlayerRow[]>(
-        "SELECT id, is_registered FROM players WHERE id = ? LIMIT 1",
+        "SELECT id, zilla_id, is_registered FROM players WHERE id = ? LIMIT 1",
         [guestId]
       );
       if (gRows.length > 0 && Number(gRows[0].is_registered ?? 0) === 0) {
         upgradeGuestId = String(gRows[0].id);
+        lockedGuestZillaId = DISTRICT_MAP[gRows[0].zilla_id] ? String(gRows[0].zilla_id) : zillaId;
       }
     }
+
+    const effectiveZillaId = lockedGuestZillaId ?? zillaId;
 
     // Verify global username uniqueness
     const avail = await checkUsernameAvailability(
       pool,
       usernameCheck.display,
       upgradeGuestId ?? undefined,
-      zillaId
+      effectiveZillaId
     );
     if (!avail.available) {
       return NextResponse.json(
@@ -125,17 +129,17 @@ export async function POST(req: NextRequest) {
 
     if (upgradeGuestId) {
       finalPlayerId = upgradeGuestId;
+      // NEVER overwrite zilla_id when upgrading a guest to a registered account
       await pool.query(
         `UPDATE players
          SET nickname = ?, username_lower = ?, email = ?, password_hash = ?,
-             is_registered = 1, zilla_id = ?, preferred_tc = ?, last_seen = NOW()
+             is_registered = 1, preferred_tc = ?, last_seen = NOW()
          WHERE id = ?`,
         [
           usernameCheck.display,
           usernameCheck.lower,
           emailCheck.normalized,
           passwordHash,
-          zillaId,
           tc,
           finalPlayerId,
         ]

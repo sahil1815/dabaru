@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { type RowDataPacket } from "mysql2/promise";
+import { type Pool, type RowDataPacket } from "mysql2/promise";
 import { DISTRICT_MAP, getDistrictById } from "@/data/districts";
+import { getSessionFromCookies } from "@/lib/auth";
 import { ensureSchema, getPool, isDbConfigured } from "@/lib/db";
 
 export const runtime = "nodejs";
@@ -65,6 +66,34 @@ function parseJsonArray<T>(raw: string | null): T[] {
   }
 }
 
+async function resolveLockedIdentity(
+  pool: Pool,
+  reqPlayerId: string,
+  fallbackNick: string,
+  fallbackZillaId: string,
+  fallbackElo: number
+): Promise<{ playerId: string; nickname: string; zillaId: string; elo: number }> {
+  const userSession = await getSessionFromCookies(pool, "user");
+  const playerId = (userSession?.playerId || reqPlayerId).trim().slice(0, 64);
+  if (!playerId) {
+    return { playerId: "", nickname: fallbackNick, zillaId: fallbackZillaId, elo: fallbackElo };
+  }
+  const [rows] = await pool.query<RowDataPacket[]>(
+    "SELECT nickname, zilla_id, personal_elo FROM players WHERE id = ? LIMIT 1",
+    [playerId]
+  );
+  if (rows.length > 0) {
+    const dbZilla = String(rows[0].zilla_id || "");
+    return {
+      playerId,
+      nickname: String(rows[0].nickname || fallbackNick).slice(0, 22),
+      zillaId: DISTRICT_MAP[dbZilla] ? dbZilla : fallbackZillaId,
+      elo: Math.max(400, Math.min(2800, Math.round(Number(rows[0].personal_elo) || fallbackElo))),
+    };
+  }
+  return { playerId, nickname: fallbackNick, zillaId: fallbackZillaId, elo: fallbackElo };
+}
+
 export async function POST(req: NextRequest) {
   if (!isDbConfigured()) {
     return NextResponse.json({ ok: false, dbConnected: false }, { status: 503 });
@@ -80,10 +109,12 @@ export async function POST(req: NextRequest) {
     await pool.query("DELETE FROM live_rooms WHERE updated_at < (NOW() - INTERVAL 120 MINUTE)");
 
     if (action === "seek") {
-      const playerId = String(body.playerId || "").slice(0, 64);
-      const nickname = String(body.nickname || "Player").slice(0, 22);
-      const zillaId = DISTRICT_MAP[String(body.zillaId)] ? String(body.zillaId) : "dhaka";
-      const elo = Math.max(400, Math.min(2800, Math.round(Number(body.elo) || 1200)));
+      const reqPlayerId = String(body.playerId || "").slice(0, 64);
+      const reqNickname = String(body.nickname || "Player").slice(0, 22);
+      const reqZillaId = DISTRICT_MAP[String(body.zillaId)] ? String(body.zillaId) : "dhaka";
+      const reqElo = Math.max(400, Math.min(2800, Math.round(Number(body.elo) || 1200)));
+      const ident = await resolveLockedIdentity(pool, reqPlayerId, reqNickname, reqZillaId, reqElo);
+      const { playerId, nickname, zillaId, elo } = ident;
       const tc = body.timeControl === "3+0" ? "3+0" : "1+0";
       const initMs = tc === "3+0" ? 180_000 : 60_000;
 
@@ -151,10 +182,12 @@ export async function POST(req: NextRequest) {
     if (action === "create_friend") {
       const requested = typeof body.roomId === "string" ? body.roomId.trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 10) : "";
       const roomId = requested.length >= 4 ? requested : makeRoomId(6);
-      const playerId = String(body.playerId || "").slice(0, 64);
-      const nickname = String(body.nickname || "Friend").slice(0, 22);
-      const zillaId = DISTRICT_MAP[String(body.zillaId)] ? String(body.zillaId) : "dhaka";
-      const elo = Math.max(400, Math.min(2800, Math.round(Number(body.elo) || 1200)));
+      const reqPlayerId = String(body.playerId || "").slice(0, 64);
+      const reqNickname = String(body.nickname || "Friend").slice(0, 22);
+      const reqZillaId = DISTRICT_MAP[String(body.zillaId)] ? String(body.zillaId) : "dhaka";
+      const reqElo = Math.max(400, Math.min(2800, Math.round(Number(body.elo) || 1200)));
+      const ident = await resolveLockedIdentity(pool, reqPlayerId, reqNickname, reqZillaId, reqElo);
+      const { playerId, nickname, zillaId, elo } = ident;
       const tc = body.timeControl === "3+0" ? "3+0" : "1+0";
       const initMs = tc === "3+0" ? 180_000 : 60_000;
       const hostColor = Math.random() < 0.5 ? "w" : "b";
@@ -179,10 +212,12 @@ export async function POST(req: NextRequest) {
 
     if (action === "join_friend") {
       const roomId = String(body.roomId || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 32);
-      const playerId = String(body.playerId || "").slice(0, 64);
-      const nickname = String(body.nickname || "Friend").slice(0, 22);
-      const zillaId = DISTRICT_MAP[String(body.zillaId)] ? String(body.zillaId) : "dhaka";
-      const elo = Math.max(400, Math.min(2800, Math.round(Number(body.elo) || 1200)));
+      const reqPlayerId = String(body.playerId || "").slice(0, 64);
+      const reqNickname = String(body.nickname || "Friend").slice(0, 22);
+      const reqZillaId = DISTRICT_MAP[String(body.zillaId)] ? String(body.zillaId) : "dhaka";
+      const reqElo = Math.max(400, Math.min(2800, Math.round(Number(body.elo) || 1200)));
+      const ident = await resolveLockedIdentity(pool, reqPlayerId, reqNickname, reqZillaId, reqElo);
+      const { playerId, nickname, zillaId, elo } = ident;
 
       if (!roomId || !playerId) {
         return NextResponse.json({ ok: false, error: "Missing roomId or playerId" }, { status: 400 });

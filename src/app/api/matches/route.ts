@@ -154,16 +154,27 @@ export async function POST(req: NextRequest) {
     );
     const player = pRows[0];
     const effectivePlayerName = String(player.nickname || insertNick);
+    // Authoritative locked Zilla from DB — NEVER let match payload override an existing player's district
+    const lockedPlayerZillaId = DISTRICT_MAP[player.zilla_id] ? player.zilla_id : playerZillaId;
 
-    // Deduplicate district/match/ticker writes for human 1v1 rooms
+    // Deduplicate district/match/ticker writes for human 1v1 rooms & verify opponent Zilla from room
     let shouldWriteSharedMatch = true;
+    let authoritativeOpponentZillaId = opponentZillaId;
     if (!isAI && rawRoomId && !rawRoomId.startsWith("AI-") && !rawRoomId.startsWith("FRIEND-")) {
       const [roomRows] = await conn.query<RowDataPacket[]>(
-        "SELECT room_id, recorded FROM live_rooms WHERE room_id = ? LIMIT 1 FOR UPDATE",
+        "SELECT room_id, recorded, host_id, host_zilla_id, guest_id, guest_zilla_id FROM live_rooms WHERE room_id = ? LIMIT 1 FOR UPDATE",
         [rawRoomId]
       );
       if (roomRows.length > 0) {
-        if (Number(roomRows[0].recorded) === 1) {
+        const room = roomRows[0];
+        const roomOppZilla =
+          effectivePlayerId === String(room.host_id)
+            ? String(room.guest_zilla_id || "")
+            : String(room.host_zilla_id || "");
+        if (DISTRICT_MAP[roomOppZilla]) {
+          authoritativeOpponentZillaId = roomOppZilla;
+        }
+        if (Number(room.recorded) === 1) {
           shouldWriteSharedMatch = false;
         } else {
           await conn.query(
@@ -179,9 +190,9 @@ export async function POST(req: NextRequest) {
     );
 
     const { sorted: beforeSorted, rankMap: beforeRanks } = computeRanks(dRows);
-    const pZilla = dRows.find((d) => d.id === playerZillaId) ?? dRows[0];
+    const pZilla = dRows.find((d) => d.id === lockedPlayerZillaId) ?? dRows[0];
     // AI opponents NEVER represent any district
-    const oZilla = isAI ? null : (dRows.find((d) => d.id === opponentZillaId) ?? dRows[1]);
+    const oZilla = isAI ? null : (dRows.find((d) => d.id === authoritativeOpponentZillaId) ?? dRows[1]);
 
     const oldRank = beforeRanks.get(pZilla.id) ?? 1;
     const prevStreak = Number(player.win_streak);
@@ -210,16 +221,15 @@ export async function POST(req: NextRequest) {
     const baseToday = player.today_date === today ? Number(player.today_zilla_elo) : 0;
     const nextToday = baseToday + zillaDelta;
 
-    // Always update this player's own stats row (preserving their unique nickname)
+    // Always update this player's own stats row (NEVER modify zilla_id or unique nickname)
     await conn.query(
       `UPDATE players
-       SET zilla_id = ?, personal_elo = ?, win_streak = ?, best_streak = ?,
+       SET personal_elo = ?, win_streak = ?, best_streak = ?,
            today_zilla_elo = ?, today_date = ?,
            wins = wins + ?, losses = losses + ?, draws = draws + ?,
            preferred_tc = ?, last_seen = NOW()
        WHERE id = ?`,
       [
-        playerZillaId,
         newPersonalElo,
         nextStreak,
         nextBestStreak,
@@ -431,7 +441,7 @@ export async function POST(req: NextRequest) {
       },
       profile: {
         nickname: effectivePlayerName,
-        zillaId: playerZillaId,
+        zillaId: lockedPlayerZillaId,
         personalElo: newPersonalElo,
         winStreak: nextStreak,
         bestStreak: nextBestStreak,
