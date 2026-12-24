@@ -1,8 +1,8 @@
 "use client";
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { DISTRICTS, type District, getDistrictById } from "@/data/districts";
-import { generateDefaultHandle, type TickerItem } from "@/data/rivals";
+import { DISTRICTS, DISTRICT_MAP, type District, getDistrictById } from "@/data/districts";
+import { AI_OPPONENT_ZILLA_ID, generateDefaultHandle, type TickerItem } from "@/data/rivals";
 import { calculatePersonalEloDelta, calculateZillaEloDelta, type MatchOutcome } from "./elo";
 
 export type TimeControlId = "1+0" | "3+0";
@@ -92,7 +92,7 @@ export interface MatchImpact {
   oldRank: number;
   newRank: number;
   rankDelta: number;
-  opponentZillaId: string;
+  opponentZillaId: string | null;
   opponentZillaDelta: number;
   overtakenName: string | null;
   savedToDb?: boolean;
@@ -729,6 +729,9 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
       meta?: { roomId?: string | null; reason?: string; movesCount?: number; finalFen?: string; isAI?: boolean }
     ): Promise<MatchImpact> => {
       const currentProfile = profileRef.current;
+      const isAIMatch =
+        meta?.isAI ?? (!opponentZillaId || opponentZillaId === AI_OPPONENT_ZILLA_ID || !DISTRICT_MAP[opponentZillaId]);
+      const payloadOpponentZillaId = isAIMatch ? AI_OPPONENT_ZILLA_ID : opponentZillaId;
       mutationSeqRef.current += 1;
       savingMatchRef.current = true;
 
@@ -746,9 +749,9 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
                   playerName: currentProfile.nickname,
                   playerZillaId: currentProfile.zillaId,
                   opponentName,
-                  opponentZillaId,
+                  opponentZillaId: payloadOpponentZillaId,
                   opponentElo,
-                  isAI: meta?.isAI ?? true,
+                  isAI: isAIMatch,
                   timeControl,
                   outcome,
                   reason: meta?.reason ?? "Finished",
@@ -802,19 +805,26 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
         const currentRanked = rankStandings(standings);
         const playerZillaBefore =
           currentRanked.find((z) => z.id === currentProfile.zillaId) ?? currentRanked[0];
-        const oppZillaBefore =
-          currentRanked.find((z) => z.id === opponentZillaId) ?? currentRanked[1];
+        const oppZillaBefore = isAIMatch
+          ? null
+          : (currentRanked.find((z) => z.id === opponentZillaId) ?? null);
 
         const nextStreak = outcome === "win" ? currentProfile.winStreak + 1 : 0;
         const personalDelta = calculatePersonalEloDelta(currentProfile.personalElo, opponentElo, outcome);
         const newPersonalElo = Math.max(400, currentProfile.personalElo + personalDelta);
-        const zillaDelta = calculateZillaEloDelta(playerZillaBefore.elo, oppZillaBefore.elo, outcome, nextStreak);
-        const oppZillaDelta =
-          outcome === "win"
+        const zillaDelta = calculateZillaEloDelta(
+          playerZillaBefore.elo,
+          oppZillaBefore ? oppZillaBefore.elo : opponentElo,
+          outcome,
+          nextStreak
+        );
+        const oppZillaDelta = oppZillaBefore
+          ? outcome === "win"
             ? -Math.max(4, Math.round(zillaDelta * 0.65))
             : outcome === "loss"
               ? Math.max(5, Math.round(Math.abs(zillaDelta) * 0.8))
-              : -zillaDelta;
+              : -zillaDelta
+          : 0;
 
         const nextProfile: PlayerProfile = {
           ...currentProfile,
@@ -849,7 +859,7 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
           else if (outcome === "loss") pz.losses += 1;
           else pz.draws += 1;
         }
-        if (opponentZillaId !== currentProfile.zillaId) {
+        if (!isAIMatch && oppZillaBefore && opponentZillaId !== currentProfile.zillaId) {
           const oz = nextStandings[opponentZillaId];
           if (oz) {
             oz.elo = Math.max(800, oz.elo + oppZillaDelta);
@@ -875,10 +885,16 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
         const evText = overtakenName
           ? `🚨 ${playerZillaBefore.name} just passed ${overtakenName} for #${playerZillaAfter.rank}!`
           : outcome === "win"
-            ? `⚔️ ${currentProfile.nickname} (${playerZillaBefore.name}) defeated ${opponentName} (${oppZillaBefore.name})!`
+            ? oppZillaBefore
+              ? `⚔️ ${currentProfile.nickname} (${playerZillaBefore.name}) defeated ${opponentName} (${oppZillaBefore.name})!`
+              : `⚔️ ${currentProfile.nickname} (${playerZillaBefore.name}) defeated ${opponentName} (AI)!`
             : outcome === "loss"
-              ? `💥 ${opponentName} (${oppZillaBefore.name}) beat ${currentProfile.nickname} (${playerZillaBefore.name})!`
-              : `🤝 ${playerZillaBefore.name} and ${oppZillaBefore.name} fought to a draw!`;
+              ? oppZillaBefore
+                ? `💥 ${opponentName} (${oppZillaBefore.name}) beat ${currentProfile.nickname} (${playerZillaBefore.name})!`
+                : `💥 ${opponentName} (AI) beat ${currentProfile.nickname} (${playerZillaBefore.name})!`
+              : oppZillaBefore
+                ? `🤝 ${playerZillaBefore.name} and ${oppZillaBefore.name} fought to a draw!`
+                : `🤝 ${currentProfile.nickname} (${playerZillaBefore.name}) drew against ${opponentName} (AI)!`;
         const evType: TickerItem["type"] = overtakenName ? "overtake" : "match";
 
         setTicker((prev) => {
@@ -900,7 +916,7 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
           oldRank: playerZillaBefore.rank,
           newRank: playerZillaAfter.rank,
           rankDelta: playerZillaBefore.rank - playerZillaAfter.rank,
-          opponentZillaId,
+          opponentZillaId: oppZillaBefore ? oppZillaBefore.id : null,
           opponentZillaDelta: oppZillaDelta,
           overtakenName,
           savedToDb: false,

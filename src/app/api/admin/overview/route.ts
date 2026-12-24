@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { type RowDataPacket } from "mysql2/promise";
-import { getDistrictById } from "@/data/districts";
+import { DISTRICT_MAP, getDistrictById } from "@/data/districts";
 import { getSessionFromCookies } from "@/lib/auth";
 import { ensureSchema, getDhakaDateString, getPool, isDbConfigured } from "@/lib/db";
 
@@ -270,21 +270,26 @@ export async function GET() {
           lastSeen: new Date(p.last_seen || p.created_at).toISOString(),
         };
       }),
-      recentMatches: matchRows.slice(0, 40).map((m) => ({
-        id: Number(m.id),
-        playerName: String(m.player_name),
-        playerZilla: getDistrictById(String(m.player_zilla_id)).name,
-        opponentName: String(m.opponent_name),
-        opponentZilla: getDistrictById(String(m.opponent_zilla_id)).name,
-        isAI: Number(m.is_ai) === 1,
-        timeControl: String(m.time_control),
-        outcome: String(m.outcome),
-        reason: String(m.reason),
-        movesCount: Number(m.moves_count ?? 0),
-        personalDelta: Number(m.personal_delta ?? 0),
-        zillaDelta: Number(m.zilla_delta ?? 0),
-        createdAt: new Date(m.created_at).toISOString(),
-      })),
+      recentMatches: matchRows.slice(0, 40).map((m) => {
+        const isAI = Number(m.is_ai) === 1;
+        const oppZillaId = String(m.opponent_zilla_id || "");
+        const opponentZilla = isAI || !DISTRICT_MAP[oppZillaId] ? null : DISTRICT_MAP[oppZillaId].name;
+        return {
+          id: Number(m.id),
+          playerName: String(m.player_name),
+          playerZilla: getDistrictById(String(m.player_zilla_id)).name,
+          opponentName: String(m.opponent_name),
+          opponentZilla,
+          isAI,
+          timeControl: String(m.time_control),
+          outcome: String(m.outcome),
+          reason: String(m.reason),
+          movesCount: Number(m.moves_count ?? 0),
+          personalDelta: Number(m.personal_delta ?? 0),
+          zillaDelta: Number(m.zilla_delta ?? 0),
+          createdAt: new Date(m.created_at).toISOString(),
+        };
+      }),
     });
   } catch (err) {
     console.error("[/api/admin/overview] error:", err);

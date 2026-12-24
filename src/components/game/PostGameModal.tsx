@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
+  Bot,
   Check,
   Crown,
   Eye,
@@ -25,6 +26,7 @@ interface PostGameModalProps {
   opponentName: string;
   opponentZillaName: string;
   opponentZillaCode: string;
+  opponentIsAI?: boolean;
   winStreak: number;
   onPlayNext: () => void;
   onOpenShareCard: () => void;
@@ -102,6 +104,7 @@ export function PostGameModal({
   opponentName,
   opponentZillaName,
   opponentZillaCode,
+  opponentIsAI = false,
   winStreak,
   onPlayNext,
   onOpenShareCard,
@@ -250,7 +253,11 @@ export function PostGameModal({
                         : "bg-[#302E2B] border-[#524F49] text-[#A8A59E]"
                   }`}
                 >
-                  {opponentZillaCode}
+                  {opponentIsAI ? (
+                    <Bot className="w-6 h-6 text-[#81B64C]" />
+                  ) : (
+                    opponentZillaCode
+                  )}
                 </div>
               </div>
               <span className="text-xs font-bold text-[#D4D2CC] truncate max-w-[112px]">

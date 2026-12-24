@@ -73,22 +73,21 @@ export function PlayerClockBar({
 
       {/* Left: Avatar + Nameplate + Material strip */}
       <div className="flex items-center gap-2 min-w-0 flex-1">
-        {/* Chess.com-style square avatar with Zilla badge */}
+        {/* Chess.com-style square avatar with Zilla badge (or neutral AI Bot icon) */}
         <div
           className={`relative shrink-0 w-9 h-9 rounded-md flex items-center justify-center font-extrabold text-[11px] tracking-tight border ${
             position === "bottom"
               ? "bg-[#F5B731]/20 border-[#F5B731]/60 text-[#F5B731]"
-              : "bg-[#383531] border-[#524F49] text-[#E5E3DE]"
+              : isAI
+                ? "bg-[#2C2A27] border-[#4B4943] text-[#81B64C]"
+                : "bg-[#383531] border-[#524F49] text-[#E5E3DE]"
           }`}
+          title={isAI ? "AI Opponent (no human available)" : zillaName}
         >
-          <span>{zillaCode}</span>
-          {isAI && (
-            <span
-              className="absolute -bottom-1 -right-1 w-3.5 h-3.5 rounded-full bg-[#262421] border border-[#524F49] flex items-center justify-center"
-              title="Live Zilla Rival"
-            >
-              <Bot className="w-2.5 h-2.5 text-[#81B64C]" />
-            </span>
+          {isAI ? (
+            <Bot className="w-4 h-4 text-[#81B64C]" />
+          ) : (
+            <span>{zillaCode}</span>
           )}
         </div>
 

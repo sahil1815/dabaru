@@ -240,7 +240,7 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
       );
       timers.push(
         window.setTimeout(() => {
-          if (!settled) callbacks.onStatus?.("Locking rival Zilla challenger...");
+          if (!settled) callbacks.onStatus?.("Pairing with an available opponent (or AI bot)...");
         }, 3800)
       );
 

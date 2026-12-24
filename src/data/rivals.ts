@@ -1,25 +1,14 @@
-import { DISTRICTS, type District, getDistrictById } from "./districts";
+export const AI_OPPONENT_ZILLA_ID = "ai";
 
-const HANDLE_PREFIXES = [
-  "Tanvir", "Rafiq", "Sadia", "Mehedi", "Nafis", "Tasnim", "Farhan", "Arafat",
-  "Sajid", "Mitu", "Shakib", "Rifat", "Tahsin", "Nusrat", "Imran", "Sabbir",
-  "Jubayer", "Anika", "Fahim", "Tarik", "Shafin", "Mim", "Adnan", "Mahadi",
-  "Ashik", "Lamia", "Nayeem", "Rashed", "Sohan", "Zarin", "Kawsar", "Tania",
-  "Hasib", "Arnob", "Samira", "Biplob", "Sumon", "Rony", "Piyas", "Nabil",
-  "Tarek", "Shuvo", "Rakib", "Faisal", "Munna", "Babu", "Sadiq", "Dipu",
+const AI_BOT_PREFIXES = [
+  "DabaruAI", "BlitzBot", "BulletAI", "GambitBot", "TacticsAI",
+  "KnightBot", "RookAI", "MasterBot", "EndgameAI", "CheckmateBot",
 ];
 
 const CHESS_SUFFIXES = [
   "Knight", "Gambit", "Blitz", "Rook", "Dabaru", "Mate", "King", "Queen",
   "Fork", "Pin", "Tactics", "Pawn", "Bishop", "Master", "Tiger", "Shark",
   "Bullet", "Storm", "Pro", "BD", "GM", "Endgame", "Check", "Wizard",
-];
-
-const RIVAL_PRIORITY_DISTRICTS = [
-  "dhaka", "chattogram", "noakhali", "barishal", "sylhet", "cumilla",
-  "rajshahi", "khulna", "bogura", "rangpur", "mymensingh", "feni",
-  "brahmanbaria", "jashore", "gazipur", "narayanganj", "coxs-bazar", "chandpur",
-  "kushtia", "moulvibazar", "dinajpur", "tangail", "pabna", "habiganj",
 ];
 
 export interface ReactionChip {
@@ -58,42 +47,25 @@ export interface RivalProfile {
 }
 
 export function pickRivalForMatch(
-  excludeDistrictId: string,
-  targetElo: number,
-  forcedZillaId?: string
+  _excludeDistrictId: string,
+  targetElo: number
 ): RivalProfile {
-  let district: District;
-  if (forcedZillaId && forcedZillaId !== excludeDistrictId) {
-    district = getDistrictById(forcedZillaId);
-  } else {
-    const usePriority = Math.random() < 0.72;
-    const pool = usePriority
-      ? RIVAL_PRIORITY_DISTRICTS.filter((id) => id !== excludeDistrictId).map((id) =>
-          getDistrictById(id)
-        )
-      : DISTRICTS.filter((d) => d.id !== excludeDistrictId);
-    district = pool[Math.floor(Math.random() * pool.length)] ?? getDistrictById("noakhali");
-  }
+  const prefix = AI_BOT_PREFIXES[Math.floor(Math.random() * AI_BOT_PREFIXES.length)];
+  const name = `${prefix}${Math.floor(10 + Math.random() * 89)}`;
 
-  const useRegional = Math.random() < 0.45;
-  const name = useRegional
-    ? `${district.name.replace(/[^A-Za-z]/g, "")}${CHESS_SUFFIXES[Math.floor(Math.random() * CHESS_SUFFIXES.length)]}${Math.floor(10 + Math.random() * 89)}`
-    : `${HANDLE_PREFIXES[Math.floor(Math.random() * HANDLE_PREFIXES.length)]}_${district.code}${Math.floor(10 + Math.random() * 89)}`;
-
-  // Keep rival close to player's rating so matches feel tense and fair
+  // Keep AI rating close to player's rating so matches feel tense and fair
   const delta = Math.round((Math.random() * 2 - 1) * 110);
   const elo = Math.max(850, Math.min(2000, targetElo + delta));
-  const streak = Math.random() < 0.35 ? Math.floor(2 + Math.random() * 4) : 0;
 
   return {
-    id: `ai-${district.id}-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+    id: `ai-bot-${Date.now()}-${Math.floor(Math.random() * 999)}`,
     nickname: name,
-    zillaId: district.id,
-    zillaName: district.name,
-    zillaBnName: district.bnName,
-    zillaCode: district.code,
+    zillaId: AI_OPPONENT_ZILLA_ID,
+    zillaName: "AI Opponent",
+    zillaBnName: "এআই বট",
+    zillaCode: "AI",
     elo,
-    streak,
+    streak: 0,
     isAI: true,
   };
 }

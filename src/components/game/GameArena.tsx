@@ -36,7 +36,7 @@ import { PostGameModal } from "./PostGameModal";
 import { ReactionBar } from "./ReactionBar";
 import { ShareCardModal } from "./ShareCardModal";
 import { getDistrictById } from "@/data/districts";
-import { pickContextualAIReaction, type ReactionChip } from "@/data/rivals";
+import { AI_OPPONENT_ZILLA_ID, pickContextualAIReaction, type ReactionChip } from "@/data/rivals";
 import { engineController } from "@/engine/engineController";
 import { computeCapturedMaterial, type MatchOutcome } from "@/lib/elo";
 import {
@@ -114,7 +114,10 @@ export function GameArena() {
   const [playerColor, setPlayerColor] = useState<Color>("w");
   const [orientation, setOrientation] = useState<Color>("w");
   const [opponent, setOpponent] = useState<PlayerSummary | null>(null);
-  const opponentZillaRanked = opponent ? getRankedZilla(opponent.zillaId) : null;
+  const opponentZillaRanked =
+    opponent && !opponent.isAI && opponent.zillaId !== AI_OPPONENT_ZILLA_ID
+      ? getRankedZilla(opponent.zillaId)
+      : null;
   const [isHumanMatch, setIsHumanMatch] = useState(false);
   const [activeTc, setActiveTc] = useState<TimeControlId>("1+0");
 
@@ -1333,14 +1336,19 @@ export function GameArena() {
                 <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-[#262421]/75 border border-[#3A3833]/70 text-[11px] text-[#BABABA]">
                   <span className="truncate font-medium">
                     <span className="text-[#F5B731] font-bold">{playerZilla.name} #{playerZilla.rank}</span>
-                    {opponentZillaRanked && (
+                    {opponentZillaRanked ? (
                       <>
                         <span className="mx-1 text-[#66635E]">vs</span>
                         <span className="text-[#E5E3DE] font-semibold">
                           {opponentZillaRanked.name} #{opponentZillaRanked.rank}
                         </span>
                       </>
-                    )}
+                    ) : opponent?.isAI ? (
+                      <>
+                        <span className="mx-1 text-[#66635E]">vs</span>
+                        <span className="text-[#E5E3DE] font-semibold">AI Bot</span>
+                      </>
+                    ) : null}
                   </span>
                   <span className="shrink-0 font-mono text-[10px] text-[#81B64C]">
                     {TIME_CONTROLS[activeTc].label}
@@ -1701,8 +1709,9 @@ export function GameArena() {
             playerName={profile.nickname}
             playerZilla={playerZilla}
             opponentName={opponent.nickname}
-            opponentZillaName={opponent.zillaName}
-            opponentZillaCode={opponent.zillaCode}
+            opponentZillaName={opponent.isAI ? "AI Opponent" : opponent.zillaName}
+            opponentZillaCode={opponent.isAI ? "AI" : opponent.zillaCode}
+            opponentIsAI={opponent.isAI}
             winStreak={profile.winStreak}
             onPlayNext={() => startMatchmaking(activeTc)}
             onOpenShareCard={() => {
@@ -1727,7 +1736,7 @@ export function GameArena() {
             playerName={profile.nickname}
             playerZilla={playerZilla}
             opponentName={opponent.nickname}
-            opponentZillaName={opponent.zillaName}
+            opponentZillaName={opponent.isAI ? "AI Bot" : opponent.zillaName}
             timeControl={activeTc}
             reasonLabel={endReason}
             impact={matchImpact}

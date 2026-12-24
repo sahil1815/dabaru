@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { type RowDataPacket } from "mysql2/promise";
 import { DISTRICTS, DISTRICT_MAP } from "@/data/districts";
+import { AI_OPPONENT_ZILLA_ID } from "@/data/rivals";
 import { checkUsernameAvailability, generateUniqueUsername, getSessionFromCookies } from "@/lib/auth";
 import { calculatePersonalEloDelta, calculateZillaEloDelta, type MatchOutcome } from "@/lib/elo";
 import { checkRateLimit, getClientIpHash, rateLimitResponse } from "@/lib/rateLimit";
@@ -61,8 +62,10 @@ export async function POST(req: NextRequest) {
     typeof body.playerZillaId === "string" && DISTRICT_MAP[body.playerZillaId]
       ? body.playerZillaId
       : "dhaka";
-  const opponentZillaId =
-    typeof body.opponentZillaId === "string" && DISTRICT_MAP[body.opponentZillaId]
+  const isAI = body.isAI === false ? 0 : 1;
+  const opponentZillaId = isAI
+    ? AI_OPPONENT_ZILLA_ID
+    : typeof body.opponentZillaId === "string" && DISTRICT_MAP[body.opponentZillaId]
       ? body.opponentZillaId
       : playerZillaId === "dhaka"
         ? "noakhali"
@@ -77,11 +80,11 @@ export async function POST(req: NextRequest) {
     (typeof body.playerName === "string" ? body.playerName.trim().slice(0, 22) : "") ||
     `${DISTRICT_MAP[playerZillaId].name}Player`;
   const opponentName =
-    (typeof body.opponentName === "string" ? body.opponentName.trim().slice(0, 22) : "") || "Rival";
+    (typeof body.opponentName === "string" ? body.opponentName.trim().slice(0, 22) : "") ||
+    (isAI ? "AI Bot" : "Rival");
   const reason = (typeof body.reason === "string" ? body.reason.trim().slice(0, 48) : "") || "Finished";
   const movesCount = Math.max(0, Math.min(500, Math.round(Number(body.movesCount) || 0)));
   const finalFen = (typeof body.finalFen === "string" ? body.finalFen.trim().slice(0, 128) : "") || "";
-  const isAI = body.isAI === false ? 0 : 1;
 
   if (!playerId) {
     return NextResponse.json({ ok: false, error: "Missing playerId" }, { status: 400 });
@@ -177,7 +180,8 @@ export async function POST(req: NextRequest) {
 
     const { sorted: beforeSorted, rankMap: beforeRanks } = computeRanks(dRows);
     const pZilla = dRows.find((d) => d.id === playerZillaId) ?? dRows[0];
-    const oZilla = dRows.find((d) => d.id === opponentZillaId) ?? dRows[1];
+    // AI opponents NEVER represent any district
+    const oZilla = isAI ? null : (dRows.find((d) => d.id === opponentZillaId) ?? dRows[1]);
 
     const oldRank = beforeRanks.get(pZilla.id) ?? 1;
     const prevStreak = Number(player.win_streak);
@@ -191,16 +195,17 @@ export async function POST(req: NextRequest) {
 
     const zillaDelta = calculateZillaEloDelta(
       Number(pZilla.elo),
-      Number(oZilla.elo),
+      oZilla ? Number(oZilla.elo) : opponentElo,
       outcome,
       nextStreak
     );
-    const oppZillaDelta =
-      outcome === "win"
+    const oppZillaDelta = oZilla
+      ? outcome === "win"
         ? -Math.max(4, Math.round(zillaDelta * 0.65))
         : outcome === "loss"
           ? Math.max(5, Math.round(Math.abs(zillaDelta) * 0.8))
-          : -zillaDelta;
+          : -zillaDelta
+      : 0;
 
     const baseToday = player.today_date === today ? Number(player.today_zilla_elo) : 0;
     const nextToday = baseToday + zillaDelta;
@@ -269,8 +274,8 @@ export async function POST(req: NextRequest) {
         ]
       );
 
-      // Apply ELO & W/L/D to opponent's Zilla if distinct
-      if (oZilla.id !== pZilla.id) {
+      // Apply ELO & W/L/D to opponent's Zilla ONLY for real human-vs-human matches
+      if (!isAI && oZilla && oZilla.id !== pZilla.id) {
         const newOppZillaElo = Math.max(800, Number(oZilla.elo) + oppZillaDelta);
         await conn.query(
           `UPDATE districts
@@ -313,7 +318,7 @@ export async function POST(req: NextRequest) {
           effectivePlayerName,
           pZilla.id,
           opponentName,
-          oZilla.id,
+          oZilla ? oZilla.id : AI_OPPONENT_ZILLA_ID,
           opponentElo,
           isAI,
           tc,
@@ -330,18 +335,24 @@ export async function POST(req: NextRequest) {
       let tickerText: string;
       let tickerType = "match";
       if (overtakenName) {
-        tickerText = `🚨 ${pZilla.name} just passed ${overtakenName} for #${newRank} after ${playerName}'s win!`;
+        tickerText = `🚨 ${pZilla.name} just passed ${overtakenName} for #${newRank} after ${effectivePlayerName}'s win!`;
         tickerType = "overtake";
       } else if (outcome === "win" && nextStreak >= 3) {
-        tickerText = `🔥 ${playerName} is on a ${nextStreak}-game streak for ${pZilla.name} (+${zillaDelta} ELO)!`;
+        tickerText = `🔥 ${effectivePlayerName} is on a ${nextStreak}-game streak for ${pZilla.name} (+${zillaDelta} ELO)!`;
         tickerType = "streak";
       } else if (outcome === "win") {
-        tickerText = `⚔️ ${playerName} (${pZilla.name}) defeated ${opponentName} (${oZilla.name}) in ${tc} (+${zillaDelta} ELO)!`;
+        tickerText = oZilla
+          ? `⚔️ ${effectivePlayerName} (${pZilla.name}) defeated ${opponentName} (${oZilla.name}) in ${tc} (+${zillaDelta} ELO)!`
+          : `⚔️ ${effectivePlayerName} (${pZilla.name}) defeated ${opponentName} (AI) in ${tc} (+${zillaDelta} ELO)!`;
       } else if (outcome === "loss") {
-        tickerText = `💥 ${opponentName} (${oZilla.name}) beat ${playerName} (${pZilla.name}) in ${tc}!`;
+        tickerText = oZilla
+          ? `💥 ${opponentName} (${oZilla.name}) beat ${effectivePlayerName} (${pZilla.name}) in ${tc}!`
+          : `💥 ${opponentName} (AI) beat ${effectivePlayerName} (${pZilla.name}) in ${tc} (${zillaDelta} ELO)!`;
         tickerType = "upset";
       } else {
-        tickerText = `🤝 ${pZilla.name} and ${oZilla.name} fought to a draw in ${tc}!`;
+        tickerText = oZilla
+          ? `🤝 ${pZilla.name} and ${oZilla.name} fought to a draw in ${tc}!`
+          : `🤝 ${effectivePlayerName} (${pZilla.name}) drew against ${opponentName} (AI) in ${tc}!`;
       }
 
       await conn.query("INSERT INTO ticker_events (text, type) VALUES (?, ?)", [
@@ -414,8 +425,8 @@ export async function POST(req: NextRequest) {
         oldRank: shouldWriteSharedMatch ? oldRank : Number(pZilla.prev_rank) || oldRank,
         newRank,
         rankDelta: (shouldWriteSharedMatch ? oldRank : Number(pZilla.prev_rank) || oldRank) - newRank,
-        opponentZillaId: oZilla.id,
-        opponentZillaDelta: oppZillaDelta,
+        opponentZillaId: oZilla ? oZilla.id : null,
+        opponentZillaDelta: oZilla ? oppZillaDelta : 0,
         overtakenName,
       },
       profile: {

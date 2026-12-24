@@ -114,7 +114,7 @@ interface AdminOverview {
     playerName: string;
     playerZilla: string;
     opponentName: string;
-    opponentZilla: string;
+    opponentZilla: string | null;
     isAI: boolean;
     timeControl: string;
     outcome: string;
@@ -845,9 +845,15 @@ export function AdminDashboard() {
                         <span className="text-[#9B9892]">({m.playerZilla})</span>
                       </td>
                       <td className="py-2 px-2">
-                        <span className="text-[#E5E3DE]">{m.opponentName}</span>{" "}
-                        <span className="text-[#9B9892]">({m.opponentZilla})</span>
-                        {m.isAI && <span className="ml-1 text-[9px] text-[#8E8B86]">AI</span>}
+                        <span className="text-[#E5E3DE]">{m.opponentName}</span>
+                        {m.opponentZilla && (
+                          <span className="ml-1 text-[#9B9892]">({m.opponentZilla})</span>
+                        )}
+                        {m.isAI && (
+                          <span className="ml-1 px-1.5 py-0.5 rounded bg-[#383531] text-[9px] font-bold text-[#BABABA]">
+                            AI
+                          </span>
+                        )}
                       </td>
                       <td className="py-2 px-2 font-mono text-[#F5B731]">{m.timeControl}</td>
                       <td className="py-2 px-2">
