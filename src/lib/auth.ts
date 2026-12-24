@@ -258,6 +258,7 @@ export function mapPlayerRowToProfile(
   return {
     nickname: String(p.nickname),
     zillaId: validDistrictId,
+    zillaChangesUsed: Math.max(0, Number(p.zilla_changes_used ?? 0)),
     personalElo: Number(p.personal_elo),
     aiRating: Math.max(
       MIN_AI_RATING,

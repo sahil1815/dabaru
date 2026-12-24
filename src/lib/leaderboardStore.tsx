@@ -46,6 +46,7 @@ export const TIME_CONTROLS: Record<TimeControlId, TimeControlConfig> = {
 export interface PlayerProfile {
   nickname: string;
   zillaId: string;
+  zillaChangesUsed: number;
   personalElo: number;
   aiRating: number;
   winStreak: number;
@@ -147,6 +148,7 @@ function buildDefaultProfile(): PlayerProfile {
   return {
     nickname: "DhakaKnight99",
     zillaId: "dhaka",
+    zillaChangesUsed: 0,
     personalElo: 1200,
     aiRating: INITIAL_AI_RATING,
     winStreak: 0,
@@ -483,8 +485,17 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
           typeof parsed.aiRating === "number" && Number.isFinite(parsed.aiRating)
             ? Math.max(MIN_AI_RATING, Math.min(MAX_AI_RATING, Math.round(parsed.aiRating)))
             : INITIAL_AI_RATING;
+        const safeZillaChangesUsed =
+          typeof parsed.zillaChangesUsed === "number" && Number.isFinite(parsed.zillaChangesUsed)
+            ? Math.max(0, Math.round(parsed.zillaChangesUsed))
+            : 0;
         setProfile((prev) => {
-          const merged = { ...prev, ...parsed, aiRating: safeAiRating };
+          const merged = {
+            ...prev,
+            ...parsed,
+            aiRating: safeAiRating,
+            zillaChangesUsed: safeZillaChangesUsed,
+          };
           profileRef.current = merged;
           return merged;
         });
@@ -583,32 +594,38 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
 
   const completeOnboarding = useCallback(
     async (zillaId: string, nickname: string, tc: TimeControlId): Promise<AuthActionResult> => {
-      // Once onboarded, home Zilla is permanently locked
-      const lockedOrChosenZilla = profileRef.current.onboarded ? profileRef.current.zillaId : zillaId;
-      const district = getDistrictById(lockedOrChosenZilla);
-      const cleanName = nickname.trim();
+      const current = profileRef.current;
+      const canChange = !current.onboarded || (current.zillaChangesUsed ?? 0) < 1;
+      const effectiveZillaId = canChange ? zillaId : current.zillaId;
+      const district = getDistrictById(effectiveZillaId);
+      const isZillaChanging = current.onboarded && district.id !== current.zillaId;
+      const cleanName = current.isRegistered ? current.nickname : nickname.trim();
       mutationSeqRef.current += 1;
       const candidate: PlayerProfile = {
-        ...profileRef.current,
+        ...current,
         zillaId: district.id,
-        nickname: cleanName || profileRef.current.nickname || generateDefaultHandle(district.name),
+        zillaChangesUsed: isZillaChanging
+          ? (current.zillaChangesUsed ?? 0) + 1
+          : (current.zillaChangesUsed ?? 0),
+        todayZillaElo: isZillaChanging ? 0 : current.todayZillaElo,
+        nickname: cleanName || current.nickname || generateDefaultHandle(district.name),
         preferredTimeControl: tc,
         onboarded: true,
       };
-      // Validate & persist globally unique username against MySQL first
+      // Validate & persist globally unique username + 1-time Zilla change against MySQL first
       const result = await syncProfileToDb({ ...candidate, nickname: cleanName });
       if (!result.ok && result.code === "ZILLA_LOCKED") {
         await fetchServerState();
         return result;
       }
       if (!result.ok && (result.code === "USERNAME_TAKEN" || result.error)) {
-        // Keep modal open when username is invalid/taken so user can pick another
         if (result.code === "USERNAME_TAKEN") return result;
       }
       if (!result.ok && !dbConnectedRef.current) {
         profileRef.current = candidate;
         setProfile(candidate);
         persistProfile(candidate);
+        sendHeartbeat(sessionIdRef.current, district.id);
         return { ok: true };
       }
       sendHeartbeat(sessionIdRef.current, district.id);

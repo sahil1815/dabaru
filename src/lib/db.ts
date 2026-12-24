@@ -138,6 +138,7 @@ async function runSchemaBootstrap(): Promise<void> {
       id VARCHAR(64) NOT NULL PRIMARY KEY,
       nickname VARCHAR(32) NOT NULL,
       zilla_id VARCHAR(40) NOT NULL,
+      zilla_changes_used TINYINT NOT NULL DEFAULT 0,
       personal_elo INT NOT NULL DEFAULT 1200,
       ai_rating INT NOT NULL DEFAULT 350,
       win_streak INT NOT NULL DEFAULT 0,
@@ -261,6 +262,7 @@ async function runSchemaBootstrap(): Promise<void> {
   await ensureColumn(pool, "players", "password_hash", "VARCHAR(255) NULL");
   await ensureColumn(pool, "players", "is_registered", "TINYINT(1) NOT NULL DEFAULT 0");
   await ensureColumn(pool, "players", "ai_rating", "INT NOT NULL DEFAULT 350");
+  await ensureColumn(pool, "players", "zilla_changes_used", "TINYINT NOT NULL DEFAULT 0");
   await ensureColumn(pool, "players", "last_seen", "TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP");
   await ensureColumn(pool, "active_sessions", "player_id", "VARCHAR(64) NULL");
   await ensureColumn(pool, "active_sessions", "activity", "VARCHAR(16) NOT NULL DEFAULT 'lobby'");
@@ -358,6 +360,7 @@ export interface DbPlayerRow extends RowDataPacket {
   password_hash?: string | null;
   is_registered?: number;
   zilla_id: string;
+  zilla_changes_used?: number;
   personal_elo: number;
   ai_rating?: number;
   win_streak: number;

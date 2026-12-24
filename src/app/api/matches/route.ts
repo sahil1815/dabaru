@@ -158,7 +158,7 @@ export async function POST(req: NextRequest) {
     );
 
     const [pRows] = await conn.query<DbPlayerRow[]>(
-      `SELECT id, nickname, email, is_registered, zilla_id, personal_elo, ai_rating, win_streak, best_streak,
+      `SELECT id, nickname, email, is_registered, zilla_id, zilla_changes_used, personal_elo, ai_rating, win_streak, best_streak,
               today_zilla_elo, today_date, wins, losses, draws, preferred_tc
        FROM players WHERE id = ? FOR UPDATE`,
       [effectivePlayerId]
@@ -467,6 +467,7 @@ export async function POST(req: NextRequest) {
       profile: {
         nickname: effectivePlayerName,
         zillaId: lockedPlayerZillaId,
+        zillaChangesUsed: Math.max(0, Number(player.zilla_changes_used ?? 0)),
         personalElo: newPersonalElo,
         aiRating: nextAiRating,
         winStreak: nextStreak,

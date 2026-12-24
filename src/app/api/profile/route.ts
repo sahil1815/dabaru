@@ -17,6 +17,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, dbConnected: false });
   }
 
+  let conn: Awaited<ReturnType<ReturnType<typeof getPool>["getConnection"]>> | null = null;
   try {
     const body = (await req.json()) as {
       playerId?: string;
@@ -44,7 +45,9 @@ export async function POST(req: NextRequest) {
     const userSession = await getSessionFromCookies(pool, "user");
     const bodyPlayerId = typeof body.playerId === "string" ? body.playerId.trim().slice(0, 64) : "";
     const playerId = userSession?.playerId || bodyPlayerId;
-    const zillaId = typeof body.zillaId === "string" && DISTRICT_MAP[body.zillaId] ? body.zillaId : "dhaka";
+    const reqZillaRaw = typeof body.zillaId === "string" ? body.zillaId.trim() : "";
+    const reqZillaValid = reqZillaRaw.length > 0 && Boolean(DISTRICT_MAP[reqZillaRaw]);
+    const fallbackZillaId = reqZillaValid ? reqZillaRaw : "dhaka";
     const rawNick = typeof body.nickname === "string" ? body.nickname.trim().slice(0, 22) : "";
     const tc = body.preferredTimeControl === "3+0" ? "3+0" : "1+0";
     const today = getDhakaDateString();
@@ -53,95 +56,144 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false, error: "Missing playerId" }, { status: 400 });
     }
 
-    // Protect registered accounts & permanently lock Zilla for existing players
-    const [existingRows] = await pool.query<DbPlayerRow[]>(
-      "SELECT id, zilla_id, is_registered FROM players WHERE id = ? LIMIT 1",
+    conn = await pool.getConnection();
+    await conn.beginTransaction();
+
+    // Row-lock player record so concurrent requests cannot race to use the 1-time Zilla change twice
+    const [existingRows] = await conn.query<DbPlayerRow[]>(
+      "SELECT id, nickname, zilla_id, is_registered, zilla_changes_used FROM players WHERE id = ? LIMIT 1 FOR UPDATE",
       [playerId]
     );
+
     const isExistingPlayer = existingRows.length > 0;
-    const lockedZillaId = isExistingPlayer
-      ? DISTRICT_MAP[existingRows[0].zilla_id]
-        ? existingRows[0].zilla_id
-        : "dhaka"
-      : zillaId;
 
-    if (
-      isExistingPlayer &&
-      Number(existingRows[0].is_registered ?? 0) === 1 &&
-      userSession?.playerId !== playerId
-    ) {
-      return NextResponse.json(
-        { ok: false, error: "Sign in required to edit this registered account." },
-        { status: 401 }
-      );
-    }
+    if (isExistingPlayer) {
+      const existing = existingRows[0];
+      const isRegistered = Number(existing.is_registered ?? 0) === 1;
+      const currentZillaId = DISTRICT_MAP[existing.zilla_id] ? existing.zilla_id : "dhaka";
+      const changesUsed = Math.max(0, Number(existing.zilla_changes_used ?? 0));
 
-    // Reject any attempt to switch home Zilla for an existing username/player
-    if (
-      isExistingPlayer &&
-      typeof body.zillaId === "string" &&
-      body.zillaId.trim().length > 0 &&
-      body.zillaId !== lockedZillaId
-    ) {
-      return NextResponse.json(
-        {
-          ok: false,
-          code: "ZILLA_LOCKED",
-          error: "Your home Zilla is permanently locked to your username and cannot be changed.",
-          lockedZillaId,
-        },
-        { status: 403 }
-      );
-    }
-
-    // Enforce globally unique username (generate a unique one if left blank)
-    let finalNick = rawNick;
-    if (!finalNick) {
-      finalNick = await generateUniqueUsername(pool, lockedZillaId, playerId);
-    } else {
-      const avail = await checkUsernameAvailability(pool, finalNick, playerId, lockedZillaId);
-      if (!avail.valid) {
-        return NextResponse.json({ ok: false, error: avail.error }, { status: 400 });
+      if (isRegistered && userSession?.playerId !== playerId) {
+        await conn.rollback();
+        return NextResponse.json(
+          { ok: false, error: "Sign in required to edit this registered account." },
+          { status: 401 }
+        );
       }
-      if (!avail.available) {
+
+      const wantsZillaChange = reqZillaValid && reqZillaRaw !== currentZillaId;
+
+      if (wantsZillaChange && changesUsed >= 1) {
+        await conn.rollback();
         return NextResponse.json(
           {
             ok: false,
-            code: "USERNAME_TAKEN",
-            error: avail.error || "That username is already taken.",
-            suggestion: avail.suggestion,
+            code: "ZILLA_LOCKED",
+            error:
+              "You have already used your 1-time Zilla change. Your home Zilla is now permanently locked.",
+            lockedZillaId: currentZillaId,
           },
-          { status: 409 }
+          { status: 403 }
         );
       }
-      finalNick = avail.username;
-    }
 
-    if (isExistingPlayer) {
-      // NEVER update zilla_id on an existing player
-      await pool.query(
-        `UPDATE players
-         SET nickname = ?,
-             username_lower = ?,
-             preferred_tc = ?,
-             last_seen = NOW()
-         WHERE id = ?`,
-        [finalNick, finalNick.toLowerCase(), tc, playerId]
-      );
+      const nextZillaId = wantsZillaChange ? reqZillaRaw : currentZillaId;
+      const nextChangesUsed = wantsZillaChange ? changesUsed + 1 : changesUsed;
+
+      // Preserve locked username for registered accounts; validate uniqueness for guests
+      let finalNick = String(existing.nickname);
+      if (!isRegistered) {
+        if (!rawNick) {
+          finalNick = await generateUniqueUsername(pool, nextZillaId, playerId);
+        } else {
+          const avail = await checkUsernameAvailability(pool, rawNick, playerId, nextZillaId);
+          if (!avail.valid) {
+            await conn.rollback();
+            return NextResponse.json({ ok: false, error: avail.error }, { status: 400 });
+          }
+          if (!avail.available) {
+            await conn.rollback();
+            return NextResponse.json(
+              {
+                ok: false,
+                code: "USERNAME_TAKEN",
+                error: avail.error || "That username is already taken.",
+                suggestion: avail.suggestion,
+              },
+              { status: 409 }
+            );
+          }
+          finalNick = avail.username;
+        }
+      }
+
+      if (wantsZillaChange) {
+        await conn.query(
+          `UPDATE players
+           SET nickname = ?,
+               username_lower = ?,
+               zilla_id = ?,
+               zilla_changes_used = ?,
+               today_zilla_elo = 0,
+               preferred_tc = ?,
+               last_seen = NOW()
+           WHERE id = ?`,
+          [finalNick, finalNick.toLowerCase(), nextZillaId, nextChangesUsed, tc, playerId]
+        );
+      } else {
+        await conn.query(
+          `UPDATE players
+           SET nickname = ?,
+               username_lower = ?,
+               preferred_tc = ?,
+               last_seen = NOW()
+           WHERE id = ?`,
+          [finalNick, finalNick.toLowerCase(), tc, playerId]
+        );
+      }
     } else {
-      await pool.query(
-        `INSERT INTO players (id, nickname, username_lower, zilla_id, personal_elo, win_streak, best_streak, today_zilla_elo, today_date, wins, losses, draws, preferred_tc, last_seen)
-         VALUES (?, ?, ?, ?, 1200, 0, 0, 0, ?, 0, 0, 0, ?, NOW())`,
-        [playerId, finalNick, finalNick.toLowerCase(), lockedZillaId, today, tc]
+      // Brand-new player: starts with zilla_changes_used = 0 (1 free correction later)
+      let finalNick = rawNick;
+      if (!finalNick) {
+        finalNick = await generateUniqueUsername(pool, fallbackZillaId, playerId);
+      } else {
+        const avail = await checkUsernameAvailability(pool, finalNick, playerId, fallbackZillaId);
+        if (!avail.valid) {
+          await conn.rollback();
+          return NextResponse.json({ ok: false, error: avail.error }, { status: 400 });
+        }
+        if (!avail.available) {
+          await conn.rollback();
+          return NextResponse.json(
+            {
+              ok: false,
+              code: "USERNAME_TAKEN",
+              error: avail.error || "That username is already taken.",
+              suggestion: avail.suggestion,
+            },
+            { status: 409 }
+          );
+        }
+        finalNick = avail.username;
+      }
+
+      await conn.query(
+        `INSERT INTO players
+         (id, nickname, username_lower, zilla_id, zilla_changes_used, personal_elo, ai_rating,
+          win_streak, best_streak, today_zilla_elo, today_date, wins, losses, draws, preferred_tc, last_seen)
+         VALUES (?, ?, ?, ?, 0, 1200, 350, 0, 0, 0, ?, 0, 0, 0, ?, NOW())`,
+        [playerId, finalNick, finalNick.toLowerCase(), fallbackZillaId, today, tc]
       );
     }
 
-    const [rows] = await pool.query<DbPlayerRow[]>(
-      `SELECT id, nickname, email, is_registered, zilla_id, personal_elo, ai_rating, win_streak,
-              best_streak, today_zilla_elo, today_date, wins, losses, draws, preferred_tc
+    const [rows] = await conn.query<DbPlayerRow[]>(
+      `SELECT id, nickname, email, is_registered, zilla_id, zilla_changes_used, personal_elo, ai_rating,
+              win_streak, best_streak, today_zilla_elo, today_date, wins, losses, draws, preferred_tc
        FROM players WHERE id = ? LIMIT 1`,
       [playerId]
     );
+
+    await conn.commit();
 
     const p = rows[0];
     const validZilla = DISTRICT_MAP[p.zilla_id] ? p.zilla_id : "dhaka";
@@ -152,6 +204,9 @@ export async function POST(req: NextRequest) {
       profile: mapPlayerRowToProfile(p, today, validZilla),
     });
   } catch (err: unknown) {
+    if (conn) {
+      await conn.rollback().catch(() => {});
+    }
     const mysqlErr = err as { code?: string };
     if (mysqlErr?.code === "ER_DUP_ENTRY") {
       return NextResponse.json(
@@ -161,5 +216,7 @@ export async function POST(req: NextRequest) {
     }
     console.error("[/api/profile] DB error:", err);
     return NextResponse.json({ ok: false, error: "Profile save failed" }, { status: 500 });
+  } finally {
+    conn?.release();
   }
 }

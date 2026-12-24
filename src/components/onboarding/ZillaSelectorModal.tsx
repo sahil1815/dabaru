@@ -1,7 +1,21 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, CheckCircle2, Dices, Loader2, Lock, MapPin, Search, Shield, Swords, Zap, Clock, X } from "lucide-react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  Clock,
+  Dices,
+  Loader2,
+  Lock,
+  MapPin,
+  Pencil,
+  Search,
+  Shield,
+  Swords,
+  X,
+  Zap,
+} from "lucide-react";
 import { getDistrictById, POPULAR_DISTRICT_IDS, searchDistricts } from "@/data/districts";
 import { generateDefaultHandle } from "@/data/rivals";
 import { TIME_CONTROLS, useDabaru, type TimeControlId } from "@/lib/leaderboardStore";
@@ -30,6 +44,7 @@ export function ZillaSelectorModal({
   const [nickname, setNickname] = useState(profile.nickname);
   const [tc, setTc] = useState<TimeControlId>(profile.preferredTimeControl);
   const [search, setSearch] = useState("");
+  const [editingZilla, setEditingZilla] = useState(false);
   const [saving, setSaving] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [nickCheck, setNickCheck] = useState<{
@@ -39,17 +54,26 @@ export function ZillaSelectorModal({
     suggestion?: string;
   }>({ checking: false, available: true });
 
+  const isOnboarded = profile.onboarded;
+  const changesUsed = profile.zillaChangesUsed ?? 0;
+  const canChangeZillaOnce = isOnboarded && changesUsed < 1;
+  const isPermanentlyLocked = isOnboarded && changesUsed >= 1;
+  const showZillaPicker = !isOnboarded || (canChangeZillaOnce && editingZilla);
+  const isChangingToDifferentZilla =
+    canChangeZillaOnce && editingZilla && selectedZillaId !== profile.zillaId;
+
   useEffect(() => {
     if (open) {
       setSelectedZillaId(profile.zillaId);
       setNickname(profile.nickname);
       setTc(profile.preferredTimeControl);
       setSearch("");
+      setEditingZilla(false);
       setSubmitError(null);
     }
   }, [open, profile.zillaId, profile.nickname, profile.preferredTimeControl]);
 
-  // Live debounced global unique-username check
+  // Live debounced global unique-username check (guests only)
   useEffect(() => {
     if (!open || profile.isRegistered) return;
     const trimmed = nickname.trim();
@@ -110,15 +134,15 @@ export function ZillaSelectorModal({
 
   const gridRef = useRef<HTMLDivElement | null>(null);
   const filteredDistricts = useMemo(() => searchDistricts(search), [search]);
-  const isZillaLocked = profile.onboarded;
-  const effectiveZillaId = isZillaLocked ? profile.zillaId : selectedZillaId;
+  const effectiveZillaId = isPermanentlyLocked ? profile.zillaId : selectedZillaId;
+  const currentDistrict = getDistrictById(profile.zillaId);
   const selectedDistrict = getDistrictById(effectiveZillaId);
-  const lockedRankInfo = rankedById[profile.zillaId];
+  const currentRankInfo = rankedById[profile.zillaId];
 
   const selectZillaAndScroll = (id: string) => {
     const d = getDistrictById(id);
     setSelectedZillaId(id);
-    if (!profile.onboarded) {
+    if (!isOnboarded) {
       setNickname(generateDefaultHandle(d.name));
     }
     window.setTimeout(() => {
@@ -154,17 +178,26 @@ export function ZillaSelectorModal({
     setSaving(true);
     try {
       const chosenTc = challengeBanner ? challengeBanner.timeControl : tc;
-      const targetZillaId = isZillaLocked ? profile.zillaId : selectedZillaId;
+      const targetZillaId =
+        !isOnboarded || (canChangeZillaOnce && editingZilla)
+          ? selectedZillaId
+          : profile.zillaId;
       const result = await completeOnboarding(targetZillaId, nickname.trim(), chosenTc);
       if (!result.ok) {
         setSubmitError(result.error || "Please choose a different username.");
         if (result.suggestion) {
-          setNickCheck({ checking: false, available: false, error: result.error, suggestion: result.suggestion });
+          setNickCheck({
+            checking: false,
+            available: false,
+            error: result.error,
+            suggestion: result.suggestion,
+          });
         }
         return;
       }
+      setEditingZilla(false);
       onClose();
-      if (!isZillaLocked || challengeBanner) {
+      if (!isOnboarded || challengeBanner) {
         onConfirmAndPlay?.(targetZillaId, nickname.trim() || selectedDistrict.name, chosenTc);
       }
     } finally {
@@ -187,19 +220,34 @@ export function ZillaSelectorModal({
         <div className="px-5 pt-5 pb-3 border-b border-[#3F3D38] flex items-start justify-between gap-3 bg-[#201E1B]">
           <div>
             <div className="inline-flex items-center gap-1.5 text-[#81B64C] text-[11px] font-bold uppercase tracking-wider mb-1">
-              {isZillaLocked ? <Lock className="w-3.5 h-3.5 text-[#F5B731]" /> : <Shield className="w-3.5 h-3.5" />}
-              {isZillaLocked ? "Locked Home Zilla" : "Zero-Login Instant Play"}
+              {isPermanentlyLocked ? (
+                <>
+                  <Lock className="w-3.5 h-3.5 text-[#F5B731]" /> Locked Home Zilla
+                </>
+              ) : canChangeZillaOnce ? (
+                <>
+                  <Pencil className="w-3.5 h-3.5 text-[#F5B731]" /> 1 Free Zilla Change Left
+                </>
+              ) : (
+                <>
+                  <Shield className="w-3.5 h-3.5" /> Zero-Login Instant Play
+                </>
+              )}
             </div>
             <h1 id="zilla-modal-title" className="text-xl font-extrabold tracking-tight text-white">
-              {isZillaLocked ? (
+              {isOnboarded ? (
                 <>Your Profile &amp; Settings</>
               ) : (
-                <>Choose Your Zilla <span className="font-bangla text-[#F5B731]">· ৬৪ জেলা</span></>
+                <>
+                  Choose Your Zilla <span className="font-bangla text-[#F5B731]">· ৬৪ জেলা</span>
+                </>
               )}
             </h1>
             <p className="text-xs text-[#BABABA] mt-0.5">
-              {isZillaLocked ? (
-                "Home Zilla is permanently locked to your username"
+              {isPermanentlyLocked ? (
+                "Home Zilla is permanently locked (1/1 change used)"
+              ) : canChangeZillaOnce ? (
+                "You can change your district 1 time if picked by mistake"
               ) : (
                 <span className="font-bangla">৬৪ ঘর, ৬৪ জেলা — তোমার জেলার মান বাঁচাও!</span>
               )}
@@ -221,7 +269,9 @@ export function ZillaSelectorModal({
         {challengeBanner && (
           <div className="mx-4 mt-3 px-3.5 py-2.5 rounded-lg bg-[#81B64C]/18 border border-[#81B64C]/60 text-xs flex items-center justify-between gap-2">
             <div>
-              <span className="font-extrabold text-[#9AE05E]">1v1 Challenge from {challengeBanner.hostName}</span>
+              <span className="font-extrabold text-[#9AE05E]">
+                1v1 Challenge from {challengeBanner.hostName}
+              </span>
               <span className="text-[#D4D2CC]"> ({challengeBanner.hostZillaName})</span>
             </div>
             <span className="shrink-0 px-2 py-0.5 rounded bg-[#201E1B] font-mono text-[10px] font-bold text-[#F5B731]">
@@ -232,45 +282,89 @@ export function ZillaSelectorModal({
 
         {/* Body */}
         <div className="p-4 sm:p-5 overflow-y-auto dabaru-scroll flex flex-col gap-4">
-          {isZillaLocked ? (
-            /* Locked Home Zilla Card (cannot switch districts once chosen) */
-            <div className="rounded-xl bg-[#201E1B] border border-[#F5B731]/40 p-4 flex flex-col gap-2">
-              <div className="flex items-center justify-between gap-2">
+          {/* Current Home Zilla card for already-onboarded users */}
+          {isOnboarded && (
+            <div
+              className={`rounded-xl bg-[#201E1B] border p-4 flex flex-col gap-2.5 ${
+                isPermanentlyLocked ? "border-[#F5B731]/40" : "border-[#81B64C]/45"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div className="w-10 h-10 rounded-lg bg-[#F5B731]/18 border border-[#F5B731]/55 flex items-center justify-center shrink-0">
-                    <span className="font-black text-xs text-[#F5B731]">{selectedDistrict.code}</span>
+                    <span className="font-black text-xs text-[#F5B731]">{currentDistrict.code}</span>
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
                       <span className="text-base font-extrabold text-white truncate">
-                        {selectedDistrict.name}
+                        {currentDistrict.name}
                       </span>
                       <span className="font-bangla text-sm font-bold text-[#F5B731]">
-                        {selectedDistrict.bnName}
+                        {currentDistrict.bnName}
                       </span>
                     </div>
-                    {lockedRankInfo && (
+                    {currentRankInfo && (
                       <div className="font-mono text-xs text-[#BABABA]">
-                        Rank #{lockedRankInfo.rank} · <span className="text-[#81B64C] font-bold">{lockedRankInfo.elo} ELO</span>
+                        Rank #{currentRankInfo.rank} ·{" "}
+                        <span className="text-[#81B64C] font-bold">{currentRankInfo.elo} ELO</span>
                       </div>
                     )}
                   </div>
                 </div>
-                <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F5B731]/15 border border-[#F5B731]/45 text-[10px] font-extrabold uppercase tracking-wider text-[#F5B731]">
-                  <Lock className="w-3 h-3" /> Permanently Locked
-                </span>
+
+                {isPermanentlyLocked ? (
+                  <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F5B731]/15 border border-[#F5B731]/45 text-[10px] font-extrabold uppercase tracking-wider text-[#F5B731]">
+                    <Lock className="w-3 h-3" /> Permanently Locked (1/1 used)
+                  </span>
+                ) : (
+                  <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#81B64C]/18 border border-[#81B64C]/50 text-[10px] font-extrabold uppercase tracking-wider text-[#9AE05E]">
+                    1 Free Change Left
+                  </span>
+                )}
               </div>
-              <p className="text-[11px] text-[#A8A59E] leading-snug pt-2 border-t border-[#32302C]">
-                Your Zilla cannot be changed for this username so every district&apos;s ELO stays fair and authentic.
-              </p>
+
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#32302C] flex-wrap">
+                <p className="text-[11px] text-[#A8A59E] leading-snug flex-1 min-w-[180px]">
+                  {isPermanentlyLocked
+                    ? "You have already used your 1-time Zilla change. Your district cannot be changed again."
+                    : "Picked the wrong district by mistake? You get 1 free change before it locks forever."}
+                </p>
+                {canChangeZillaOnce && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingZilla((prev) => {
+                        const next = !prev;
+                        if (!next) setSelectedZillaId(profile.zillaId);
+                        return next;
+                      });
+                    }}
+                    className="shrink-0 px-3 py-1.5 rounded-lg border border-[#F5B731]/55 bg-[#F5B731]/12 hover:bg-[#F5B731]/22 text-[11px] font-bold text-[#F5B731] transition cursor-pointer inline-flex items-center gap-1"
+                  >
+                    <Pencil className="w-3 h-3" />
+                    {editingZilla ? "Keep Current Zilla" : "Change Zilla (1 left)"}
+                  </button>
+                )}
+              </div>
             </div>
-          ) : (
+          )}
+
+          {/* Picker (shown on first visit, OR when using the 1-time free change) */}
+          {showZillaPicker && (
             <>
-              {/* Permanent-lock notice for first-time players */}
               <div className="rounded-lg bg-[#F5B731]/12 border border-[#F5B731]/40 px-3 py-2 flex items-start gap-2 text-[11px] text-[#F7DC94]">
                 <Lock className="w-3.5 h-3.5 text-[#F5B731] shrink-0 mt-0.5" />
                 <span>
-                  Choose carefully — your district is <strong>permanently locked</strong> to your username once set (prevents district switching).
+                  {canChangeZillaOnce ? (
+                    <>
+                      <strong>Final 1-time change:</strong> once you save a new district, your Zilla will be{" "}
+                      <strong>permanently locked forever</strong>.
+                    </>
+                  ) : (
+                    <>
+                      Choose carefully — after joining, you only get <strong>1 free Zilla change</strong> in case of a mistake, then it is <strong>permanently locked</strong>.
+                    </>
+                  )}
                 </span>
               </div>
 
@@ -307,7 +401,7 @@ export function ZillaSelectorModal({
                   <Search className="w-4 h-4 text-[#BABABA] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="search"
-                    autoFocus
+                    autoFocus={!isOnboarded}
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="Search any of 64 Zillas (e.g. Noakhali, কুমিল্লা, Jessore)..."
@@ -316,7 +410,10 @@ export function ZillaSelectorModal({
                   />
                 </div>
 
-                <div ref={gridRef} className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-[168px] overflow-y-auto dabaru-scroll p-1 bg-[#201E1B] rounded-lg border border-[#3F3D38]">
+                <div
+                  ref={gridRef}
+                  className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-[168px] overflow-y-auto dabaru-scroll p-1 bg-[#201E1B] rounded-lg border border-[#3F3D38]"
+                >
                   {filteredDistricts.map((d) => {
                     const active = selectedZillaId === d.id;
                     const info = rankedById[d.id];
@@ -327,7 +424,7 @@ export function ZillaSelectorModal({
                         type="button"
                         onClick={() => {
                           setSelectedZillaId(d.id);
-                          if (!profile.onboarded) {
+                          if (!isOnboarded) {
                             setNickname(generateDefaultHandle(d.name));
                           }
                         }}
@@ -363,7 +460,10 @@ export function ZillaSelectorModal({
 
           {/* Nickname input + Random dice */}
           <div>
-            <label htmlFor="dabaru-nick" className="block text-[11px] font-semibold uppercase tracking-wider text-[#BABABA] mb-1.5">
+            <label
+              htmlFor="dabaru-nick"
+              className="block text-[11px] font-semibold uppercase tracking-wider text-[#BABABA] mb-1.5"
+            >
               {profile.isRegistered ? "Username (Locked)" : "Player Handle (Optional)"}
             </label>
             <div className="flex items-center gap-2">
@@ -390,9 +490,7 @@ export function ZillaSelectorModal({
               )}
             </div>
             {profile.isRegistered && (
-              <p className="mt-1 text-[11px] text-[#9B9892]">
-                Registered username is locked.
-              </p>
+              <p className="mt-1 text-[11px] text-[#9B9892]">Registered username is locked.</p>
             )}
             {!profile.isRegistered && nickname.trim().length > 0 && (
               <div className="mt-1 flex items-center justify-between gap-2 text-[11px]">
@@ -466,17 +564,31 @@ export function ZillaSelectorModal({
         <div className="px-5 py-4 bg-[#201E1B] border-t border-[#3F3D38] flex flex-col gap-2">
           <button
             type="submit"
-            disabled={saving || (!profile.isRegistered && nickname.trim().length > 0 && !nickCheck.checking && !nickCheck.available)}
+            disabled={
+              saving ||
+              (!profile.isRegistered &&
+                nickname.trim().length > 0 &&
+                !nickCheck.checking &&
+                !nickCheck.available)
+            }
             className="btn-chess-primary w-full py-3 rounded-lg font-extrabold text-base flex items-center justify-center gap-2 cursor-pointer"
           >
-            {saving ? <Loader2 className="w-5 h-5 animate-spin" /> : isZillaLocked ? <CheckCircle2 className="w-5 h-5" /> : <Swords className="w-5 h-5" />}
+            {saving ? (
+              <Loader2 className="w-5 h-5 animate-spin" />
+            ) : isOnboarded ? (
+              <CheckCircle2 className="w-5 h-5" />
+            ) : (
+              <Swords className="w-5 h-5" />
+            )}
             <span className="flex items-center gap-1.5">
-              {!isZillaLocked && <MapPin className="w-4 h-4 text-[#FFF5CC]" />}
+              {!isOnboarded && <MapPin className="w-4 h-4 text-[#FFF5CC]" />}
               {challengeBanner
                 ? `Join ${challengeBanner.hostName} (${challengeBanner.timeControl})`
-                : isZillaLocked
-                  ? "Save Settings"
-                  : `Lock ${selectedDistrict.name} & Play`}
+                : !isOnboarded
+                  ? `Play for ${selectedDistrict.name}`
+                  : isChangingToDifferentZilla
+                    ? `Confirm 1-Time Change to ${selectedDistrict.name}`
+                    : "Save Settings"}
             </span>
           </button>
           {!profile.isRegistered && onOpenAuth && (

@@ -1081,7 +1081,13 @@ export function GameArena() {
             type="button"
             onClick={() => setSelectorOpen(true)}
             className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-[#302E2B] hover:bg-[#3B3935] border border-[#3A3833] hover:border-[#F5B731]/60 transition-colors cursor-pointer"
-            title={profile.onboarded ? "Your Locked Home Zilla & Settings" : "Choose Your Home Zilla"}
+            title={
+              !profile.onboarded
+                ? "Choose Your Home Zilla"
+                : (profile.zillaChangesUsed ?? 0) >= 1
+                  ? "Your Locked Home Zilla & Settings"
+                  : "Profile & Settings (1 free Zilla change left)"
+            }
           >
             <MapPin className="w-3.5 h-3.5 text-[#F5B731] shrink-0" />
             <span className="text-xs font-bold text-white max-w-[78px] sm:max-w-[110px] truncate">
