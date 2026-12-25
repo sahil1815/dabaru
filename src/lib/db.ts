@@ -48,15 +48,17 @@ export function getPool(): Pool {
         charset: "utf8mb4",
       });
     } else {
+      const host = process.env.DB_HOST?.trim() || "127.0.0.1";
+      const isLocalDb = host === "127.0.0.1" || host === "localhost";
       globalThis.__dabaruMysqlPool = mysql.createPool({
-        host: process.env.DB_HOST?.trim() || "127.0.0.1",
+        host,
         port: Number(process.env.DB_PORT || 3306),
         user: process.env.DB_USER?.trim(),
         password: process.env.DB_PASSWORD ?? "",
         database: process.env.DB_NAME?.trim(),
         waitForConnections: true,
-        connectionLimit: 3,
-        maxIdle: 3,
+        connectionLimit: isLocalDb ? 10 : 3,
+        maxIdle: isLocalDb ? 8 : 3,
         idleTimeout: 120_000,
         queueLimit: 0,
         connectTimeout: 10_000,
@@ -73,7 +75,7 @@ async function ensureColumn(
   table: string,
   column: string,
   definitionSql: string
-): Promise<void> {
+): Promise<boolean> {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT COUNT(*) AS cnt
      FROM INFORMATION_SCHEMA.COLUMNS
@@ -82,7 +84,9 @@ async function ensureColumn(
   );
   if (Number(rows[0]?.cnt ?? 0) === 0) {
     await pool.query(`ALTER TABLE \`${table}\` ADD COLUMN \`${column}\` ${definitionSql}`);
+    return true;
   }
+  return false;
 }
 
 async function ensureIndex(
@@ -127,7 +131,10 @@ async function runSchemaBootstrap(): Promise<void> {
          (SELECT activity FROM active_sessions LIMIT 1) AS s_chk,
          (SELECT hit_count FROM rate_limits LIMIT 1) AS rl_chk,
          (SELECT token_hash FROM auth_sessions LIMIT 1) AS a_chk,
-         (SELECT room_id FROM matches LIMIT 1) AS m_chk`
+         (SELECT room_id FROM matches LIMIT 1) AS m_chk,
+         (SELECT match_mode FROM matches LIMIT 1) AS m_mode_chk,
+         (SELECT opponent_id FROM matches LIMIT 1) AS m_opp_chk,
+         (SELECT status FROM friend_room_logs LIMIT 1) AS frl_chk`
     );
     if (Number(fast[0]?.d_cnt ?? 0) >= DISTRICTS.length) {
       return;
@@ -180,10 +187,12 @@ async function runSchemaBootstrap(): Promise<void> {
       player_id VARCHAR(64) NOT NULL,
       player_name VARCHAR(32) NOT NULL,
       player_zilla_id VARCHAR(40) NOT NULL,
+      opponent_id VARCHAR(64) NULL,
       opponent_name VARCHAR(32) NOT NULL,
       opponent_zilla_id VARCHAR(40) NOT NULL,
       opponent_elo INT NOT NULL,
       is_ai TINYINT(1) NOT NULL DEFAULT 1,
+      match_mode ENUM('ai','queue','friend') NOT NULL DEFAULT 'ai',
       time_control VARCHAR(8) NOT NULL,
       outcome ENUM('win','loss','draw') NOT NULL,
       reason VARCHAR(48) NOT NULL,
@@ -195,7 +204,27 @@ async function runSchemaBootstrap(): Promise<void> {
       INDEX idx_matches_created (created_at),
       INDEX idx_matches_player (player_id),
       INDEX idx_matches_zilla (player_zilla_id),
-      INDEX idx_matches_room (room_id)
+      INDEX idx_matches_room (room_id),
+      INDEX idx_matches_mode (match_mode)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS friend_room_logs (
+      room_id VARCHAR(32) NOT NULL PRIMARY KEY,
+      host_id VARCHAR(64) NOT NULL,
+      host_name VARCHAR(32) NOT NULL,
+      host_zilla_id VARCHAR(40) NOT NULL,
+      guest_id VARCHAR(64) NULL,
+      guest_name VARCHAR(32) NULL,
+      guest_zilla_id VARCHAR(40) NULL,
+      time_control VARCHAR(8) NOT NULL,
+      status ENUM('created','joined','completed','cancelled') NOT NULL DEFAULT 'created',
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      joined_at TIMESTAMP NULL,
+      completed_at TIMESTAMP NULL,
+      INDEX idx_frl_created (created_at),
+      INDEX idx_frl_status (status)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
   `);
 
@@ -271,9 +300,64 @@ async function runSchemaBootstrap(): Promise<void> {
 
   // Idempotent column migrations for pre-existing tables
   await ensureColumn(pool, "matches", "room_id", "VARCHAR(32) NULL");
+  await ensureColumn(pool, "matches", "opponent_id", "VARCHAR(64) NULL");
+  const addedMatchMode = await ensureColumn(
+    pool,
+    "matches",
+    "match_mode",
+    "ENUM('ai','queue','friend') NULL DEFAULT NULL"
+  );
   await ensureColumn(pool, "live_rooms", "winner_color", "CHAR(1) NULL");
   await ensureColumn(pool, "live_rooms", "end_reason", "VARCHAR(48) NULL");
   await ensureColumn(pool, "live_rooms", "recorded", "TINYINT(1) NOT NULL DEFAULT 0");
+
+  // Backfill matches.match_mode safely from live_rooms and historical room_id conventions
+  const [needsModeBackfill] = await pool.query<RowDataPacket[]>(
+    `SELECT COUNT(*) AS cnt FROM matches WHERE match_mode IS NULL OR (is_ai = 0 AND match_mode = 'ai')`
+  );
+  if (addedMatchMode || Number(needsModeBackfill[0]?.cnt ?? 0) > 0) {
+    await pool.query(
+      `UPDATE matches m
+       INNER JOIN live_rooms r ON r.room_id = m.room_id
+       SET m.match_mode = CASE WHEN m.is_ai = 1 THEN 'ai' ELSE r.mode END
+       WHERE m.match_mode IS NULL OR (m.is_ai = 0 AND m.match_mode = 'ai')`
+    );
+    await pool.query(
+      `UPDATE matches
+       SET match_mode = CASE
+         WHEN is_ai = 1 THEN 'ai'
+         WHEN room_id LIKE 'FRIEND-%' OR CHAR_LENGTH(room_id) = 6 THEN 'friend'
+         ELSE 'queue'
+       END
+       WHERE match_mode IS NULL OR (is_ai = 0 AND match_mode = 'ai')`
+    );
+    await pool.query(
+      `ALTER TABLE matches MODIFY COLUMN match_mode ENUM('ai','queue','friend') NOT NULL DEFAULT 'ai'`
+    );
+  }
+  await ensureIndex(
+    pool,
+    "matches",
+    "idx_matches_mode",
+    "CREATE INDEX idx_matches_mode ON matches (match_mode)"
+  );
+
+  // One-time historical backfill into friend_room_logs so funnel counts satisfy created >= friend matches
+  const [frlCntRows] = await pool.query<RowDataPacket[]>(
+    "SELECT COUNT(*) AS cnt FROM friend_room_logs"
+  );
+  if (Number(frlCntRows[0]?.cnt ?? 0) === 0) {
+    await pool.query(
+      `INSERT IGNORE INTO friend_room_logs
+         (room_id, host_id, host_name, host_zilla_id, guest_id, guest_name, guest_zilla_id, time_control, status, created_at, joined_at, completed_at)
+       SELECT
+         room_id, player_id, player_name, player_zilla_id,
+         opponent_id, opponent_name, opponent_zilla_id,
+         time_control, 'completed', created_at, created_at, created_at
+       FROM matches
+       WHERE match_mode = 'friend' AND room_id IS NOT NULL AND room_id <> ''`
+    );
+  }
 
   // Optional accounts + unique username + activity tracking columns
   await ensureColumn(pool, "players", "username_lower", "VARCHAR(32) NULL");

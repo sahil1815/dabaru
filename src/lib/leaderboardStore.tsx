@@ -218,7 +218,7 @@ interface DabaruContextValue {
     opponentZillaId: string,
     opponentName: string,
     timeControl: TimeControlId,
-    meta?: { roomId?: string | null; reason?: string; movesCount?: number; finalFen?: string; isAI?: boolean }
+    meta?: { roomId?: string | null; reason?: string; movesCount?: number; finalFen?: string; isAI?: boolean; matchMode?: "ai" | "queue" | "friend" }
   ) => Promise<MatchImpact>;
   refreshState: () => Promise<void>;
   getRankedZilla: (id: string) => RankedZilla;
@@ -470,6 +470,27 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
     let pid = "";
     let sid = "";
     try {
+      // One-time guest ID handoff when arriving from dabaru.vercel.app/#pid=...
+      if (typeof window !== "undefined" && window.location.hash.startsWith("#pid=")) {
+        const rawIncoming = decodeURIComponent(window.location.hash.slice(5)).trim();
+        const isValidPid = /^[a-zA-Z0-9_-]{6,64}$/.test(rawIncoming);
+        let alreadyOnboarded = false;
+        try {
+          const existingRaw = localStorage.getItem(PROFILE_KEY);
+          if (existingRaw) {
+            const existingParsed = JSON.parse(existingRaw) as Partial<PlayerProfile>;
+            alreadyOnboarded = Boolean(existingParsed.onboarded);
+          }
+        } catch {
+          // ignore
+        }
+        if (isValidPid && !alreadyOnboarded) {
+          localStorage.setItem(PLAYER_ID_KEY, rawIncoming);
+          localStorage.removeItem(PROFILE_KEY);
+        }
+        window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      }
+
       pid = localStorage.getItem(PLAYER_ID_KEY) || "";
       if (!pid) {
         pid = randomId("u");
@@ -780,7 +801,7 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
       opponentZillaId: string,
       opponentName: string,
       timeControl: TimeControlId,
-      meta?: { roomId?: string | null; reason?: string; movesCount?: number; finalFen?: string; isAI?: boolean }
+      meta?: { roomId?: string | null; reason?: string; movesCount?: number; finalFen?: string; isAI?: boolean; matchMode?: "ai" | "queue" | "friend" }
     ): Promise<MatchImpact> => {
       const currentProfile = profileRef.current;
       const isAIMatch =
@@ -806,6 +827,7 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
                   opponentZillaId: payloadOpponentZillaId,
                   opponentElo,
                   isAI: isAIMatch,
+                  matchMode: meta?.matchMode,
                   timeControl,
                   outcome,
                   reason: meta?.reason ?? "Finished",

@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Plus_Jakarta_Sans, Hind_Siliguri, JetBrains_Mono } from "next/font/google";
+import { DomainRedirectGuard } from "@/components/DomainRedirectGuard";
 import "./globals.css";
 
 const jakarta = Plus_Jakarta_Sans({
@@ -23,17 +24,17 @@ const jetbrains = JetBrains_Mono({
   display: "swap",
 });
 
-const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://dabaru.vercel.app";
+const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://dabaru.xyz";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: "Dabaru (দাবারু) — ৬৪ ঘর, ৬৪ জেলা | Bangladesh Chess War",
   description:
-    "Fast, zero-login 1+0 Bullet & 3+0 Blitz chess arena for Bangladesh's 64 districts. Every match moves your Zilla up the live leaderboard!",
+    "Fast, zero-login 1+0 Bullet, 3+0 / 5+0 Blitz & 10+0 Rapid chess arena for Bangladesh's 64 districts. Every match moves your Zilla up the live leaderboard!",
   openGraph: {
     title: "Dabaru (দাবারু) — ৬৪ ঘর, ৬৪ জেলা | Bangladesh Chess War",
     description:
-      "Fast, zero-login 1+0 Bullet & 3+0 Blitz chess arena for Bangladesh's 64 districts. Defend your Zilla on the live leaderboard!",
+      "Fast, zero-login 1+0 Bullet, 3+0 / 5+0 Blitz & 10+0 Rapid chess arena for Bangladesh's 64 districts. Defend your Zilla on the live leaderboard!",
     url: "/",
     siteName: "Dabaru (দাবারু)",
     locale: "en_US",
@@ -51,7 +52,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "Dabaru (দাবারু) — ৬৪ ঘর, ৬৪ জেলা | Bangladesh Chess War",
     description:
-      "Fast, zero-login 1+0 Bullet & 3+0 Blitz chess arena for Bangladesh's 64 districts. Defend your Zilla!",
+      "Fast, zero-login 1+0 Bullet, 3+0 / 5+0 Blitz & 10+0 Rapid chess arena for Bangladesh's 64 districts. Defend your Zilla!",
     images: ["/og-image.png"],
   },
 };
@@ -74,7 +75,7 @@ export default function RootLayout({
       className={`${jakarta.variable} ${hindSiliguri.variable} ${jetbrains.variable}`}
     >
       <body className="bg-[#111215] text-[#F5F6F8] antialiased selection:bg-[#22C55E]/30 selection:text-white min-h-dvh overflow-x-hidden">
-        {children}
+        <DomainRedirectGuard>{children}</DomainRedirectGuard>
       </body>
     </html>
   );
