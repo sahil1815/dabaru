@@ -177,7 +177,7 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
 
     const scheduleNext = () => {
       if (this.pollEpoch !== epoch || this.activeRoomId !== roomId || this.endedNotified) return;
-      const delay = this.fastPolling ? 300 : 450;
+      const delay = this.fastPolling ? 250 : 400;
       this.pollTimer = window.setTimeout(() => void tick(), delay);
     };
 

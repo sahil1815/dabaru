@@ -5,6 +5,7 @@ import { Chess, type Color, type Move, type PieceSymbol, type Square } from "che
 import { Crown, Flag, Clock } from "lucide-react";
 import { StauntonPiece } from "./StauntonPieces";
 import { PromotionPicker } from "./PromotionPicker";
+import { getPremoveTargets } from "./premove";
 
 const FILES = ["a", "b", "c", "d", "e", "f", "g", "h"] as const;
 const RANKS = ["8", "7", "6", "5", "4", "3", "2", "1"] as const;
@@ -51,6 +52,9 @@ interface ChessBoardProps {
   moveSeq?: number;
   kingBadges?: KingOutcomeBadges | null;
   interactive: boolean;
+  canPremove?: boolean;
+  premove?: { from: Square; to: Square } | null;
+  onSetPremove?: (move: { from: Square; to: Square } | null) => void;
   onMove: (from: Square, to: Square, promotion?: Exclude<PieceSymbol, "k" | "p">) => boolean;
   boardRef?: React.RefObject<HTMLDivElement | null>;
 }
@@ -59,6 +63,8 @@ const LIGHT_SQ = "#EEEED2";
 const DARK_SQ = "#769656";
 const HL_LIGHT = "rgba(246, 246, 105, 0.72)";
 const HL_DARK = "rgba(186, 202, 43, 0.78)";
+const PREMOVE_LIGHT = "rgba(244, 67, 54, 0.52)";
+const PREMOVE_DARK = "rgba(211, 47, 47, 0.58)";
 
 function squareToIndices(sq: Square): { rankIdx: number; fileIdx: number } {
   const fileIdx = sq.charCodeAt(0) - 97; // a=0..h=7
@@ -102,6 +108,9 @@ export function ChessBoard({
   moveSeq = 0,
   kingBadges = null,
   interactive,
+  canPremove = false,
+  premove = null,
+  onSetPremove,
   onMove,
   boardRef,
 }: ChessBoardProps) {
@@ -171,6 +180,11 @@ export function ChessBoard({
     return map;
   }, [legalMovesForSource]);
 
+  const premoveTargets = useMemo<Set<Square>>(() => {
+    if (interactive || !canPremove || !activeSourceSquare) return new Set();
+    return new Set(getPremoveTargets(fen, activeSourceSquare, playerColor));
+  }, [interactive, canPremove, activeSourceSquare, fen, playerColor]);
+
   const displayRanks = useMemo(
     () => (orientation === "w" ? [0, 1, 2, 3, 4, 5, 6, 7] : [7, 6, 5, 4, 3, 2, 1, 0]),
     [orientation]
@@ -238,21 +252,50 @@ export function ChessBoard({
 
   const handlePointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
-      if (!interactive || e.button !== 0 || promotion) return;
+      if ((!interactive && !canPremove) || e.button !== 0 || promotion) return;
       const sq = clientToSquare(e.clientX, e.clientY);
       if (!sq) return;
 
       const { rankIdx, fileIdx } = squareToIndices(sq);
       const piece = board[rankIdx][fileIdx];
 
-      // If user clicks a legal destination for currently selected piece
-      if (selectedSquare && legalTargetMap.has(sq)) {
-        attemptMove(selectedSquare, sq);
+      if (interactive) {
+        // If user clicks a legal destination for currently selected piece
+        if (selectedSquare && legalTargetMap.has(sq)) {
+          attemptMove(selectedSquare, sq);
+          return;
+        }
+
+        // Start drag or select if it's player's own piece on player's turn
+        if (piece && piece.color === playerColor && chess.turn() === playerColor) {
+          e.preventDefault();
+          (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
+          setSelectedSquare(sq);
+          setDragState({
+            from: sq,
+            color: piece.color,
+            type: piece.type,
+            clientX: e.clientX,
+            clientY: e.clientY,
+            startX: e.clientX,
+            startY: e.clientY,
+            active: false,
+            pointerId: e.pointerId,
+          });
+        } else {
+          setSelectedSquare(null);
+        }
         return;
       }
 
-      // Start drag or select if it's player's own piece on player's turn
-      if (piece && piece.color === playerColor && chess.turn() === playerColor) {
+      // Opponent's turn: Chess.com-style Premove selection / drag / cancel
+      if (selectedSquare && premoveTargets.has(sq)) {
+        onSetPremove?.({ from: selectedSquare, to: sq });
+        setSelectedSquare(null);
+        return;
+      }
+
+      if (piece && piece.color === playerColor) {
         e.preventDefault();
         (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
         setSelectedSquare(sq);
@@ -269,9 +312,23 @@ export function ChessBoard({
         });
       } else {
         setSelectedSquare(null);
+        onSetPremove?.(null);
       }
     },
-    [interactive, promotion, clientToSquare, board, selectedSquare, legalTargetMap, attemptMove, playerColor, chess]
+    [
+      interactive,
+      canPremove,
+      promotion,
+      clientToSquare,
+      board,
+      selectedSquare,
+      legalTargetMap,
+      premoveTargets,
+      attemptMove,
+      onSetPremove,
+      playerColor,
+      chess,
+    ]
   );
 
   const handlePointerMove = useCallback(
@@ -300,14 +357,24 @@ export function ChessBoard({
       if (wasActive) {
         const dropSq = clientToSquare(e.clientX, e.clientY);
         if (dropSq && dropSq !== from) {
-          const moved = attemptMove(from, dropSq, true);
-          if (!moved) {
+          if (interactive) {
+            const moved = attemptMove(from, dropSq, true);
+            if (!moved) {
+              setSelectedSquare(null);
+            }
+          } else if (canPremove) {
+            const validTargets = getPremoveTargets(fen, from, playerColor);
+            if (validTargets.includes(dropSq)) {
+              onSetPremove?.({ from, to: dropSq });
+            } else {
+              onSetPremove?.(null);
+            }
             setSelectedSquare(null);
           }
         }
       }
     },
-    [dragState, clientToSquare, attemptMove]
+    [dragState, clientToSquare, interactive, canPremove, fen, playerColor, attemptMove, onSetPremove]
   );
 
   const boardWidth = containerRef.current?.getBoundingClientRect().width ?? 400;
@@ -324,6 +391,13 @@ export function ChessBoard({
           setDragState(null);
           setHoverSquare(null);
         }}
+        onContextMenu={(e) => {
+          if (canPremove || premove) {
+            e.preventDefault();
+            setSelectedSquare(null);
+            onSetPremove?.(null);
+          }
+        }}
         className="chess-board-surface relative w-full h-full grid grid-cols-8 grid-rows-8 rounded-none sm:rounded-[6px] overflow-hidden shadow-[0_14px_40px_rgba(0,0,0,0.55)] ring-1 ring-black/35 cursor-pointer"
         role="grid"
         aria-label="Chessboard"
@@ -335,10 +409,12 @@ export function ChessBoard({
             const baseBg = isLight ? LIGHT_SQ : DARK_SQ;
             const isLast = lastMove?.from === sq || lastMove?.to === sq;
             const isSelected = selectedSquare === sq;
+            const isPremoveSq = premove?.from === sq || premove?.to === sq;
             const isChecked = checkedKingSquare === sq;
             const isHover = dragState?.active && hoverSquare === sq;
             const piece = board[rIdx][fIdx];
             const isLegal = legalTargetMap.has(sq);
+            const isPremoveTarget = !interactive && canPremove && premoveTargets.has(sq);
             const isCapture = isLegal && (Boolean(piece) || legalTargetMap.get(sq)?.some((m) => m.flags.includes("e")));
             const isBeingDragged = dragState?.active && dragState.from === sq;
 
@@ -356,10 +432,18 @@ export function ChessBoard({
                 style={{ backgroundColor: baseBg }}
               >
                 {/* Last move / selected highlight */}
-                {(isLast || isSelected) && (
+                {(isLast || isSelected) && !isPremoveSq && (
                   <div
                     className="absolute inset-0 pointer-events-none"
                     style={{ backgroundColor: isLight ? HL_LIGHT : HL_DARK }}
+                  />
+                )}
+
+                {/* Chess.com-style red premove highlight */}
+                {isPremoveSq && (
+                  <div
+                    className="absolute inset-0 pointer-events-none"
+                    style={{ backgroundColor: isLight ? PREMOVE_LIGHT : PREMOVE_DARK }}
                   />
                 )}
 
@@ -483,6 +567,17 @@ export function ChessBoard({
                       width: "90%",
                       height: "90%",
                       border: "clamp(3px, 0.7vw, 6px) solid rgba(0, 0, 0, 0.16)",
+                    }}
+                  />
+                )}
+                {/* Subtle red premove target dot */}
+                {isPremoveTarget && (
+                  <div
+                    className="absolute z-20 pointer-events-none rounded-full"
+                    style={{
+                      width: "26%",
+                      height: "26%",
+                      backgroundColor: "rgba(220, 38, 38, 0.28)",
                     }}
                   />
                 )}

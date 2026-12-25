@@ -160,6 +160,19 @@ export function GameArena() {
   const confirmResignTimerRef = useRef<number | null>(null);
   const [abortCountdownSec, setAbortCountdownSec] = useState<number | null>(null);
 
+  // Chess.com-style Premove state
+  const [premove, setPremove] = useState<{ from: Square; to: Square } | null>(null);
+  const premoveRef = useRef<{ from: Square; to: Square } | null>(null);
+  const handlePlayerMoveRef = useRef<
+    (from: Square, to: Square, promotion?: Exclude<PieceSymbol, "k" | "p">, isPremove?: boolean) => boolean
+  >(() => false);
+  const executeQueuedPremoveRef = useRef<() => void>(() => {});
+
+  const updatePremove = useCallback((next: { from: Square; to: Square } | null) => {
+    premoveRef.current = next;
+    setPremove(next);
+  }, []);
+
   // Live refs so polling callbacks & clock loops NEVER read stale React closures
   const roomIdRef = useRef<string | null>(null);
   const playerColorRef = useRef<Color>("w");
@@ -279,6 +292,7 @@ export function GameArena() {
         confirmResignTimerRef.current = null;
       }
       setConfirmResign(false);
+      updatePremove(null);
       setAiThinking(false);
       setAbortCountdownSec(null);
       oppZeroSinceRef.current = null;
@@ -300,7 +314,7 @@ export function GameArena() {
       }
       showToast(reason);
     },
-    [showToast]
+    [showToast, updatePremove]
   );
 
   useEffect(() => {
@@ -321,6 +335,7 @@ export function GameArena() {
         confirmResignTimerRef.current = null;
       }
       setConfirmResign(false);
+      updatePremove(null);
       setAiThinking(false);
       setAbortCountdownSec(null);
       oppZeroSinceRef.current = null;
@@ -504,6 +519,9 @@ export function GameArena() {
         const chip = pickContextualAIReaction("opening");
         if (chip) showOpponentReaction(chip);
       }
+
+      // Fire any queued premove immediately after AI replies
+      executeQueuedPremoveRef.current();
     } catch {
       // ignore invalid stale move
     }
@@ -562,6 +580,7 @@ export function GameArena() {
         else if (chess.isThreefoldRepetition()) finishGameRef.current("draw", "Threefold Repetition");
         else if (chess.isInsufficientMaterial()) finishGameRef.current("draw", "Insufficient Material");
         else if (chess.isDraw()) finishGameRef.current("draw", "Draw");
+        else executeQueuedPremoveRef.current();
       } catch {
         // ignore
       }
@@ -595,6 +614,7 @@ export function GameArena() {
         confirmResignTimerRef.current = null;
       }
       setConfirmResign(false);
+      updatePremove(null);
 
       if (!params.isHuman) {
         matchmakingProvider.cleanup();
@@ -641,7 +661,7 @@ export function GameArena() {
       soundEngine.unlock();
       soundEngine.play("gameStart");
     },
-    []
+    [updatePremove]
   );
 
   // Trigger AI if AI plays White on move 1 (guarded so background polls never re-trigger)
@@ -695,7 +715,10 @@ export function GameArena() {
       const isHuman = isHumanMatchRef.current;
       const rid = roomIdRef.current;
       matchmakingProvider.setFastPolling(
-        isHuman && (whiteMsRef.current < 15_000 || blackMsRef.current < 15_000)
+        isHuman &&
+          (activeTcRef.current === "1+0" ||
+            whiteMsRef.current < 15_000 ||
+            blackMsRef.current < 15_000)
       );
 
       const turn = chessRef.current.turn();
@@ -1052,13 +1075,23 @@ export function GameArena() {
     });
   }, [hydrated, profile.onboarded, clearChallengeFromUrl]);
 
-  // Handle player's move on the board
+  // Handle player's move on the board (supports instant Chess.com-style premove execution)
   const handlePlayerMove = useCallback(
-    (from: Square, to: Square, promotion?: Exclude<PieceSymbol, "k" | "p">): boolean => {
-      if (phase !== "playing" || gameOverLockedRef.current) return false;
+    (
+      from: Square,
+      to: Square,
+      promotion?: Exclude<PieceSymbol, "k" | "p">,
+      isPremove = false
+    ): boolean => {
+      if (phaseRef.current !== "playing" || gameOverLockedRef.current) return false;
+      const myColor = playerColorRef.current;
       const chess = chessRef.current;
-      if (chess.turn() !== playerColor) return false;
-      if (viewPly !== movesSan.length) return false;
+      if (chess.turn() !== myColor) return false;
+      if (!isPremove && viewPly !== movesSan.length) return false;
+
+      if (!isPremove) {
+        updatePremove(null);
+      }
 
       soundEngine.unlock();
 
@@ -1088,49 +1121,77 @@ export function GameArena() {
       else if (move.captured) soundEngine.play("capture");
       else soundEngine.play("move");
 
-      if (isHumanMatch && roomId) {
+      const isHuman = isHumanMatchRef.current;
+      const rid = roomIdRef.current;
+      if (isHuman && rid) {
         matchmakingProvider.sendMove({
-          roomId,
+          roomId: rid,
           index: sanList.length - 1,
           from: move.from,
           to: move.to,
           promotion: move.promotion,
-          clockRemainingMs: playerColor === "w" ? whiteMsRef.current : blackMsRef.current,
+          clockRemainingMs: myColor === "w" ? whiteMsRef.current : blackMsRef.current,
         });
       }
 
       if (chess.isCheckmate()) {
-        finishGame("win", "Checkmate");
+        void finishGameRef.current("win", "Checkmate");
         return true;
       }
       if (chess.isStalemate()) {
-        finishGame("draw", "Stalemate");
+        void finishGameRef.current("draw", "Stalemate");
         return true;
       }
       if (chess.isThreefoldRepetition()) {
-        finishGame("draw", "Threefold Repetition");
+        void finishGameRef.current("draw", "Threefold Repetition");
         return true;
       }
       if (chess.isInsufficientMaterial()) {
-        finishGame("draw", "Insufficient Material");
+        void finishGameRef.current("draw", "Insufficient Material");
         return true;
       }
       if (chess.isDraw()) {
-        finishGame("draw", "50-Move Rule Draw");
+        void finishGameRef.current("draw", "50-Move Rule Draw");
         return true;
       }
 
       // Schedule smart situational AI reply
-      if (opponent?.isAI) {
+      if (opponentRef.current?.isAI) {
         window.setTimeout(() => {
-          requestAIMove();
-        }, 60);
+          void requestAIMove();
+        }, 40);
       }
 
       return true;
     },
-    [phase, playerColor, viewPly, movesSan.length, isHumanMatch, roomId, opponent, finishGame, requestAIMove]
+    [viewPly, movesSan.length, updatePremove, requestAIMove]
   );
+
+  useEffect(() => {
+    handlePlayerMoveRef.current = handlePlayerMove;
+  }, [handlePlayerMove]);
+
+  const executeQueuedPremove = useCallback(() => {
+    const pm = premoveRef.current;
+    if (!pm) return;
+    if (
+      gameOverLockedRef.current ||
+      phaseRef.current !== "playing" ||
+      chessRef.current.isGameOver() ||
+      chessRef.current.turn() !== playerColorRef.current
+    ) {
+      updatePremove(null);
+      return;
+    }
+    updatePremove(null);
+    window.setTimeout(() => {
+      handlePlayerMoveRef.current(pm.from, pm.to, "q", true);
+    }, 25);
+  }, [updatePremove]);
+
+  useEffect(() => {
+    executeQueuedPremoveRef.current = executeQueuedPremove;
+  }, [executeQueuedPremove]);
 
   // Send quick-tap Banglish reaction
   const handleSendReaction = useCallback(
@@ -1521,6 +1582,9 @@ export function GameArena() {
               moveSeq={isAtLivePly ? moveSeq : viewPly}
               kingBadges={isAtLivePly ? kingBadges : null}
               interactive={canMoveNow}
+              canPremove={phase === "playing" && isAtLivePly && chessRef.current.turn() !== playerColor}
+              premove={premove}
+              onSetPremove={updatePremove}
               onMove={handlePlayerMove}
             />
 
