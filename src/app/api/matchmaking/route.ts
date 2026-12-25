@@ -213,6 +213,17 @@ export async function POST(req: NextRequest) {
            updated_at = NOW()`,
         [roomId, tc, playerId, nickname, zillaId, elo, hostColor, initMs, initMs]
       );
+      await pool.query(
+        `INSERT INTO friend_room_logs
+           (room_id, host_id, host_name, host_zilla_id, time_control, status)
+         VALUES (?, ?, ?, ?, ?, 'created')
+         ON DUPLICATE KEY UPDATE
+           host_name = IF(host_id = VALUES(host_id), VALUES(host_name), host_name),
+           host_zilla_id = IF(host_id = VALUES(host_id), VALUES(host_zilla_id), host_zilla_id),
+           time_control = IF(host_id = VALUES(host_id), VALUES(time_control), time_control),
+           status = IF(host_id = VALUES(host_id) AND status = 'cancelled', 'created', status)`,
+        [roomId, playerId, nickname, zillaId, tc]
+      );
       return NextResponse.json({ ok: true, roomId, hostColor, timeControl: tc });
     }
 
@@ -277,6 +288,16 @@ export async function POST(req: NextRequest) {
              WHERE room_id = ?`,
             [playerId, nickname, zillaId, elo, roomId]
           );
+          await conn.query(
+            `UPDATE friend_room_logs
+             SET status = 'joined',
+                 guest_id = ?,
+                 guest_name = ?,
+                 guest_zilla_id = ?,
+                 joined_at = COALESCE(joined_at, NOW())
+             WHERE room_id = ?`,
+            [playerId, nickname, zillaId, roomId]
+          );
           await conn.commit();
           const hostDistrict = getDistrictById(room.host_zilla_id);
           return NextResponse.json({
@@ -314,6 +335,10 @@ export async function POST(req: NextRequest) {
       const playerId = String(body.playerId || "").slice(0, 64);
       await pool.query(
         "DELETE FROM live_rooms WHERE room_id = ? AND host_id = ? AND status = 'waiting'",
+        [roomId, playerId]
+      );
+      await pool.query(
+        "UPDATE friend_room_logs SET status = 'cancelled' WHERE room_id = ? AND host_id = ? AND status = 'created'",
         [roomId, playerId]
       );
       return NextResponse.json({ ok: true });

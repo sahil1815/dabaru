@@ -52,6 +52,7 @@ export async function POST(req: NextRequest) {
     opponentZillaId?: string;
     opponentElo?: number;
     isAI?: boolean;
+    matchMode?: string;
     timeControl?: string;
     outcome?: MatchOutcome;
     reason?: string;
@@ -178,9 +179,19 @@ export async function POST(req: NextRequest) {
     let alreadyRecordedForPlayer = false;
     let authoritativeOpponentZillaId = opponentZillaId;
     let authoritativeOpponentElo = opponentElo;
+    let authoritativeOpponentId: string | null = null;
+    let authoritativeMatchMode: "ai" | "queue" | "friend" = isAI
+      ? "ai"
+      : body.matchMode === "friend"
+        ? "friend"
+        : body.matchMode === "queue"
+          ? "queue"
+          : rawRoomId.length === 6 || rawRoomId.startsWith("FRIEND-")
+            ? "friend"
+            : "queue";
     if (!isAI && rawRoomId && !rawRoomId.startsWith("AI-") && !rawRoomId.startsWith("FRIEND-")) {
       const [roomRows] = await conn.query<RowDataPacket[]>(
-        "SELECT room_id, recorded, host_id, host_zilla_id, host_elo, guest_id, guest_zilla_id, guest_elo FROM live_rooms WHERE room_id = ? LIMIT 1 FOR UPDATE",
+        "SELECT room_id, mode, recorded, host_id, host_zilla_id, host_elo, guest_id, guest_zilla_id, guest_elo FROM live_rooms WHERE room_id = ? LIMIT 1 FOR UPDATE",
         [rawRoomId]
       );
       if (roomRows.length > 0) {
@@ -189,6 +200,11 @@ export async function POST(req: NextRequest) {
         const isGuest = effectivePlayerId === String(room.guest_id || "");
         const playerBit = isHost ? 2 : isGuest ? 4 : 0;
         const recordedFlags = Number(room.recorded ?? 0);
+
+        authoritativeMatchMode = String(room.mode) === "friend" ? "friend" : "queue";
+        authoritativeOpponentId = isHost
+          ? (room.guest_id ? String(room.guest_id) : null)
+          : String(room.host_id);
 
         const roomOppZilla = isHost
           ? String(room.guest_zilla_id || "")
@@ -405,21 +421,23 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      // Insert real match record (single row per match, including 1v1 roomId)
+      // Insert real match record (single row per match, including 1v1 roomId & authoritative match mode)
       await conn.query(
         `INSERT INTO matches
-         (room_id, player_id, player_name, player_zilla_id, opponent_name, opponent_zilla_id, opponent_elo,
-          is_ai, time_control, outcome, reason, personal_delta, zilla_delta, moves_count, final_fen)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (room_id, player_id, player_name, player_zilla_id, opponent_id, opponent_name, opponent_zilla_id, opponent_elo,
+          is_ai, match_mode, time_control, outcome, reason, personal_delta, zilla_delta, moves_count, final_fen)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           rawRoomId || null,
           effectivePlayerId,
           effectivePlayerName,
           pZilla.id,
+          authoritativeOpponentId,
           opponentName,
           oZilla ? oZilla.id : AI_OPPONENT_ZILLA_ID,
           effectiveOpponentElo,
           isAI,
+          authoritativeMatchMode,
           tc,
           outcome,
           reason,
@@ -429,6 +447,16 @@ export async function POST(req: NextRequest) {
           finalFen,
         ]
       );
+
+      if (authoritativeMatchMode === "friend" && rawRoomId) {
+        await conn.query(
+          `UPDATE friend_room_logs
+           SET status = 'completed',
+               completed_at = COALESCE(completed_at, NOW())
+           WHERE room_id = ?`,
+          [rawRoomId]
+        );
+      }
 
       // Insert real ticker event
       let tickerText: string;

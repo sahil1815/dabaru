@@ -13,6 +13,7 @@ import {
   Flame,
   Gamepad2,
   Hourglass,
+  Link2,
   Loader2,
   Lock,
   LogOut,
@@ -20,6 +21,7 @@ import {
   RefreshCw,
   Search,
   Shield,
+  Shuffle,
   Swords,
   Timer,
   Trash2,
@@ -46,10 +48,30 @@ interface TimeControlStat {
   matches: number;
   matchesToday: number;
   humanMatches: number;
+  queueMatches: number;
+  friendMatches: number;
   aiMatches: number;
   playSeconds: number;
   avgMoves: number;
   sharePct: number;
+}
+
+interface RecentMatchItem {
+  id: number;
+  roomId: string | null;
+  matchMode: "ai" | "queue" | "friend";
+  playerName: string;
+  playerZilla: string;
+  opponentName: string;
+  opponentZilla: string | null;
+  isAI: boolean;
+  timeControl: string;
+  outcome: string;
+  reason: string;
+  movesCount: number;
+  personalDelta: number;
+  zillaDelta: number;
+  createdAt: string;
 }
 
 interface AdminOverview {
@@ -61,6 +83,8 @@ interface AdminOverview {
     searchingNow: number;
     lobbyNow: number;
     activeLiveRooms: number;
+    activeQueueRooms: number;
+    activeFriendRooms: number;
     waitingFriendRooms: number;
   };
   usersSummary: {
@@ -93,6 +117,8 @@ interface AdminOverview {
     totalMatches: number;
     matchesToday: number;
     humanMatches: number;
+    friendMatches: number;
+    queueMatches: number;
     aiMatches: number;
     bulletMatches: number;
     blitzMatches: number;
@@ -108,6 +134,59 @@ interface AdminOverview {
     districtsActivated: number;
   };
   byTimeControl: Record<TimeControlId, TimeControlStat>;
+  matchModes: {
+    friend: {
+      matches: number;
+      matchesToday: number;
+      uniquePlayers: number;
+      playSeconds: number;
+      avgMoves: number;
+      sharePct: number;
+      pvpSharePct: number;
+      outcomes: OutcomeCounters;
+      roomsCreated: number;
+      roomsCreatedToday: number;
+      roomsJoined: number;
+      roomsJoinedToday: number;
+      roomsCompleted: number;
+      roomsCancelled: number;
+      joinRatePct: number;
+      activePlayingRooms: number;
+      waitingRooms: number;
+    };
+    randomHuman: {
+      matches: number;
+      matchesToday: number;
+      uniquePlayers: number;
+      playSeconds: number;
+      avgMoves: number;
+      sharePct: number;
+      pvpSharePct: number;
+      outcomes: OutcomeCounters;
+      activePlayingRooms: number;
+    };
+    ai: {
+      matches: number;
+      matchesToday: number;
+      uniquePlayers: number;
+      playSeconds: number;
+      avgMoves: number;
+      sharePct: number;
+      humanWins: number;
+      humanLosses: number;
+      humanDraws: number;
+      humanWinRate: number;
+      avgAiRating: number;
+      outcomes: OutcomeCounters;
+    };
+    randomTotal: {
+      matches: number;
+      matchesToday: number;
+      uniquePlayers: number;
+      playSeconds: number;
+      sharePct: number;
+    };
+  };
   pvpVsAi: {
     human: {
       matches: number;
@@ -132,14 +211,16 @@ interface AdminOverview {
     };
   };
   peak: {
-    peakHour: { hour: number; label: string; matches: number; humanMatches: number; aiMatches: number; playSeconds: number } | null;
-    topPeakHours: Array<{ hour: number; label: string; matches: number; humanMatches: number; aiMatches: number; playSeconds: number }>;
+    peakHour: { hour: number; label: string; matches: number; humanMatches: number; queueMatches: number; friendMatches: number; aiMatches: number; playSeconds: number } | null;
+    topPeakHours: Array<{ hour: number; label: string; matches: number; humanMatches: number; queueMatches: number; friendMatches: number; aiMatches: number; playSeconds: number }>;
     peakDay: { dayIdx: number; day: string; matches: number; playSeconds: number } | null;
     hourlyActivity: Array<{
       hour: number;
       label: string;
       matches: number;
       humanMatches: number;
+      queueMatches: number;
+      friendMatches: number;
       aiMatches: number;
       playSeconds: number;
     }>;
@@ -152,7 +233,7 @@ interface AdminOverview {
       sharePct: number;
     }>;
     weekdayActivity: Array<{ dayIdx: number; day: string; matches: number; playSeconds: number }>;
-    dailyTrend: Array<{ date: string; label: string; matches: number; newUsers: number; playSeconds: number }>;
+    dailyTrend: Array<{ date: string; label: string; matches: number; friendMatches: number; queueMatches: number; aiMatches: number; newUsers: number; playSeconds: number }>;
   };
   districts: {
     topActiveZillas: Array<{
@@ -215,6 +296,9 @@ interface AdminOverview {
     losses: number;
     draws: number;
     totalGames: number;
+    friendGames: number;
+    randomHumanGames: number;
+    aiGames: number;
     winStreak: number;
     bestStreak: number;
   }>;
@@ -229,6 +313,9 @@ interface AdminOverview {
     wins: number;
     losses: number;
     draws: number;
+    friendGames: number;
+    randomHumanGames: number;
+    aiGames: number;
     winStreak: number;
     bestStreak: number;
     online: boolean;
@@ -236,21 +323,9 @@ interface AdminOverview {
     createdAt: string;
     lastSeen: string;
   }>;
-  recentMatches: Array<{
-    id: number;
-    playerName: string;
-    playerZilla: string;
-    opponentName: string;
-    opponentZilla: string | null;
-    isAI: boolean;
-    timeControl: string;
-    outcome: string;
-    reason: string;
-    movesCount: number;
-    personalDelta: number;
-    zillaDelta: number;
-    createdAt: string;
-  }>;
+  recentMatches: RecentMatchItem[];
+  recentFriendMatches: RecentMatchItem[];
+  recentQueueMatches: RecentMatchItem[];
 }
 
 function timeAgo(iso: string): string {
@@ -335,8 +410,10 @@ export function AdminDashboard() {
   const [loading, setLoading] = useState(false);
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [selectedHour, setSelectedHour] = useState<number | null>(null);
-  const [userFilter, setUserFilter] = useState<"all" | "registered" | "guest" | "played" | "online">("all");
+  const [userFilter, setUserFilter] = useState<"all" | "registered" | "guest" | "played" | "friend" | "online">("all");
   const [userSearch, setUserSearch] = useState("");
+  const [matchModeFilter, setMatchModeFilter] = useState<"all" | "friend" | "queue" | "ai">("all");
+  const [matchSearch, setMatchSearch] = useState("");
   const [activeTab, setActiveTab] = useState<"overview" | "users" | "matches">("overview");
 
   const [resetOpen, setResetOpen] = useState(false);
@@ -463,6 +540,7 @@ export function AdminDashboard() {
       if (userFilter === "registered" && !u.isRegistered) return false;
       if (userFilter === "guest" && u.isRegistered) return false;
       if (userFilter === "played" && u.wins + u.losses + u.draws === 0) return false;
+      if (userFilter === "friend" && (u.friendGames ?? 0) === 0) return false;
       if (userFilter === "online" && !u.online) return false;
       if (!q) return true;
       return (
@@ -472,6 +550,29 @@ export function AdminDashboard() {
       );
     });
   }, [data, userFilter, userSearch]);
+
+  const filteredMatches = useMemo(() => {
+    if (!data) return [];
+    const source =
+      matchModeFilter === "friend"
+        ? data.recentFriendMatches
+        : matchModeFilter === "queue"
+          ? data.recentQueueMatches
+          : matchModeFilter === "ai"
+            ? data.recentMatches.filter((m) => m.matchMode === "ai")
+            : data.recentMatches;
+    const q = matchSearch.trim().toLowerCase();
+    if (!q) return source;
+    return source.filter((m) => {
+      return (
+        m.playerName.toLowerCase().includes(q) ||
+        m.playerZilla.toLowerCase().includes(q) ||
+        m.opponentName.toLowerCase().includes(q) ||
+        (m.opponentZilla?.toLowerCase().includes(q) ?? false) ||
+        (m.roomId?.toLowerCase().includes(q) ?? false)
+      );
+    });
+  }, [data, matchModeFilter, matchSearch]);
 
   if (checking) {
     return (
@@ -787,10 +888,15 @@ export function AdminDashboard() {
                           <div className="text-[9px] uppercase text-[#8E8B86]">Avg Moves</div>
                           <div className="font-mono font-bold text-white">{tc.avgMoves}</div>
                         </div>
-                        <div className="text-right">
-                          <div className="text-[9px] uppercase text-[#8E8B86]">PvP / AI</div>
+                        <div
+                          className="text-right"
+                          title={`Friend Link: ${tc.friendMatches} · Random PvP: ${tc.queueMatches} · AI Bot: ${tc.aiMatches}`}
+                        >
+                          <div className="text-[9px] uppercase text-[#8E8B86]">Frnd / PvP / AI</div>
                           <div className="font-mono font-bold">
-                            <span className="text-[#60A5FA]">{tc.humanMatches}</span>
+                            <span className="text-[#C084FC]">{tc.friendMatches}</span>
+                            <span className="text-[#6E6B66]"> / </span>
+                            <span className="text-[#60A5FA]">{tc.queueMatches}</span>
                             <span className="text-[#6E6B66]"> / </span>
                             <span className="text-[#81B64C]">{tc.aiMatches}</span>
                           </div>
@@ -802,125 +908,294 @@ export function AdminDashboard() {
               </div>
             </section>
 
-            {/* SECTION 3: Human vs Human (PvP) vs AI Bot Split */}
+            {/* SECTION 3: Match Modes — Random vs Challenge a Friend */}
             <section className="rounded-xl bg-[#262421] border border-[#3A3833] p-4 sm:p-5 space-y-4">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <h2 className="font-extrabold text-sm text-white flex items-center gap-2">
-                  <Swords className="w-4 h-4 text-[#60A5FA]" />
-                  Human vs Human (PvP) vs AI Bot Matches
+                  <Swords className="w-4 h-4 text-[#C084FC]" />
+                  Match Modes: Random vs Challenge a Friend
                 </h2>
-                <div className="flex items-center gap-3 text-[11px] font-mono font-bold">
-                  <span className="text-[#60A5FA]">PvP {data.pvpVsAi.human.sharePct}%</span>
-                  <span className="text-[#81B64C]">AI {data.pvpVsAi.ai.sharePct}%</span>
+                <div className="flex items-center gap-3 text-[11px] font-mono font-bold flex-wrap">
+                  <span className="text-[#C084FC]">Friend Link {data.matchModes.friend.sharePct}%</span>
+                  <span className="text-[#60A5FA]">Random PvP {data.matchModes.randomHuman.sharePct}%</span>
+                  <span className="text-[#81B64C]">AI Bot {data.matchModes.ai.sharePct}%</span>
                 </div>
               </div>
 
-              {/* Combined share bar */}
+              {/* 3-segment combined share bar */}
               <div className="h-3 rounded-full bg-[#1B1916] overflow-hidden flex">
                 <div
-                  style={{ width: `${data.pvpVsAi.human.sharePct}%` }}
-                  className="h-full bg-[#60A5FA] transition-all"
-                  title={`Human vs Human: ${data.pvpVsAi.human.matches} (${data.pvpVsAi.human.sharePct}%)`}
+                  style={{ width: `${data.matchModes.friend.sharePct}%` }}
+                  className="h-full bg-[#A855F7] transition-all"
+                  title={`Challenge a Friend: ${data.matchModes.friend.matches} (${data.matchModes.friend.sharePct}%)`}
                 />
                 <div
-                  style={{ width: `${data.pvpVsAi.ai.sharePct}%` }}
+                  style={{ width: `${data.matchModes.randomHuman.sharePct}%` }}
+                  className="h-full bg-[#60A5FA] transition-all"
+                  title={`Random Player (Human PvP): ${data.matchModes.randomHuman.matches} (${data.matchModes.randomHuman.sharePct}%)`}
+                />
+                <div
+                  style={{ width: `${data.matchModes.ai.sharePct}%` }}
                   className="h-full bg-[#81B64C] transition-all"
-                  title={`Player vs AI: ${data.pvpVsAi.ai.matches} (${data.pvpVsAi.ai.sharePct}%)`}
+                  title={`Random Queue (AI Bot): ${data.matchModes.ai.matches} (${data.matchModes.ai.sharePct}%)`}
                 />
               </div>
 
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                {/* Human vs Human Card */}
-                <div className="rounded-xl bg-[#201E1B] border border-[#60A5FA]/35 p-4 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <div className="w-8 h-8 rounded-lg bg-[#60A5FA]/15 border border-[#60A5FA]/40 flex items-center justify-center">
-                        <Users className="w-4 h-4 text-[#60A5FA]" />
-                      </div>
-                      <div>
-                        <div className="text-sm font-extrabold text-white">Human vs Human (PvP)</div>
-                        <div className="text-[11px] text-[#9B9892]">
-                          Live PvP Rooms: <strong className="text-[#60A5FA]">{data.live.activeLiveRooms}</strong> · Waiting Friend Links: <strong className="text-white">{data.live.waitingFriendRooms}</strong>
-                        </div>
-                      </div>
+              {/* High-level 2-way comparison: Normal / Random vs Room Link */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="rounded-lg bg-[#201E1B] border border-[#34322D] px-3.5 py-2.5 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-7 h-7 rounded-lg bg-[#60A5FA]/12 border border-[#60A5FA]/35 flex items-center justify-center shrink-0">
+                      <Shuffle className="w-3.5 h-3.5 text-[#60A5FA]" />
                     </div>
-                    <div className="text-right">
-                      <div className="font-mono text-2xl font-black text-[#60A5FA]">
-                        {formatNumber(data.pvpVsAi.human.matches)}
+                    <div className="min-w-0">
+                      <div className="text-xs font-extrabold text-white truncate">
+                        Normal / Random Play
                       </div>
-                      <div className="text-[10px] font-mono text-[#9B9892]">
-                        {data.pvpVsAi.human.matchesToday} today
+                      <div className="text-[10px] text-[#9B9892]">
+                        Random PvP + AI Queue ·{" "}
+                        <strong className="text-[#E5E3DE]">{formatNumber(data.matchModes.randomTotal.uniquePlayers)}</strong> gamers
                       </div>
                     </div>
                   </div>
-
-                  <div className="grid grid-cols-3 gap-2 text-center">
-                    <div className="rounded-lg bg-[#262421] p-2 border border-[#34322D]">
-                      <div className="text-[10px] uppercase text-[#8E8B86]">Est. Time</div>
-                      <div className="font-mono text-sm font-bold text-white">{formatPlaytime(data.pvpVsAi.human.playSeconds)}</div>
+                  <div className="text-right shrink-0">
+                    <div className="font-mono text-base font-black text-white">
+                      {formatNumber(data.matchModes.randomTotal.matches)}{" "}
+                      <span className="text-[11px] font-bold text-[#9B9892]">
+                        ({data.matchModes.randomTotal.sharePct}%)
+                      </span>
                     </div>
-                    <div className="rounded-lg bg-[#262421] p-2 border border-[#34322D]">
-                      <div className="text-[10px] uppercase text-[#8E8B86]">Avg Moves</div>
-                      <div className="font-mono text-sm font-bold text-white">{data.pvpVsAi.human.avgMoves}</div>
+                    <div className="text-[10px] font-mono text-[#9B9892]">
+                      {data.matchModes.randomTotal.matchesToday} today
                     </div>
-                    <div className="rounded-lg bg-[#262421] p-2 border border-[#34322D]">
-                      <div className="text-[10px] uppercase text-[#8E8B86]">Timeouts</div>
-                      <div className="font-mono text-sm font-bold text-[#F5B731]">{data.pvpVsAi.human.outcomes.timeout}</div>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between text-[11px] text-[#BABABA] pt-1 font-mono flex-wrap gap-2">
-                    <span>Mate: <strong className="text-[#9AE05E]">{data.pvpVsAi.human.outcomes.checkmate}</strong></span>
-                    <span>Resign: <strong className="text-[#FF8585]">{data.pvpVsAi.human.outcomes.resign}</strong></span>
-                    <span>Timeout: <strong className="text-[#F5B731]">{data.pvpVsAi.human.outcomes.timeout}</strong></span>
-                    <span>Draw: <strong className="text-white">{data.pvpVsAi.human.outcomes.draw}</strong></span>
                   </div>
                 </div>
 
-                {/* Player vs AI Bot Card */}
-                <div className="rounded-xl bg-[#201E1B] border border-[#81B64C]/35 p-4 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <div className="w-8 h-8 rounded-lg bg-[#81B64C]/18 border border-[#81B64C]/45 flex items-center justify-center">
-                        <Bot className="w-4 h-4 text-[#81B64C]" />
+                <div className="rounded-lg bg-[#201E1B] border border-[#A855F7]/35 px-3.5 py-2.5 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-7 h-7 rounded-lg bg-[#A855F7]/15 border border-[#A855F7]/40 flex items-center justify-center shrink-0">
+                      <Link2 className="w-3.5 h-3.5 text-[#C084FC]" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-extrabold text-white truncate">
+                        Challenge a Friend (Room Link)
                       </div>
-                      <div>
-                        <div className="text-sm font-extrabold text-white">Player vs AI Bot</div>
+                      <div className="text-[10px] text-[#9B9892]">
+                        <strong className="text-[#C084FC]">{formatNumber(data.matchModes.friend.uniquePlayers)}</strong> gamers ·{" "}
+                        <strong className="text-[#E5E3DE]">{data.matchModes.friend.pvpSharePct}%</strong> of human PvP
+                      </div>
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className="font-mono text-base font-black text-[#C084FC]">
+                      {formatNumber(data.matchModes.friend.matches)}{" "}
+                      <span className="text-[11px] font-bold text-[#9B9892]">
+                        ({data.matchModes.friend.sharePct}%)
+                      </span>
+                    </div>
+                    <div className="text-[10px] font-mono text-[#9B9892]">
+                      {data.matchModes.friend.matchesToday} today
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Balanced 3-Column Mode Cards */}
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                {/* Card 1: Challenge a Friend (Room Link) */}
+                <div className="rounded-xl bg-[#201E1B] border border-[#A855F7]/35 p-4 flex flex-col gap-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="w-8 h-8 rounded-lg bg-[#A855F7]/15 border border-[#A855F7]/40 flex items-center justify-center shrink-0">
+                        <Link2 className="w-4 h-4 text-[#C084FC]" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-sm font-extrabold text-white truncate">Challenge a Friend</div>
                         <div className="text-[11px] text-[#9B9892]">
-                          Avg AI Ladder Rating: <strong className="text-[#F5B731]">{data.pvpVsAi.ai.avgAiRating}</strong> · Avg Player ELO: <strong className="text-white">{data.engagement.avgElo}</strong>
+                          Live: <strong className="text-[#C084FC]">{data.matchModes.friend.activePlayingRooms}</strong> · Waiting: <strong className="text-white">{data.matchModes.friend.waitingRooms}</strong>
                         </div>
                       </div>
                     </div>
-                    <div className="text-right">
-                      <div className="font-mono text-2xl font-black text-[#81B64C]">
-                        {formatNumber(data.pvpVsAi.ai.matches)}
+                    <div className="text-right shrink-0">
+                      <div className="font-mono text-2xl font-black text-[#C084FC]">
+                        {formatNumber(data.matchModes.friend.matches)}
                       </div>
                       <div className="text-[10px] font-mono text-[#9B9892]">
-                        {data.pvpVsAi.ai.matchesToday} today
+                        {data.matchModes.friend.matchesToday} today
                       </div>
                     </div>
                   </div>
 
                   <div className="grid grid-cols-3 gap-2 text-center">
                     <div className="rounded-lg bg-[#262421] p-2 border border-[#34322D]">
+                      <div className="text-[10px] uppercase text-[#8E8B86]">Players</div>
+                      <div className="font-mono text-sm font-bold text-[#C084FC]">{formatNumber(data.matchModes.friend.uniquePlayers)}</div>
+                    </div>
+                    <div className="rounded-lg bg-[#262421] p-2 border border-[#34322D]">
                       <div className="text-[10px] uppercase text-[#8E8B86]">Est. Time</div>
-                      <div className="font-mono text-sm font-bold text-white">{formatPlaytime(data.pvpVsAi.ai.playSeconds)}</div>
+                      <div className="font-mono text-sm font-bold text-white">{formatPlaytime(data.matchModes.friend.playSeconds)}</div>
                     </div>
                     <div className="rounded-lg bg-[#262421] p-2 border border-[#34322D]">
                       <div className="text-[10px] uppercase text-[#8E8B86]">Avg Moves</div>
-                      <div className="font-mono text-sm font-bold text-white">{data.pvpVsAi.ai.avgMoves}</div>
-                    </div>
-                    <div className="rounded-lg bg-[#262421] p-2 border border-[#34322D]">
-                      <div className="text-[10px] uppercase text-[#8E8B86]">Human Win%</div>
-                      <div className="font-mono text-sm font-bold text-[#9AE05E]">{data.pvpVsAi.ai.humanWinRate}%</div>
+                      <div className="font-mono text-sm font-bold text-white">{data.matchModes.friend.avgMoves}</div>
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between text-[11px] text-[#BABABA] pt-1 font-mono flex-wrap gap-2">
-                    <span>Player W: <strong className="text-[#9AE05E]">{data.pvpVsAi.ai.humanWins}</strong></span>
-                    <span>Player L: <strong className="text-[#FF8585]">{data.pvpVsAi.ai.humanLosses}</strong></span>
-                    <span>Draw: <strong className="text-white">{data.pvpVsAi.ai.humanDraws}</strong></span>
-                    <span>Timeout: <strong className="text-[#F5B731]">{data.pvpVsAi.ai.outcomes.timeout}</strong></span>
+                  {/* Room Link Funnel */}
+                  <div className="grid grid-cols-3 gap-2 text-center rounded-lg bg-[#1A1816] border border-[#34322D] p-2 text-[11px]">
+                    <div>
+                      <div className="text-[9px] uppercase text-[#8E8B86]">Created</div>
+                      <div className="font-mono font-bold text-white">
+                        {formatNumber(data.matchModes.friend.roomsCreated)}
+                        <span className="text-[9px] text-[#9B9892] ml-1">+{data.matchModes.friend.roomsCreatedToday}</span>
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[9px] uppercase text-[#8E8B86]">Joined</div>
+                      <div className="font-mono font-bold text-[#9AE05E]">
+                        {formatNumber(data.matchModes.friend.roomsJoined)}
+                        <span className="text-[9px] text-[#9B9892] ml-1">{data.matchModes.friend.joinRatePct}%</span>
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[9px] uppercase text-[#8E8B86]">Cancelled</div>
+                      <div className="font-mono font-bold text-[#FF8585]">
+                        {formatNumber(data.matchModes.friend.roomsCancelled)}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between text-[11px] text-[#BABABA] pt-1 mt-auto font-mono flex-wrap gap-2">
+                    <span>Mate: <strong className="text-[#9AE05E]">{data.matchModes.friend.outcomes.checkmate}</strong></span>
+                    <span>Resign: <strong className="text-[#FF8585]">{data.matchModes.friend.outcomes.resign}</strong></span>
+                    <span>TO: <strong className="text-[#F5B731]">{data.matchModes.friend.outcomes.timeout}</strong></span>
+                    <span>Draw: <strong className="text-white">{data.matchModes.friend.outcomes.draw}</strong></span>
+                  </div>
+                </div>
+
+                {/* Card 2: Random Player (Human PvP Queue) */}
+                <div className="rounded-xl bg-[#201E1B] border border-[#60A5FA]/35 p-4 flex flex-col gap-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="w-8 h-8 rounded-lg bg-[#60A5FA]/15 border border-[#60A5FA]/40 flex items-center justify-center shrink-0">
+                        <Users className="w-4 h-4 text-[#60A5FA]" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-sm font-extrabold text-white truncate">Random Player (PvP)</div>
+                        <div className="text-[11px] text-[#9B9892]">
+                          Live Queue: <strong className="text-[#60A5FA]">{data.matchModes.randomHuman.activePlayingRooms}</strong> · PvP: <strong className="text-white">{data.matchModes.randomHuman.pvpSharePct}%</strong>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="font-mono text-2xl font-black text-[#60A5FA]">
+                        {formatNumber(data.matchModes.randomHuman.matches)}
+                      </div>
+                      <div className="text-[10px] font-mono text-[#9B9892]">
+                        {data.matchModes.randomHuman.matchesToday} today
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    <div className="rounded-lg bg-[#262421] p-2 border border-[#34322D]">
+                      <div className="text-[10px] uppercase text-[#8E8B86]">Players</div>
+                      <div className="font-mono text-sm font-bold text-[#60A5FA]">{formatNumber(data.matchModes.randomHuman.uniquePlayers)}</div>
+                    </div>
+                    <div className="rounded-lg bg-[#262421] p-2 border border-[#34322D]">
+                      <div className="text-[10px] uppercase text-[#8E8B86]">Est. Time</div>
+                      <div className="font-mono text-sm font-bold text-white">{formatPlaytime(data.matchModes.randomHuman.playSeconds)}</div>
+                    </div>
+                    <div className="rounded-lg bg-[#262421] p-2 border border-[#34322D]">
+                      <div className="text-[10px] uppercase text-[#8E8B86]">Avg Moves</div>
+                      <div className="font-mono text-sm font-bold text-white">{data.matchModes.randomHuman.avgMoves}</div>
+                    </div>
+                  </div>
+
+                  {/* Queue Context Strip */}
+                  <div className="grid grid-cols-3 gap-2 text-center rounded-lg bg-[#1A1816] border border-[#34322D] p-2 text-[11px]">
+                    <div>
+                      <div className="text-[9px] uppercase text-[#8E8B86]">Source</div>
+                      <div className="font-mono font-bold text-[#60A5FA]">Public</div>
+                    </div>
+                    <div>
+                      <div className="text-[9px] uppercase text-[#8E8B86]">All Games</div>
+                      <div className="font-mono font-bold text-white">{data.matchModes.randomHuman.sharePct}%</div>
+                    </div>
+                    <div>
+                      <div className="text-[9px] uppercase text-[#8E8B86]">PvP Share</div>
+                      <div className="font-mono font-bold text-white">{data.matchModes.randomHuman.pvpSharePct}%</div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between text-[11px] text-[#BABABA] pt-1 mt-auto font-mono flex-wrap gap-2">
+                    <span>Mate: <strong className="text-[#9AE05E]">{data.matchModes.randomHuman.outcomes.checkmate}</strong></span>
+                    <span>Resign: <strong className="text-[#FF8585]">{data.matchModes.randomHuman.outcomes.resign}</strong></span>
+                    <span>TO: <strong className="text-[#F5B731]">{data.matchModes.randomHuman.outcomes.timeout}</strong></span>
+                    <span>Draw: <strong className="text-white">{data.matchModes.randomHuman.outcomes.draw}</strong></span>
+                  </div>
+                </div>
+
+                {/* Card 3: Random Queue (AI Bot) */}
+                <div className="rounded-xl bg-[#201E1B] border border-[#81B64C]/35 p-4 flex flex-col gap-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="w-8 h-8 rounded-lg bg-[#81B64C]/18 border border-[#81B64C]/45 flex items-center justify-center shrink-0">
+                        <Bot className="w-4 h-4 text-[#81B64C]" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-sm font-extrabold text-white truncate">Random Queue (AI)</div>
+                        <div className="text-[11px] text-[#9B9892]">
+                          Avg AI: <strong className="text-[#F5B731]">{data.matchModes.ai.avgAiRating}</strong> · Avg ELO: <strong className="text-white">{data.engagement.avgElo}</strong>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="font-mono text-2xl font-black text-[#81B64C]">
+                        {formatNumber(data.matchModes.ai.matches)}
+                      </div>
+                      <div className="text-[10px] font-mono text-[#9B9892]">
+                        {data.matchModes.ai.matchesToday} today
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    <div className="rounded-lg bg-[#262421] p-2 border border-[#34322D]">
+                      <div className="text-[10px] uppercase text-[#8E8B86]">Players</div>
+                      <div className="font-mono text-sm font-bold text-[#81B64C]">{formatNumber(data.matchModes.ai.uniquePlayers)}</div>
+                    </div>
+                    <div className="rounded-lg bg-[#262421] p-2 border border-[#34322D]">
+                      <div className="text-[10px] uppercase text-[#8E8B86]">Est. Time</div>
+                      <div className="font-mono text-sm font-bold text-white">{formatPlaytime(data.matchModes.ai.playSeconds)}</div>
+                    </div>
+                    <div className="rounded-lg bg-[#262421] p-2 border border-[#34322D]">
+                      <div className="text-[10px] uppercase text-[#8E8B86]">Win Rate</div>
+                      <div className="font-mono text-sm font-bold text-[#9AE05E]">{data.matchModes.ai.humanWinRate}%</div>
+                    </div>
+                  </div>
+
+                  {/* AI Record Strip */}
+                  <div className="grid grid-cols-3 gap-2 text-center rounded-lg bg-[#1A1816] border border-[#34322D] p-2 text-[11px]">
+                    <div>
+                      <div className="text-[9px] uppercase text-[#8E8B86]">Player W</div>
+                      <div className="font-mono font-bold text-[#9AE05E]">{data.matchModes.ai.humanWins}</div>
+                    </div>
+                    <div>
+                      <div className="text-[9px] uppercase text-[#8E8B86]">Player L</div>
+                      <div className="font-mono font-bold text-[#FF8585]">{data.matchModes.ai.humanLosses}</div>
+                    </div>
+                    <div>
+                      <div className="text-[9px] uppercase text-[#8E8B86]">Draws</div>
+                      <div className="font-mono font-bold text-white">{data.matchModes.ai.humanDraws}</div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between text-[11px] text-[#BABABA] pt-1 mt-auto font-mono flex-wrap gap-2">
+                    <span>Mate: <strong className="text-[#9AE05E]">{data.matchModes.ai.outcomes.checkmate}</strong></span>
+                    <span>Resign: <strong className="text-[#FF8585]">{data.matchModes.ai.outcomes.resign}</strong></span>
+                    <span>TO: <strong className="text-[#F5B731]">{data.matchModes.ai.outcomes.timeout}</strong></span>
+                    <span>Draw: <strong className="text-white">{data.matchModes.ai.outcomes.draw}</strong></span>
                   </div>
                 </div>
               </div>
@@ -974,7 +1249,8 @@ export function AdminDashboard() {
                     </div>
                     <div className="flex items-center gap-4 font-mono text-[11px] flex-wrap">
                       <span className="text-white">Total: <strong>{inspectedHour.matches}</strong></span>
-                      <span className="text-[#60A5FA]">PvP: <strong>{inspectedHour.humanMatches}</strong></span>
+                      <span className="text-[#C084FC]">Friend: <strong>{inspectedHour.friendMatches}</strong></span>
+                      <span className="text-[#60A5FA]">Random PvP: <strong>{inspectedHour.queueMatches}</strong></span>
                       <span className="text-[#81B64C]">AI: <strong>{inspectedHour.aiMatches}</strong></span>
                       <span className="text-[#F5B731]">Est. Time: <strong>{formatPlaytime(inspectedHour.playSeconds)}</strong></span>
                     </div>
@@ -982,9 +1258,12 @@ export function AdminDashboard() {
                 )}
 
                 {/* Legend */}
-                <div className="flex items-center gap-4 text-[10px] font-bold uppercase tracking-wider text-[#9B9892] mb-2">
+                <div className="flex items-center gap-4 text-[10px] font-bold uppercase tracking-wider text-[#9B9892] mb-2 flex-wrap">
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-xs bg-[#60A5FA]" /> Human PvP
+                    <span className="w-2.5 h-2.5 rounded-xs bg-[#A855F7]" /> Friend Link
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-xs bg-[#60A5FA]" /> Random PvP
                   </span>
                   <span className="inline-flex items-center gap-1.5">
                     <span className="w-2.5 h-2.5 rounded-xs bg-[#81B64C]" /> AI Bot
@@ -998,7 +1277,8 @@ export function AdminDashboard() {
                 <div className="grid grid-cols-12 sm:grid-cols-[repeat(24,minmax(0,1fr))] gap-1 items-end h-[175px] pt-2">
                   {data.peak.hourlyActivity.map((h) => {
                     const totalPct = h.matches > 0 ? Math.max(8, Math.round((h.matches / maxHourMatches) * 100)) : 3;
-                    const pvpShare = h.matches > 0 ? (h.humanMatches / h.matches) * 100 : 0;
+                    const friendShare = h.matches > 0 ? (h.friendMatches / h.matches) * 100 : 0;
+                    const queueShare = h.matches > 0 ? (h.queueMatches / h.matches) * 100 : 0;
                     const isPeak = data.peak.peakHour?.hour === h.hour && h.matches > 0;
                     const isSelected = selectedHour === h.hour;
                     return (
@@ -1007,7 +1287,7 @@ export function AdminDashboard() {
                         type="button"
                         onMouseEnter={() => setSelectedHour(h.hour)}
                         onClick={() => setSelectedHour(h.hour)}
-                        title={`${h.label}: ${h.matches} matches (${h.humanMatches} PvP, ${h.aiMatches} AI, ${formatPlaytime(h.playSeconds)})`}
+                        title={`${h.label}: ${h.matches} matches (${h.friendMatches} Friend, ${h.queueMatches} Random PvP, ${h.aiMatches} AI, ${formatPlaytime(h.playSeconds)})`}
                         className="flex flex-col items-center justify-end h-full group cursor-pointer focus:outline-none"
                       >
                         <div
@@ -1020,9 +1300,15 @@ export function AdminDashboard() {
                                 : "group-hover:brightness-115"
                           } ${h.matches === 0 ? "bg-[#383531]" : "bg-[#81B64C]"}`}
                         >
-                          {h.matches > 0 && (
+                          {h.matches > 0 && friendShare > 0 && (
                             <div
-                              style={{ height: `${pvpShare}%` }}
+                              style={{ height: `${friendShare}%` }}
+                              className="w-full bg-[#A855F7]"
+                            />
+                          )}
+                          {h.matches > 0 && queueShare > 0 && (
+                            <div
+                              style={{ height: `${queueShare}%` }}
                               className="w-full bg-[#60A5FA]"
                             />
                           )}
@@ -1481,16 +1767,20 @@ export function AdminDashboard() {
               </div>
 
               <div className="flex items-center gap-1 flex-wrap">
-                {(["all", "registered", "guest", "played", "online"] as const).map((f) => (
+                {(["all", "registered", "guest", "played", "friend", "online"] as const).map((f) => (
                   <button
                     key={f}
                     type="button"
                     onClick={() => setUserFilter(f)}
                     className={`px-2.5 py-1 rounded-md text-[11px] font-bold capitalize cursor-pointer ${
-                      userFilter === f ? "bg-[#81B64C] text-white" : "bg-[#201E1B] text-[#BABABA] hover:text-white"
+                      userFilter === f
+                        ? f === "friend"
+                          ? "bg-[#A855F7] text-white"
+                          : "bg-[#81B64C] text-white"
+                        : "bg-[#201E1B] text-[#BABABA] hover:text-white"
                     }`}
                   >
-                    {f === "played" ? "Played ≥1" : f}
+                    {f === "played" ? "Played ≥1" : f === "friend" ? "Friend Link" : f}
                   </button>
                 ))}
               </div>
@@ -1505,6 +1795,7 @@ export function AdminDashboard() {
                     <th className="py-2 px-2">Zilla</th>
                     <th className="py-2 px-2 text-right">ELO</th>
                     <th className="py-2 px-2 text-right">W-L-D</th>
+                    <th className="py-2 px-2 text-center" title="Friend Link / Random PvP / AI Bot">Modes (F/P/A)</th>
                     <th className="py-2 px-2">Status</th>
                     <th className="py-2 px-3 text-right">Last Seen</th>
                   </tr>
@@ -1532,6 +1823,19 @@ export function AdminDashboard() {
                       <td className="py-2 px-2 text-right font-mono text-[#E5E3DE]">
                         {u.wins}-{u.losses}-{u.draws}
                       </td>
+                      <td className="py-2 px-2 text-center font-mono text-[11px] whitespace-nowrap">
+                        <span className={u.friendGames > 0 ? "text-[#C084FC] font-bold" : "text-[#6E6B66]"}>
+                          {u.friendGames}
+                        </span>
+                        <span className="text-[#5C5953]">/</span>
+                        <span className={u.randomHumanGames > 0 ? "text-[#60A5FA] font-bold" : "text-[#6E6B66]"}>
+                          {u.randomHumanGames}
+                        </span>
+                        <span className="text-[#5C5953]">/</span>
+                        <span className={u.aiGames > 0 ? "text-[#81B64C] font-bold" : "text-[#6E6B66]"}>
+                          {u.aiGames}
+                        </span>
+                      </td>
                       <td className="py-2 px-2">
                         {u.online ? (
                           <span className="text-[#81B64C] font-bold capitalize">● {u.activity}</span>
@@ -1544,7 +1848,7 @@ export function AdminDashboard() {
                   ))}
                   {filteredUsers.length === 0 && (
                     <tr>
-                      <td colSpan={7} className="py-6 text-center text-[#9B9892]">
+                      <td colSpan={8} className="py-6 text-center text-[#9B9892]">
                         No users match this filter.
                       </td>
                     </tr>
@@ -1557,12 +1861,46 @@ export function AdminDashboard() {
 
         {/* MATCHES TAB */}
         {activeTab === "matches" && data && (
-          <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4">
+          <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="relative flex-1 min-w-[200px] max-w-[340px]">
+                <Search className="w-3.5 h-3.5 text-[#9B9892] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="search"
+                  value={matchSearch}
+                  onChange={(e) => setMatchSearch(e.target.value)}
+                  placeholder="Search player, Zilla, or room code..."
+                  className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#1A1815] border border-[#3A3833] text-xs text-white focus:outline-none focus:border-[#81B64C]"
+                />
+              </div>
+
+              <div className="flex items-center gap-1 flex-wrap">
+                {([
+                  { id: "all" as const, label: "All", activeCls: "bg-[#81B64C] text-white" },
+                  { id: "friend" as const, label: `Friend Link (${data.matchModes.friend.matches})`, activeCls: "bg-[#A855F7] text-white" },
+                  { id: "queue" as const, label: `Random PvP (${data.matchModes.randomHuman.matches})`, activeCls: "bg-[#60A5FA] text-[#0B1220]" },
+                  { id: "ai" as const, label: `AI Bot (${data.matchModes.ai.matches})`, activeCls: "bg-[#81B64C] text-white" },
+                ]).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setMatchModeFilter(f.id)}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
+                      matchModeFilter === f.id ? f.activeCls : "bg-[#201E1B] text-[#BABABA] hover:text-white"
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div className="overflow-x-auto dabaru-scroll rounded-lg border border-[#3A3833] bg-[#201E1B]">
               <table className="w-full text-left border-collapse text-xs">
                 <thead className="bg-[#262421] border-b border-[#3A3833] text-[10px] uppercase tracking-wider text-[#BABABA]">
                   <tr>
-                    <th className="py-2 px-3">Player</th>
+                    <th className="py-2 px-3">Source</th>
+                    <th className="py-2 px-2">Player</th>
                     <th className="py-2 px-2">Opponent</th>
                     <th className="py-2 px-2">Mode</th>
                     <th className="py-2 px-2">Result</th>
@@ -1572,9 +1910,28 @@ export function AdminDashboard() {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.recentMatches.map((m) => (
+                  {filteredMatches.map((m) => (
                     <tr key={m.id} className="border-b border-[#302E2B] last:border-b-0 hover:bg-[#2B2926]">
-                      <td className="py-2 px-3">
+                      <td className="py-2 px-3 whitespace-nowrap">
+                        {m.matchMode === "friend" ? (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#A855F7]/20 border border-[#A855F7]/35 text-[#D8B4FE] text-[10px] font-bold">
+                            <Link2 className="w-3 h-3" />
+                            <span>Friend</span>
+                            {m.roomId && (
+                              <span className="font-mono text-[9px] text-[#C084FC] opacity-90">{m.roomId}</span>
+                            )}
+                          </span>
+                        ) : m.matchMode === "queue" ? (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#60A5FA]/15 border border-[#60A5FA]/35 text-[#93C5FD] text-[10px] font-bold">
+                            Random PvP
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#383531] text-[#BABABA] text-[10px] font-bold">
+                            AI Bot
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-2 px-2">
                         <span className="font-bold text-white">{m.playerName}</span>{" "}
                         <span className="text-[#9B9892]">({m.playerZilla})</span>
                       </td>
@@ -1582,11 +1939,6 @@ export function AdminDashboard() {
                         <span className="text-[#E5E3DE]">{m.opponentName}</span>
                         {m.opponentZilla && (
                           <span className="ml-1 text-[#9B9892]">({m.opponentZilla})</span>
-                        )}
-                        {m.isAI && (
-                          <span className="ml-1 px-1.5 py-0.5 rounded bg-[#383531] text-[9px] font-bold text-[#BABABA]">
-                            AI
-                          </span>
                         )}
                       </td>
                       <td className="py-2 px-2 font-mono text-[#F5B731]">{m.timeControl}</td>
@@ -1613,10 +1965,12 @@ export function AdminDashboard() {
                       <td className="py-2 px-3 text-right font-mono text-[#9B9892]">{timeAgo(m.createdAt)}</td>
                     </tr>
                   ))}
-                  {data.recentMatches.length === 0 && (
+                  {filteredMatches.length === 0 && (
                     <tr>
-                      <td colSpan={7} className="py-6 text-center text-[#9B9892]">
-                        No matches recorded yet.
+                      <td colSpan={8} className="py-6 text-center text-[#9B9892]">
+                        {matchModeFilter === "all" && !matchSearch
+                          ? "No matches recorded yet."
+                          : "No matches match this filter."}
                       </td>
                     </tr>
                   )}

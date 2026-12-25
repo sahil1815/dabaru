@@ -54,6 +54,7 @@ export async function POST(req: NextRequest) {
       await conn.query("DELETE FROM matches");
       await conn.query("DELETE FROM ticker_events");
       await conn.query("DELETE FROM live_rooms");
+      await conn.query("DELETE FROM friend_room_logs");
       await conn.query("DELETE FROM active_sessions");
       await conn.query("DELETE FROM players");
       await conn.query("DELETE FROM auth_sessions WHERE role = 'user'");

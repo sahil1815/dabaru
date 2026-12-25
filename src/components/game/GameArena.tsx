@@ -45,6 +45,7 @@ import {
   extractRoomCode,
   matchmakingProvider,
   type FriendRoomPreview,
+  type MatchMode,
   type PlayerSummary,
 } from "@/lib/matchmaking";
 import { soundEngine } from "@/lib/soundEngine";
@@ -197,6 +198,7 @@ export function GameArena() {
   const playerColorRef = useRef<Color>("w");
   const opponentRef = useRef<PlayerSummary | null>(null);
   const isHumanMatchRef = useRef(false);
+  const activeMatchModeRef = useRef<MatchMode>("ai");
   const activeTcRef = useRef<TimeControlId>("1+0");
   const movesCountRef = useRef(0);
   const phaseRef = useRef<GamePhase>("idle");
@@ -432,6 +434,7 @@ export function GameArena() {
             movesCount: chessRef.current.history().length,
             finalFen: chessRef.current.fen(),
             isAI: opp?.isAI ?? true,
+            matchMode: activeMatchModeRef.current,
           }
         ),
         new Promise<void>((resolve) => window.setTimeout(resolve, 850)),
@@ -633,6 +636,7 @@ export function GameArena() {
       timeControl: TimeControlId;
       opponent: PlayerSummary;
       isHuman: boolean;
+      matchMode?: MatchMode;
     }) => {
       const tcCfg = TIME_CONTROLS[params.timeControl];
       chessRef.current = new Chess();
@@ -658,6 +662,7 @@ export function GameArena() {
       playerColorRef.current = params.playerColor;
       opponentRef.current = params.opponent;
       isHumanMatchRef.current = params.isHuman;
+      activeMatchModeRef.current = params.matchMode ?? (params.isHuman ? "queue" : "ai");
       activeTcRef.current = params.timeControl;
       movesCountRef.current = 0;
       phaseRef.current = "playing";

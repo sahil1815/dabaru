@@ -107,9 +107,31 @@ export async function GET() {
     const [roomRows] = await pool.query<RowDataPacket[]>(
       `SELECT
          SUM(CASE WHEN status = 'playing' THEN 1 ELSE 0 END) AS playing_rooms,
+         SUM(CASE WHEN status = 'playing' AND mode = 'queue' THEN 1 ELSE 0 END) AS playing_queue_rooms,
+         SUM(CASE WHEN status = 'playing' AND mode = 'friend' THEN 1 ELSE 0 END) AS playing_friend_rooms,
          SUM(CASE WHEN status = 'waiting' AND mode = 'friend' AND updated_at >= (NOW() - INTERVAL 30 MINUTE) THEN 1 ELSE 0 END) AS waiting_friend
        FROM live_rooms`
     );
+
+    // 2b. Persistent friend room link funnel
+    const [frlRows] = await pool.query<RowDataPacket[]>(
+      `SELECT
+         COUNT(*) AS rooms_created,
+         SUM(CASE WHEN DATE(DATE_ADD(created_at, INTERVAL 6 HOUR)) = ? THEN 1 ELSE 0 END) AS rooms_created_today,
+         SUM(CASE WHEN status IN ('joined','completed') THEN 1 ELSE 0 END) AS rooms_joined,
+         SUM(CASE WHEN status IN ('joined','completed') AND DATE(DATE_ADD(COALESCE(joined_at, created_at), INTERVAL 6 HOUR)) = ? THEN 1 ELSE 0 END) AS rooms_joined_today,
+         SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS rooms_completed,
+         SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END) AS rooms_cancelled
+       FROM friend_room_logs`,
+      [todayBst, todayBst]
+    );
+    const frl = frlRows[0] ?? {};
+    const friendRoomsCreated = Number(frl.rooms_created ?? 0);
+    const friendRoomsCreatedToday = Number(frl.rooms_created_today ?? 0);
+    const friendRoomsJoined = Number(frl.rooms_joined ?? 0);
+    const friendRoomsJoinedToday = Number(frl.rooms_joined_today ?? 0);
+    const friendRoomsCompleted = Number(frl.rooms_completed ?? 0);
+    const friendRoomsCancelled = Number(frl.rooms_cancelled ?? 0);
 
     // 3. Full players table stats (no LIMIT 200 bias!)
     const [pStatsRows] = await pool.query<RowDataPacket[]>(
@@ -164,10 +186,19 @@ export async function GET() {
        LIMIT 200`
     );
 
-    // 4. All matches for accurate BST peak-time, playtime, time controls, PvP/AI & outcomes
+    const [playerLookupRows] = await pool.query<RowDataPacket[]>(
+      "SELECT id, username_lower FROM players"
+    );
+    const usernameToPlayerId = new Map<string, string>();
+    for (const r of playerLookupRows) {
+      const uname = typeof r.username_lower === "string" ? r.username_lower.trim().toLowerCase() : "";
+      if (uname) usernameToPlayerId.set(uname, String(r.id));
+    }
+
+    // 4. All matches for accurate BST peak-time, playtime, time controls, match modes & outcomes
     const [matchRows] = await pool.query<RowDataPacket[]>(
-      `SELECT id, player_id, player_name, player_zilla_id, opponent_name, opponent_zilla_id,
-              is_ai, time_control, outcome, reason, moves_count, personal_delta, zilla_delta, created_at
+      `SELECT id, room_id, player_id, player_name, player_zilla_id, opponent_id, opponent_name, opponent_zilla_id,
+              is_ai, match_mode, time_control, outcome, reason, moves_count, personal_delta, zilla_delta, created_at
        FROM matches
        ORDER BY id DESC`
     );
@@ -177,6 +208,8 @@ export async function GET() {
       label: formatHourLabel(hour),
       matches: 0,
       humanMatches: 0,
+      queueMatches: 0,
+      friendMatches: 0,
       aiMatches: 0,
       playSeconds: 0,
     }));
@@ -208,6 +241,9 @@ export async function GET() {
           date,
           label: date.slice(5),
           matches: 0,
+          friendMatches: 0,
+          queueMatches: 0,
+          aiMatches: 0,
           newUsers: newUsersByDate.get(date) ?? 0,
           playSeconds: 0,
         },
@@ -223,15 +259,17 @@ export async function GET() {
         matches: number;
         matchesToday: number;
         humanMatches: number;
+        queueMatches: number;
+        friendMatches: number;
         aiMatches: number;
         playSeconds: number;
         movesSum: number;
       }
     > = {
-      "1+0": { id: "1+0", label: "1+0", modeName: TIME_CONTROLS["1+0"].modeName, matches: 0, matchesToday: 0, humanMatches: 0, aiMatches: 0, playSeconds: 0, movesSum: 0 },
-      "3+0": { id: "3+0", label: "3+0", modeName: TIME_CONTROLS["3+0"].modeName, matches: 0, matchesToday: 0, humanMatches: 0, aiMatches: 0, playSeconds: 0, movesSum: 0 },
-      "5+0": { id: "5+0", label: "5+0", modeName: TIME_CONTROLS["5+0"].modeName, matches: 0, matchesToday: 0, humanMatches: 0, aiMatches: 0, playSeconds: 0, movesSum: 0 },
-      "10+0": { id: "10+0", label: "10+0", modeName: TIME_CONTROLS["10+0"].modeName, matches: 0, matchesToday: 0, humanMatches: 0, aiMatches: 0, playSeconds: 0, movesSum: 0 },
+      "1+0": { id: "1+0", label: "1+0", modeName: TIME_CONTROLS["1+0"].modeName, matches: 0, matchesToday: 0, humanMatches: 0, queueMatches: 0, friendMatches: 0, aiMatches: 0, playSeconds: 0, movesSum: 0 },
+      "3+0": { id: "3+0", label: "3+0", modeName: TIME_CONTROLS["3+0"].modeName, matches: 0, matchesToday: 0, humanMatches: 0, queueMatches: 0, friendMatches: 0, aiMatches: 0, playSeconds: 0, movesSum: 0 },
+      "5+0": { id: "5+0", label: "5+0", modeName: TIME_CONTROLS["5+0"].modeName, matches: 0, matchesToday: 0, humanMatches: 0, queueMatches: 0, friendMatches: 0, aiMatches: 0, playSeconds: 0, movesSum: 0 },
+      "10+0": { id: "10+0", label: "10+0", modeName: TIME_CONTROLS["10+0"].modeName, matches: 0, matchesToday: 0, humanMatches: 0, queueMatches: 0, friendMatches: 0, aiMatches: 0, playSeconds: 0, movesSum: 0 },
     };
 
     const districtMatchStats = new Map<string, { playSeconds: number; humanGames: number; aiGames: number }>();
@@ -247,6 +285,20 @@ export async function GET() {
     let humanMovesSum = 0;
     const humanOutcomes: OutcomeCounters = { checkmate: 0, resign: 0, timeout: 0, draw: 0, other: 0 };
 
+    let friendMatches = 0;
+    let friendMatchesToday = 0;
+    let friendPlaySeconds = 0;
+    let friendMovesSum = 0;
+    const friendOutcomes: OutcomeCounters = { checkmate: 0, resign: 0, timeout: 0, draw: 0, other: 0 };
+    const friendPlayers = new Set<string>();
+
+    let queueMatches = 0;
+    let queueMatchesToday = 0;
+    let queuePlaySeconds = 0;
+    let queueMovesSum = 0;
+    const queueOutcomes: OutcomeCounters = { checkmate: 0, resign: 0, timeout: 0, draw: 0, other: 0 };
+    const queuePlayers = new Set<string>();
+
     let aiMatches = 0;
     let aiMatchesToday = 0;
     let aiPlaySeconds = 0;
@@ -255,15 +307,76 @@ export async function GET() {
     let aiHumanLosses = 0;
     let aiHumanDraws = 0;
     const aiOutcomes: OutcomeCounters = { checkmate: 0, resign: 0, timeout: 0, draw: 0, other: 0 };
+    const aiPlayers = new Set<string>();
+    const randomAllPlayers = new Set<string>();
+
+    const playerModeCounts = new Map<
+      string,
+      { friendGames: number; randomHumanGames: number; aiGames: number }
+    >();
+    const addPlayerModeCount = (pid: string, mode: "friend" | "queue" | "ai") => {
+      if (!pid) return;
+      const cur = playerModeCounts.get(pid) ?? { friendGames: 0, randomHumanGames: 0, aiGames: 0 };
+      if (mode === "friend") cur.friendGames += 1;
+      else if (mode === "queue") cur.randomHumanGames += 1;
+      else cur.aiGames += 1;
+      playerModeCounts.set(pid, cur);
+    };
 
     const outcomes: OutcomeCounters = { checkmate: 0, resign: 0, timeout: 0, draw: 0, other: 0 };
     const outcomeMoves = { checkmate: 0, resign: 0, timeout: 0, draw: 0, other: 0 };
+
+    type FormattedMatch = {
+      id: number;
+      roomId: string | null;
+      matchMode: "ai" | "queue" | "friend";
+      playerName: string;
+      playerZilla: string;
+      opponentName: string;
+      opponentZilla: string | null;
+      isAI: boolean;
+      timeControl: string;
+      outcome: string;
+      reason: string;
+      movesCount: number;
+      personalDelta: number;
+      zillaDelta: number;
+      createdAt: string;
+    };
+    const recentMatchesList: FormattedMatch[] = [];
+    const recentFriendMatchesList: FormattedMatch[] = [];
+    const recentQueueMatchesList: FormattedMatch[] = [];
 
     for (const m of matchRows) {
       const created = new Date(m.created_at);
       const parts = getDhakaParts(created);
       const isToday = parts.dateStr === todayBst;
       const isAI = Number(m.is_ai) === 1;
+      const rawRoomId = m.room_id ? String(m.room_id).trim().toUpperCase() : "";
+      const rawMode = typeof m.match_mode === "string" ? m.match_mode : "";
+      const matchMode: "ai" | "queue" | "friend" = isAI
+        ? "ai"
+        : rawMode === "friend"
+          ? "friend"
+          : rawMode === "queue"
+            ? "queue"
+            : rawRoomId.startsWith("FRIEND-") || rawRoomId.length === 6
+              ? "friend"
+              : "queue";
+
+      const pId = String(m.player_id || "");
+      const oppNameRaw = String(m.opponent_name || "");
+      const oppKey = !isAI
+        ? (m.opponent_id
+            ? String(m.opponent_id)
+            : usernameToPlayerId.get(oppNameRaw.trim().toLowerCase()) || `name:${oppNameRaw.trim().toLowerCase()}`)
+        : "";
+      const resolvedOppPlayerId = !isAI
+        ? (m.opponent_id
+            ? String(m.opponent_id)
+            : usernameToPlayerId.get(oppNameRaw.trim().toLowerCase()) || "")
+        : "";
+
       const tc = normalizeTimeControl(m.time_control);
       const moves = Math.max(0, Number(m.moves_count ?? 0));
       const reason = String(m.reason || "");
@@ -281,8 +394,14 @@ export async function GET() {
       const tb = tcBuckets[tc];
       tb.matches += 1;
       if (isToday) tb.matchesToday += 1;
-      if (isAI) tb.aiMatches += 1;
-      else tb.humanMatches += 1;
+      if (matchMode === "ai") tb.aiMatches += 1;
+      else if (matchMode === "friend") {
+        tb.humanMatches += 1;
+        tb.friendMatches += 1;
+      } else {
+        tb.humanMatches += 1;
+        tb.queueMatches += 1;
+      }
       tb.playSeconds += durationSec;
       tb.movesSum += moves;
 
@@ -295,8 +414,8 @@ export async function GET() {
       outcomes[outcomeKey] += 1;
       outcomeMoves[outcomeKey] += moves;
 
-      // PvP vs AI stats
-      if (isAI) {
+      // Per-mode stats & unique player sets
+      if (matchMode === "ai") {
         aiMatches += 1;
         if (isToday) aiMatchesToday += 1;
         aiPlaySeconds += durationSec;
@@ -305,19 +424,64 @@ export async function GET() {
         if (m.outcome === "win") aiHumanWins += 1;
         else if (m.outcome === "loss") aiHumanLosses += 1;
         else aiHumanDraws += 1;
+        if (pId) {
+          aiPlayers.add(pId);
+          randomAllPlayers.add(pId);
+          addPlayerModeCount(pId, "ai");
+        }
       } else {
         humanMatches += 1;
         if (isToday) humanMatchesToday += 1;
         humanPlaySeconds += durationSec;
         humanMovesSum += moves;
         humanOutcomes[outcomeKey] += 1;
+
+        if (matchMode === "friend") {
+          friendMatches += 1;
+          if (isToday) friendMatchesToday += 1;
+          friendPlaySeconds += durationSec;
+          friendMovesSum += moves;
+          friendOutcomes[outcomeKey] += 1;
+          if (pId) {
+            friendPlayers.add(pId);
+            addPlayerModeCount(pId, "friend");
+          }
+          if (oppKey) friendPlayers.add(oppKey);
+          if (resolvedOppPlayerId && resolvedOppPlayerId !== pId) {
+            addPlayerModeCount(resolvedOppPlayerId, "friend");
+          }
+        } else {
+          queueMatches += 1;
+          if (isToday) queueMatchesToday += 1;
+          queuePlaySeconds += durationSec;
+          queueMovesSum += moves;
+          queueOutcomes[outcomeKey] += 1;
+          if (pId) {
+            queuePlayers.add(pId);
+            randomAllPlayers.add(pId);
+            addPlayerModeCount(pId, "queue");
+          }
+          if (oppKey) {
+            queuePlayers.add(oppKey);
+            randomAllPlayers.add(oppKey);
+          }
+          if (resolvedOppPlayerId && resolvedOppPlayerId !== pId) {
+            addPlayerModeCount(resolvedOppPlayerId, "queue");
+          }
+        }
       }
 
       // Timing buckets
       hourly[parts.hour].matches += 1;
       hourly[parts.hour].playSeconds += durationSec;
-      if (isAI) hourly[parts.hour].aiMatches += 1;
-      else hourly[parts.hour].humanMatches += 1;
+      if (matchMode === "ai") hourly[parts.hour].aiMatches += 1;
+      else if (matchMode === "friend") {
+        hourly[parts.hour].humanMatches += 1;
+        hourly[parts.hour].friendMatches += 1;
+      } else {
+        hourly[parts.hour].humanMatches += 1;
+        hourly[parts.hour].queueMatches += 1;
+      }
 
       const tod = timeOfDay[getTimeOfDayBucketIdx(parts.hour)];
       tod.matches += 1;
@@ -330,6 +494,38 @@ export async function GET() {
       if (dBucket) {
         dBucket.matches += 1;
         dBucket.playSeconds += durationSec;
+        if (matchMode === "friend") dBucket.friendMatches += 1;
+        else if (matchMode === "queue") dBucket.queueMatches += 1;
+        else dBucket.aiMatches += 1;
+      }
+
+      // Collect recent match slices
+      const needGeneral = recentMatchesList.length < 100;
+      const needFriend = matchMode === "friend" && recentFriendMatchesList.length < 50;
+      const needQueue = matchMode === "queue" && recentQueueMatchesList.length < 50;
+      if (needGeneral || needFriend || needQueue) {
+        const oppZillaId = String(m.opponent_zilla_id || "");
+        const opponentZilla = isAI || !DISTRICT_MAP[oppZillaId] ? null : DISTRICT_MAP[oppZillaId].name;
+        const formatted: FormattedMatch = {
+          id: Number(m.id),
+          roomId: rawRoomId || null,
+          matchMode,
+          playerName: String(m.player_name),
+          playerZilla: getDistrictById(String(m.player_zilla_id)).name,
+          opponentName: oppNameRaw,
+          opponentZilla,
+          isAI,
+          timeControl: String(m.time_control),
+          outcome: String(m.outcome),
+          reason,
+          movesCount: moves,
+          personalDelta: Number(m.personal_delta ?? 0),
+          zillaDelta: Number(m.zilla_delta ?? 0),
+          createdAt: created.toISOString(),
+        };
+        if (needGeneral) recentMatchesList.push(formatted);
+        if (needFriend) recentFriendMatchesList.push(formatted);
+        if (needQueue) recentQueueMatchesList.push(formatted);
       }
 
       // Per-district playtime & PvP/AI game counts
@@ -367,6 +563,8 @@ export async function GET() {
             matches: b.matches,
             matchesToday: b.matchesToday,
             humanMatches: b.humanMatches,
+            queueMatches: b.queueMatches,
+            friendMatches: b.friendMatches,
             aiMatches: b.aiMatches,
             playSeconds: b.playSeconds,
             avgMoves: b.matches > 0 ? Math.round((b.movesSum / b.matches) * 10) / 10 : 0,
@@ -485,6 +683,19 @@ export async function GET() {
     const avgAiRating = Math.round(Number(pStats.avg_ai_rating ?? 350));
     const avgElo = Math.round(Number(pStats.avg_elo ?? 1200));
     const newUsersToday = newUsersByDate.get(todayBst) ?? 0;
+    const activeQueueRooms = Number(roomRows[0]?.playing_queue_rooms ?? 0);
+    const activeFriendRooms = Number(roomRows[0]?.playing_friend_rooms ?? 0);
+    const waitingFriendRooms = Number(roomRows[0]?.waiting_friend ?? 0);
+
+    // Defensive consistency guard in case any friend room completed before room logging deployed
+    const effectiveFriendRoomsCompleted = Math.max(friendRoomsCompleted, friendMatches);
+    const effectiveFriendRoomsJoined = Math.max(friendRoomsJoined, friendMatches);
+    const effectiveFriendRoomsCreated = Math.max(friendRoomsCreated, effectiveFriendRoomsJoined);
+    const effectiveFriendRoomsJoinedToday = Math.max(friendRoomsJoinedToday, friendMatchesToday);
+    const effectiveFriendRoomsCreatedToday = Math.max(
+      friendRoomsCreatedToday,
+      effectiveFriendRoomsJoinedToday
+    );
 
     return NextResponse.json({
       ok: true,
@@ -496,7 +707,9 @@ export async function GET() {
         searchingNow,
         lobbyNow,
         activeLiveRooms: Number(roomRows[0]?.playing_rooms ?? 0),
-        waitingFriendRooms: Number(roomRows[0]?.waiting_friend ?? 0),
+        activeQueueRooms,
+        activeFriendRooms,
+        waitingFriendRooms,
       },
       usersSummary: {
         totalUsers,
@@ -528,6 +741,8 @@ export async function GET() {
         totalMatches,
         matchesToday,
         humanMatches,
+        friendMatches,
+        queueMatches,
         aiMatches,
         bulletMatches,
         blitzMatches,
@@ -543,6 +758,59 @@ export async function GET() {
         districtsActivated,
       },
       byTimeControl,
+      matchModes: {
+        friend: {
+          matches: friendMatches,
+          matchesToday: friendMatchesToday,
+          uniquePlayers: friendPlayers.size,
+          playSeconds: friendPlaySeconds,
+          avgMoves: friendMatches > 0 ? Math.round((friendMovesSum / friendMatches) * 10) / 10 : 0,
+          sharePct: pct(friendMatches, totalMatches),
+          pvpSharePct: pct(friendMatches, humanMatches),
+          outcomes: friendOutcomes,
+          roomsCreated: effectiveFriendRoomsCreated,
+          roomsCreatedToday: effectiveFriendRoomsCreatedToday,
+          roomsJoined: effectiveFriendRoomsJoined,
+          roomsJoinedToday: effectiveFriendRoomsJoinedToday,
+          roomsCompleted: effectiveFriendRoomsCompleted,
+          roomsCancelled: friendRoomsCancelled,
+          joinRatePct: pct(effectiveFriendRoomsJoined, effectiveFriendRoomsCreated),
+          activePlayingRooms: activeFriendRooms,
+          waitingRooms: waitingFriendRooms,
+        },
+        randomHuman: {
+          matches: queueMatches,
+          matchesToday: queueMatchesToday,
+          uniquePlayers: queuePlayers.size,
+          playSeconds: queuePlaySeconds,
+          avgMoves: queueMatches > 0 ? Math.round((queueMovesSum / queueMatches) * 10) / 10 : 0,
+          sharePct: pct(queueMatches, totalMatches),
+          pvpSharePct: pct(queueMatches, humanMatches),
+          outcomes: queueOutcomes,
+          activePlayingRooms: activeQueueRooms,
+        },
+        ai: {
+          matches: aiMatches,
+          matchesToday: aiMatchesToday,
+          uniquePlayers: aiPlayers.size,
+          playSeconds: aiPlaySeconds,
+          avgMoves: aiMatches > 0 ? Math.round((aiMovesSum / aiMatches) * 10) / 10 : 0,
+          sharePct: pct(aiMatches, totalMatches),
+          humanWins: aiHumanWins,
+          humanLosses: aiHumanLosses,
+          humanDraws: aiHumanDraws,
+          humanWinRate: pct(aiHumanWins, aiMatches),
+          avgAiRating,
+          outcomes: aiOutcomes,
+        },
+        randomTotal: {
+          matches: queueMatches + aiMatches,
+          matchesToday: queueMatchesToday + aiMatchesToday,
+          uniquePlayers: randomAllPlayers.size,
+          playSeconds: queuePlaySeconds + aiPlaySeconds,
+          sharePct: pct(queueMatches + aiMatches, totalMatches),
+        },
+      },
       pvpVsAi: {
         human: {
           matches: humanMatches,
@@ -589,6 +857,7 @@ export async function GET() {
         const wins = Number(p.wins ?? 0);
         const losses = Number(p.losses ?? 0);
         const draws = Number(p.draws ?? 0);
+        const mc = playerModeCounts.get(String(p.id)) ?? { friendGames: 0, randomHumanGames: 0, aiGames: 0 };
         return {
           id: String(p.id),
           nickname: String(p.nickname),
@@ -601,6 +870,9 @@ export async function GET() {
           losses,
           draws,
           totalGames: wins + losses + draws,
+          friendGames: mc.friendGames,
+          randomHumanGames: mc.randomHumanGames,
+          aiGames: mc.aiGames,
           winStreak: Number(p.win_streak ?? 0),
           bestStreak: Number(p.best_streak ?? 0),
         };
@@ -608,6 +880,7 @@ export async function GET() {
       users: playerRows.map((p) => {
         const d = getDistrictById(String(p.zilla_id));
         const act = onlinePlayerMap.get(String(p.id)) ?? null;
+        const mc = playerModeCounts.get(String(p.id)) ?? { friendGames: 0, randomHumanGames: 0, aiGames: 0 };
         return {
           id: String(p.id),
           nickname: String(p.nickname),
@@ -619,6 +892,9 @@ export async function GET() {
           wins: Number(p.wins),
           losses: Number(p.losses),
           draws: Number(p.draws),
+          friendGames: mc.friendGames,
+          randomHumanGames: mc.randomHumanGames,
+          aiGames: mc.aiGames,
           winStreak: Number(p.win_streak),
           bestStreak: Number(p.best_streak),
           online: Boolean(act),
@@ -627,26 +903,9 @@ export async function GET() {
           lastSeen: new Date(p.last_seen || p.created_at).toISOString(),
         };
       }),
-      recentMatches: matchRows.slice(0, 40).map((m) => {
-        const isAI = Number(m.is_ai) === 1;
-        const oppZillaId = String(m.opponent_zilla_id || "");
-        const opponentZilla = isAI || !DISTRICT_MAP[oppZillaId] ? null : DISTRICT_MAP[oppZillaId].name;
-        return {
-          id: Number(m.id),
-          playerName: String(m.player_name),
-          playerZilla: getDistrictById(String(m.player_zilla_id)).name,
-          opponentName: String(m.opponent_name),
-          opponentZilla,
-          isAI,
-          timeControl: String(m.time_control),
-          outcome: String(m.outcome),
-          reason: String(m.reason),
-          movesCount: Number(m.moves_count ?? 0),
-          personalDelta: Number(m.personal_delta ?? 0),
-          zillaDelta: Number(m.zilla_delta ?? 0),
-          createdAt: new Date(m.created_at).toISOString(),
-        };
-      }),
+      recentMatches: recentMatchesList,
+      recentFriendMatches: recentFriendMatchesList,
+      recentQueueMatches: recentQueueMatchesList,
     });
   } catch (err) {
     console.error("[/api/admin/overview] error:", err);

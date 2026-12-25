@@ -21,12 +21,15 @@ export interface PlayerSummary {
   isAI: boolean;
 }
 
+export type MatchMode = "ai" | "queue" | "friend";
+
 export interface MatchFoundPayload {
   roomId: string;
   playerColor: Color;
   timeControl: TimeControlId;
   opponent: PlayerSummary;
   isHuman: boolean;
+  matchMode: MatchMode;
 }
 
 export interface RemoteMovePayload {
@@ -445,6 +448,7 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
                 timeControl,
                 opponent: { ...data.opponent, isAI: false },
                 isHuman: true,
+                matchMode: "queue",
               });
               return;
             }
@@ -475,6 +479,7 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
                       timeControl,
                       opponent: { ...pd.opponent, isAI: false },
                       isHuman: true,
+                      matchMode: "queue",
                     });
                   }
                 } catch {
@@ -506,6 +511,7 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
             timeControl,
             opponent: rival,
             isHuman: false,
+            matchMode: "ai",
           });
         }, queueWindowMs)
       );
@@ -608,6 +614,7 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
               timeControl: data.timeControl ?? timeControl,
               opponent: { ...data.opponent, isAI: false },
               isHuman: true,
+              matchMode: "friend",
             });
           } else if (!settled && data.status === "ended") {
             settled = true;
@@ -678,6 +685,7 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
             timeControl: data.timeControl ?? "1+0",
             opponent: { ...data.opponent, isAI: false },
             isHuman: true,
+            matchMode: "friend",
           },
         };
       }
