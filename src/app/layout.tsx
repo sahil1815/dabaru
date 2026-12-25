@@ -1,26 +1,30 @@
 import type { Metadata, Viewport } from "next";
-import { Plus_Jakarta_Sans, Hind_Siliguri, JetBrains_Mono } from "next/font/google";
+import { Oxanium, Exo_2, Hind_Siliguri, JetBrains_Mono } from "next/font/google";
 import { DomainRedirectGuard } from "@/components/DomainRedirectGuard";
 import "./globals.css";
 
-const jakarta = Plus_Jakarta_Sans({
+const oxanium = Oxanium({
   subsets: ["latin"],
-  variable: "--font-jakarta",
-  weight: ["400", "500", "600", "700", "800"],
+  variable: "--font-oxanium",
+  display: "swap",
+});
+
+const exo2 = Exo_2({
+  subsets: ["latin"],
+  variable: "--font-exo2",
   display: "swap",
 });
 
 const hindSiliguri = Hind_Siliguri({
   subsets: ["bengali", "latin"],
-  variable: "--font-bangla",
+  variable: "--font-hind",
   weight: ["400", "500", "600", "700"],
   display: "swap",
 });
 
 const jetbrains = JetBrains_Mono({
   subsets: ["latin"],
-  variable: "--font-mono",
-  weight: ["500", "600", "700"],
+  variable: "--font-jetbrains",
   display: "swap",
 });
 
@@ -72,7 +76,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${jakarta.variable} ${hindSiliguri.variable} ${jetbrains.variable}`}
+      className={`${oxanium.variable} ${exo2.variable} ${hindSiliguri.variable} ${jetbrains.variable}`}
     >
       <body className="bg-[#111215] text-[#F5F6F8] antialiased selection:bg-[#22C55E]/30 selection:text-white min-h-dvh overflow-x-hidden">
         <DomainRedirectGuard>{children}</DomainRedirectGuard>

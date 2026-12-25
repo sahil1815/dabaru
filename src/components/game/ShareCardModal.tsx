@@ -157,7 +157,7 @@ export function ShareCardModal({
                   <Swords className="w-4 h-4" />
                 </div>
                 <div>
-                  <div className="font-extrabold text-sm leading-none tracking-tight">
+                  <div className="font-display font-extrabold text-sm leading-none tracking-wide">
                     DABARU <span className="font-bangla text-[#F5B731] font-bold">দাবারু</span>
                   </div>
                   <div className="font-bangla text-[9px] text-[#9096A2] leading-tight mt-0.5">
@@ -183,7 +183,7 @@ export function ShareCardModal({
               >
                 <Trophy className="w-3 h-3" /> {verdict} · {reasonLabel}
               </div>
-              <div className="text-lg sm:text-xl font-black tracking-tight leading-tight">
+              <div className="font-display text-lg sm:text-xl font-black tracking-tight leading-tight">
                 <span className={impact.zillaDelta >= 0 ? "text-[#4ADE80]" : "text-[#FCA5A5]"}>
                   {zillaDeltaText}
                 </span>{" "}

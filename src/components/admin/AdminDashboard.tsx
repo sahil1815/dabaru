@@ -668,7 +668,7 @@ export function AdminDashboard() {
             <Shield className="w-4 h-4 text-white" />
           </div>
           <div className="leading-tight truncate">
-            <div className="font-black text-base text-white">Dabaru Admin</div>
+            <div className="font-display font-black text-base tracking-wide text-white">Dabaru Admin</div>
             <div className="text-[10px] text-[#BABABA]">Live Hostinger MySQL Telemetry · BST (UTC+6)</div>
           </div>
         </div>

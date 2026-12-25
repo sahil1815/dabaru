@@ -1543,7 +1543,7 @@ export function GameArena() {
             <Swords className="w-4 h-4" />
           </div>
           <div className="flex items-baseline gap-1.5 leading-none min-w-0">
-            <span className="font-bold text-sm sm:text-base tracking-tight text-white">
+            <span className="font-display font-bold text-base sm:text-lg tracking-wide text-white">
               Dabaru
             </span>
             <span className="font-bangla text-xs font-medium text-[#9096A2]">
