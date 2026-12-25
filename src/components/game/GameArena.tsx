@@ -8,6 +8,7 @@ import {
   Flag,
   Flame,
   Link2,
+  Mail,
   Map as MapIcon,
   RotateCw,
   Share2,
@@ -1561,7 +1562,11 @@ export function GameArena() {
       )}
 
       {/* Main Responsive Focus-First Arena (Desktop: 2-Column Hero Board + Right Tabbed Panel; Mobile: Clean Tabbed Full-Width Board) */}
-      <main className="flex-1 w-full max-w-[1180px] mx-auto px-0 sm:px-4 pt-1 pb-16 lg:py-4 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] xl:grid-cols-[minmax(0,1fr)_380px] gap-3 lg:gap-6 items-start">
+      <main
+        className={`flex-1 w-full max-w-[1180px] mx-auto px-0 sm:px-4 pt-1 ${
+          isPlaying ? "pb-16" : "pb-3"
+        } lg:py-4 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] xl:grid-cols-[minmax(0,1fr)_380px] gap-3 lg:gap-6 items-start`}
+      >
         {/* MAIN STAGE: Chessboard + Clocks + Compact Action Bar */}
         <section
           className={`flex-col w-full mx-auto ${boardMaxWidthClass} ${
@@ -2129,6 +2134,57 @@ export function GameArena() {
           </div>
         </aside>
       </main>
+
+      {/* Subtle Creator Credit & Contact Footer (hidden during active play to keep the board distraction-free) */}
+      {!isPlaying && (
+        <footer className="bg-[#262421]/90 border-t border-[#3A3833] px-4 pt-3 pb-[calc(4.25rem+env(safe-area-inset-bottom))] lg:py-3 text-[11px] text-[#9B9892]">
+          <div className="max-w-[1180px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
+            <div className="text-center sm:text-left">
+              Built by <span className="font-bold text-[#E5E3DE]">Sanzid Sahil</span> · Dabaru{" "}
+              <span className="font-bangla text-[#F5B731]/90">দাবারু</span>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5">
+              <a
+                href="mailto:sanzid.sahil.999@gmail.com"
+                className="inline-flex items-center gap-1.5 hover:text-white transition-colors"
+              >
+                <Mail className="w-3.5 h-3.5 text-[#81B64C] shrink-0" />
+                <span>sanzid.sahil.999@gmail.com</span>
+              </a>
+              <a
+                href="https://www.facebook.com/sanzidalam.sahil"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 hover:text-white transition-colors"
+              >
+                <svg
+                  className="w-3.5 h-3.5 fill-current text-[#60A5FA] shrink-0"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
+                </svg>
+                <span>Facebook</span>
+              </a>
+              <a
+                href="https://www.linkedin.com/in/md-sanzid-alam-sahil-a95508355/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 hover:text-white transition-colors"
+              >
+                <svg
+                  className="w-3.5 h-3.5 fill-current text-[#60A5FA] shrink-0"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433a2.062 2.062 0 01-2.063-2.065 2.064 2.064 0 112.063 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z" />
+                </svg>
+                <span>LinkedIn</span>
+              </a>
+            </div>
+          </div>
+        </footer>
+      )}
 
       {/* Clean Sticky Mobile Bottom Tab Bar (Arena | Map | Top 64) */}
       <nav
