@@ -107,8 +107,12 @@ export async function POST(req: NextRequest) {
     const body = (await req.json()) as Record<string, unknown>;
     const action = String(body.action || "");
 
-    // Clean up old stale rooms opportunistically (>2 hours old)
-    await pool.query("DELETE FROM live_rooms WHERE updated_at < (NOW() - INTERVAL 120 MINUTE)");
+    // Clean up old stale rooms opportunistically (2% of requests, non-blocking)
+    if (Math.random() < 0.02) {
+      pool
+        .query("DELETE FROM live_rooms WHERE updated_at < (NOW() - INTERVAL 120 MINUTE)")
+        .catch(() => {});
+    }
 
     if (action === "seek") {
       const reqPlayerId = String(body.playerId || "").slice(0, 64);

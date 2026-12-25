@@ -198,7 +198,7 @@ export async function POST(req: NextRequest) {
     }
 
     const [dRows] = await conn.query<DbDistrictRow[]>(
-      "SELECT id, name, bn_name, division, code, elo, wins, losses, draws, prev_rank FROM districts FOR UPDATE"
+      "SELECT id, name, bn_name, division, code, elo, wins, losses, draws, prev_rank FROM districts"
     );
 
     const { sorted: beforeSorted, rankMap: beforeRanks } = computeRanks(dRows);
@@ -275,63 +275,77 @@ export async function POST(req: NextRequest) {
     let afterRows: DbDistrictRow[] = dRows;
 
     if (shouldWriteSharedMatch) {
-      // Single batched UPDATE for prev_rank snapshot (1 round-trip instead of 64!)
-      const toUpdate = beforeSorted.filter((d) => Number(d.prev_rank) !== (beforeRanks.get(d.id) ?? 32));
-      if (toUpdate.length > 0) {
-        const caseParts: string[] = [];
-        const params: Array<string | number> = [];
-        const ids: string[] = [];
-        for (const d of toUpdate) {
-          const r = beforeRanks.get(d.id) ?? 32;
-          caseParts.push("WHEN ? THEN ?");
-          params.push(d.id, r);
-          ids.push(d.id);
-        }
-        const inPlaceholders = ids.map(() => "?").join(",");
-        params.push(...ids);
-        await conn.query(
-          `UPDATE districts SET prev_rank = CASE id ${caseParts.join(" ")} END WHERE id IN (${inPlaceholders})`,
-          params
-        );
-      }
+      // Lock ONLY the 1–2 affected district rows (sorted alphabetically to avoid deadlocks)
+      const targetIds =
+        !isAI && oZilla && oZilla.id !== pZilla.id
+          ? [pZilla.id, oZilla.id].sort()
+          : [pZilla.id];
+      const inPlaceholders = targetIds.map(() => "?").join(",");
+      const [lockedRows] = await conn.query<DbDistrictRow[]>(
+        `SELECT id, elo, wins, losses, draws FROM districts WHERE id IN (${inPlaceholders}) FOR UPDATE`,
+        targetIds
+      );
+      const lockedById = new Map(lockedRows.map((r) => [String(r.id), r]));
+      const lockedP = lockedById.get(pZilla.id) ?? pZilla;
+      const lockedO = oZilla && oZilla.id !== pZilla.id ? (lockedById.get(oZilla.id) ?? oZilla) : null;
 
-      // Apply ELO & W/L/D to player's Zilla
-      newPlayerZillaElo = Math.max(800, Number(pZilla.elo) + zillaDelta);
+      // Apply ELO, W/L/D & prev_rank snapshot to player's Zilla
+      const pPrevRank = beforeRanks.get(pZilla.id) ?? 32;
+      const pWinInc = outcome === "win" ? 1 : 0;
+      const pLossInc = outcome === "loss" ? 1 : 0;
+      const pDrawInc = outcome === "draw" ? 1 : 0;
+      newPlayerZillaElo = Math.max(800, Number(lockedP.elo) + zillaDelta);
       await conn.query(
         `UPDATE districts
-         SET elo = ?, wins = wins + ?, losses = losses + ?, draws = draws + ?
+         SET elo = ?, wins = wins + ?, losses = losses + ?, draws = draws + ?, prev_rank = ?
          WHERE id = ?`,
-        [
-          newPlayerZillaElo,
-          outcome === "win" ? 1 : 0,
-          outcome === "loss" ? 1 : 0,
-          outcome === "draw" ? 1 : 0,
-          pZilla.id,
-        ]
+        [newPlayerZillaElo, pWinInc, pLossInc, pDrawInc, pPrevRank, pZilla.id]
       );
 
-      // Apply ELO & W/L/D to opponent's Zilla ONLY for real human-vs-human matches
-      if (!isAI && oZilla && oZilla.id !== pZilla.id) {
-        const newOppZillaElo = Math.max(800, Number(oZilla.elo) + oppZillaDelta);
+      // Apply ELO, W/L/D & prev_rank snapshot to opponent's Zilla ONLY for real human-vs-human matches
+      let newOppZillaElo: number | null = null;
+      let oWinInc = 0;
+      let oLossInc = 0;
+      let oDrawInc = 0;
+      let oPrevRank = 32;
+      if (!isAI && oZilla && lockedO && oZilla.id !== pZilla.id) {
+        oPrevRank = beforeRanks.get(oZilla.id) ?? 32;
+        oWinInc = outcome === "loss" ? 1 : 0;
+        oLossInc = outcome === "win" ? 1 : 0;
+        oDrawInc = outcome === "draw" ? 1 : 0;
+        newOppZillaElo = Math.max(800, Number(lockedO.elo) + oppZillaDelta);
         await conn.query(
           `UPDATE districts
-           SET elo = ?, wins = wins + ?, losses = losses + ?, draws = draws + ?
+           SET elo = ?, wins = wins + ?, losses = losses + ?, draws = draws + ?, prev_rank = ?
            WHERE id = ?`,
-          [
-            newOppZillaElo,
-            outcome === "loss" ? 1 : 0,
-            outcome === "win" ? 1 : 0,
-            outcome === "draw" ? 1 : 0,
-            oZilla.id,
-          ]
+          [newOppZillaElo, oWinInc, oLossInc, oDrawInc, oPrevRank, oZilla.id]
         );
       }
 
-      // Recompute ranks after update
-      const [freshRows] = await conn.query<DbDistrictRow[]>(
-        "SELECT id, name, bn_name, division, code, elo, wins, losses, draws, prev_rank FROM districts"
-      );
-      afterRows = freshRows;
+      // Compute updated ranks in memory from the 1–2 modified rows (saves a second full-table read)
+      afterRows = dRows.map((row) => {
+        if (row.id === pZilla.id) {
+          return {
+            ...row,
+            elo: newPlayerZillaElo,
+            wins: Number(lockedP.wins) + pWinInc,
+            losses: Number(lockedP.losses) + pLossInc,
+            draws: Number(lockedP.draws) + pDrawInc,
+            prev_rank: pPrevRank,
+          };
+        }
+        if (oZilla && newOppZillaElo !== null && lockedO && row.id === oZilla.id) {
+          return {
+            ...row,
+            elo: newOppZillaElo,
+            wins: Number(lockedO.wins) + oWinInc,
+            losses: Number(lockedO.losses) + oLossInc,
+            draws: Number(lockedO.draws) + oDrawInc,
+            prev_rank: oPrevRank,
+          };
+        }
+        return row;
+      });
       const { rankMap: afterRanks } = computeRanks(afterRows);
       newRank = afterRanks.get(pZilla.id) ?? oldRank;
 
@@ -410,10 +424,10 @@ export async function POST(req: NextRequest) {
     await conn.commit();
     (globalThis as { __dabaruSharedStateCache?: unknown }).__dabaruSharedStateCache = undefined;
 
-    // Fetch fresh summary to return atomically
-    const [sessionRows] = await pool.query<RowDataPacket[]>(
+    // Fetch fresh summary using the already-held connection (avoids pool exhaustion under concurrent match finishes)
+    const [sessionRows] = await conn.query<RowDataPacket[]>(
       `SELECT zilla_id, COUNT(*) AS cnt FROM active_sessions
-       WHERE last_seen >= (NOW() - INTERVAL 60 SECOND) GROUP BY zilla_id`
+       WHERE last_seen >= (NOW() - INTERVAL 90 SECOND) GROUP BY zilla_id`
     );
     const activeByZilla: Record<string, number> = {};
     for (const r of sessionRows) activeByZilla[String(r.zilla_id)] = Number(r.cnt ?? 0);
@@ -444,10 +458,10 @@ export async function POST(req: NextRequest) {
       };
     }
 
-    const [tickerRows] = await pool.query<DbTickerRow[]>(
+    const [tickerRows] = await conn.query<DbTickerRow[]>(
       "SELECT id, text, type, created_at FROM ticker_events ORDER BY id DESC LIMIT 18"
     );
-    const [mcRows] = await pool.query<RowDataPacket[]>("SELECT COUNT(*) AS cnt FROM matches");
+    const [mcRows] = await conn.query<RowDataPacket[]>("SELECT COUNT(*) AS cnt FROM matches");
 
     return NextResponse.json({
       ok: true,

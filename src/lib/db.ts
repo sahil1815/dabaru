@@ -39,8 +39,8 @@ export function getPool(): Pool {
       globalThis.__dabaruMysqlPool = mysql.createPool({
         uri: dbUrl,
         waitForConnections: true,
-        connectionLimit: 2,
-        maxIdle: 2,
+        connectionLimit: 3,
+        maxIdle: 3,
         idleTimeout: 120_000,
         queueLimit: 0,
         connectTimeout: 10_000,
@@ -55,8 +55,8 @@ export function getPool(): Pool {
         password: process.env.DB_PASSWORD ?? "",
         database: process.env.DB_NAME?.trim(),
         waitForConnections: true,
-        connectionLimit: 2,
-        maxIdle: 2,
+        connectionLimit: 3,
+        maxIdle: 3,
         idleTimeout: 120_000,
         queueLimit: 0,
         connectTimeout: 10_000,
@@ -116,6 +116,25 @@ export async function ensureSchema(): Promise<void> {
 
 async function runSchemaBootstrap(): Promise<void> {
   const pool = getPool();
+
+  // Fast-path: 1 single query verifies all tables & migrated columns exist (avoids ~25 DDL/INFO_SCHEMA queries on cold start)
+  try {
+    const [fast] = await pool.query<RowDataPacket[]>(
+      `SELECT
+         (SELECT COUNT(*) FROM districts) AS d_cnt,
+         (SELECT zilla_changes_used FROM players LIMIT 1) AS p_chk,
+         (SELECT recorded FROM live_rooms LIMIT 1) AS r_chk,
+         (SELECT activity FROM active_sessions LIMIT 1) AS s_chk,
+         (SELECT hit_count FROM rate_limits LIMIT 1) AS rl_chk,
+         (SELECT token_hash FROM auth_sessions LIMIT 1) AS a_chk,
+         (SELECT room_id FROM matches LIMIT 1) AS m_chk`
+    );
+    if (Number(fast[0]?.d_cnt ?? 0) >= DISTRICTS.length) {
+      return;
+    }
+  } catch {
+    // Missing table or column on a fresh DB -> fall through to full idempotent bootstrap
+  }
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS districts (
