@@ -169,29 +169,50 @@ export async function POST(req: NextRequest) {
     // Authoritative locked Zilla from DB — NEVER let match payload override an existing player's district
     const lockedPlayerZillaId = DISTRICT_MAP[player.zilla_id] ? player.zilla_id : playerZillaId;
 
-    // Deduplicate district/match/ticker writes for human 1v1 rooms & verify opponent Zilla from room
+    // Deduplicate district/match/ticker & per-player stats writes for human 1v1 rooms
+    // using recorded as a backwards-compatible bitmask:
+    //   bit 1 = shared match/district/ticker written
+    //   bit 2 = host player's personal stats written
+    //   bit 4 = guest player's personal stats written
     let shouldWriteSharedMatch = true;
+    let alreadyRecordedForPlayer = false;
     let authoritativeOpponentZillaId = opponentZillaId;
+    let authoritativeOpponentElo = opponentElo;
     if (!isAI && rawRoomId && !rawRoomId.startsWith("AI-") && !rawRoomId.startsWith("FRIEND-")) {
       const [roomRows] = await conn.query<RowDataPacket[]>(
-        "SELECT room_id, recorded, host_id, host_zilla_id, guest_id, guest_zilla_id FROM live_rooms WHERE room_id = ? LIMIT 1 FOR UPDATE",
+        "SELECT room_id, recorded, host_id, host_zilla_id, host_elo, guest_id, guest_zilla_id, guest_elo FROM live_rooms WHERE room_id = ? LIMIT 1 FOR UPDATE",
         [rawRoomId]
       );
       if (roomRows.length > 0) {
         const room = roomRows[0];
-        const roomOppZilla =
-          effectivePlayerId === String(room.host_id)
-            ? String(room.guest_zilla_id || "")
-            : String(room.host_zilla_id || "");
+        const isHost = effectivePlayerId === String(room.host_id);
+        const isGuest = effectivePlayerId === String(room.guest_id || "");
+        const playerBit = isHost ? 2 : isGuest ? 4 : 0;
+        const recordedFlags = Number(room.recorded ?? 0);
+
+        const roomOppZilla = isHost
+          ? String(room.guest_zilla_id || "")
+          : String(room.host_zilla_id || "");
         if (DISTRICT_MAP[roomOppZilla]) {
           authoritativeOpponentZillaId = roomOppZilla;
         }
-        if (Number(room.recorded) === 1) {
+        const rawRoomOppElo = isHost ? room.guest_elo : room.host_elo;
+        if (rawRoomOppElo !== null && rawRoomOppElo !== undefined && Number.isFinite(Number(rawRoomOppElo))) {
+          authoritativeOpponentElo = Math.max(
+            MIN_AI_RATING,
+            Math.min(2800, Math.round(Number(rawRoomOppElo)))
+          );
+        }
+
+        if (playerBit !== 0 && (recordedFlags & playerBit) !== 0) {
+          alreadyRecordedForPlayer = true;
           shouldWriteSharedMatch = false;
         } else {
+          shouldWriteSharedMatch = (recordedFlags & 1) === 0;
+          const nextFlags = recordedFlags | 1 | playerBit;
           await conn.query(
-            "UPDATE live_rooms SET status = 'ended', recorded = 1, end_reason = COALESCE(end_reason, ?) WHERE room_id = ?",
-            [reason, rawRoomId]
+            "UPDATE live_rooms SET status = 'ended', recorded = ?, end_reason = COALESCE(end_reason, ?) WHERE room_id = ?",
+            [nextFlags, reason, rawRoomId]
           );
         }
       }
@@ -209,9 +230,7 @@ export async function POST(req: NextRequest) {
 
     const oldRank = beforeRanks.get(pZilla.id) ?? 1;
     const prevStreak = Number(player.win_streak);
-    const nextStreak = outcome === "win" ? prevStreak + 1 : 0;
     const prevBestStreak = Number(player.best_streak);
-    const nextBestStreak = Math.max(prevBestStreak, nextStreak);
     const prevPersonalElo = Number(player.personal_elo);
 
     // Authoritative per-player AI ladder rating from DB (starts at 350; win->500/+100; loss->-50)
@@ -219,60 +238,83 @@ export async function POST(req: NextRequest) {
       MIN_AI_RATING,
       Math.min(MAX_AI_RATING, Number(player.ai_rating ?? INITIAL_AI_RATING))
     );
-    const effectiveOpponentElo = isAI ? currentAiRating : opponentElo;
-    const nextAiRating = isAI ? computeNextAiRating(currentAiRating, outcome) : currentAiRating;
+    const effectiveOpponentElo = isAI ? currentAiRating : authoritativeOpponentElo;
+    const nextAiRating =
+      alreadyRecordedForPlayer || !isAI
+        ? currentAiRating
+        : computeNextAiRating(currentAiRating, outcome);
 
-    const personalDelta = calculatePersonalEloDeltaForMatch(
-      prevPersonalElo,
-      effectiveOpponentElo,
-      outcome,
-      Boolean(isAI)
-    );
-    const newPersonalElo = Math.max(400, prevPersonalElo + personalDelta);
-
-    const zillaDelta = isSameZillaMatch
-      ? 0
-      : calculateZillaEloDelta(
-          Number(pZilla.elo),
-          oZilla ? Number(oZilla.elo) : effectiveOpponentElo,
-          outcome,
-          nextStreak
-        );
-    const oppZillaDelta = isSameZillaMatch
-      ? 0
-      : oZilla
-        ? outcome === "win"
-          ? -Math.max(4, Math.round(zillaDelta * 0.65))
-          : outcome === "loss"
-            ? Math.max(5, Math.round(Math.abs(zillaDelta) * 0.8))
-            : -zillaDelta
+    const nextStreak = alreadyRecordedForPlayer
+      ? prevStreak
+      : outcome === "win"
+        ? prevStreak + 1
         : 0;
+    const nextBestStreak = alreadyRecordedForPlayer
+      ? prevBestStreak
+      : Math.max(prevBestStreak, nextStreak);
+
+    const personalDelta = alreadyRecordedForPlayer
+      ? 0
+      : calculatePersonalEloDeltaForMatch(
+          prevPersonalElo,
+          effectiveOpponentElo,
+          outcome,
+          Boolean(isAI)
+        );
+    const newPersonalElo = alreadyRecordedForPlayer
+      ? prevPersonalElo
+      : Math.max(400, prevPersonalElo + personalDelta);
+
+    const zillaDelta =
+      alreadyRecordedForPlayer || isSameZillaMatch
+        ? 0
+        : calculateZillaEloDelta(
+            Number(pZilla.elo),
+            oZilla ? Number(oZilla.elo) : effectiveOpponentElo,
+            outcome,
+            nextStreak
+          );
+    const oppZillaDelta =
+      alreadyRecordedForPlayer || isSameZillaMatch
+        ? 0
+        : oZilla
+          ? outcome === "win"
+            ? -Math.max(4, Math.round(zillaDelta * 0.65))
+            : outcome === "loss"
+              ? Math.max(5, Math.round(Math.abs(zillaDelta) * 0.8))
+              : -zillaDelta
+          : 0;
 
     const baseToday = player.today_date === today ? Number(player.today_zilla_elo) : 0;
-    const nextToday = baseToday + zillaDelta;
+    const nextToday = alreadyRecordedForPlayer ? baseToday : baseToday + zillaDelta;
+    const finalWins = Number(player.wins) + (!alreadyRecordedForPlayer && outcome === "win" ? 1 : 0);
+    const finalLosses = Number(player.losses) + (!alreadyRecordedForPlayer && outcome === "loss" ? 1 : 0);
+    const finalDraws = Number(player.draws) + (!alreadyRecordedForPlayer && outcome === "draw" ? 1 : 0);
 
-    // Always update this player's own stats row (NEVER modify zilla_id or unique nickname)
-    await conn.query(
-      `UPDATE players
-       SET personal_elo = ?, ai_rating = ?, win_streak = ?, best_streak = ?,
-           today_zilla_elo = ?, today_date = ?,
-           wins = wins + ?, losses = losses + ?, draws = draws + ?,
-           preferred_tc = ?, last_seen = NOW()
-       WHERE id = ?`,
-      [
-        newPersonalElo,
-        nextAiRating,
-        nextStreak,
-        nextBestStreak,
-        nextToday,
-        today,
-        outcome === "win" ? 1 : 0,
-        outcome === "loss" ? 1 : 0,
-        outcome === "draw" ? 1 : 0,
-        tc,
-        effectivePlayerId,
-      ]
-    );
+    // Always update this player's own stats row unless this exact (room_id, player_id) was already recorded
+    if (!alreadyRecordedForPlayer) {
+      await conn.query(
+        `UPDATE players
+         SET personal_elo = ?, ai_rating = ?, win_streak = ?, best_streak = ?,
+             today_zilla_elo = ?, today_date = ?,
+             wins = wins + ?, losses = losses + ?, draws = draws + ?,
+             preferred_tc = ?, last_seen = NOW()
+         WHERE id = ?`,
+        [
+          newPersonalElo,
+          nextAiRating,
+          nextStreak,
+          nextBestStreak,
+          nextToday,
+          today,
+          outcome === "win" ? 1 : 0,
+          outcome === "loss" ? 1 : 0,
+          outcome === "draw" ? 1 : 0,
+          tc,
+          effectivePlayerId,
+        ]
+      );
+    }
 
     let newPlayerZillaElo = Number(pZilla.elo);
     let newRank = oldRank;
@@ -475,7 +517,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       ok: true,
       dbConnected: true,
-      deduplicated: !shouldWriteSharedMatch,
+      deduplicated: alreadyRecordedForPlayer || !shouldWriteSharedMatch,
       impact: {
         outcome,
         personalDelta,
@@ -498,9 +540,9 @@ export async function POST(req: NextRequest) {
         winStreak: nextStreak,
         bestStreak: nextBestStreak,
         todayZillaElo: nextToday,
-        wins: Number(player.wins) + (outcome === "win" ? 1 : 0),
-        losses: Number(player.losses) + (outcome === "loss" ? 1 : 0),
-        draws: Number(player.draws) + (outcome === "draw" ? 1 : 0),
+        wins: finalWins,
+        losses: finalLosses,
+        draws: finalDraws,
         preferredTimeControl: tc,
         onboarded: true,
         isRegistered: Number(player.is_registered ?? 0) === 1,

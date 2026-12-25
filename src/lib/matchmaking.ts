@@ -118,6 +118,7 @@ export interface MatchmakingProvider {
   ): Promise<EndRoomResult>;
   verifyRoomBeforeFlag(roomId: string, playerId: string, expectedPly: number): Promise<FlagVerifyResult>;
   setFastPolling(fast: boolean): void;
+  setPollingState(fast: boolean, isMyTurn: boolean): void;
   cancelRoom(roomId: string, playerId: string): void;
   cleanup(): void;
 }
@@ -137,6 +138,9 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
   private pollTimer: number | null = null;
   private pollEpoch = 0;
   private fastPolling = false;
+  private isMyTurn = false;
+  private nextPollScheduledAt = 0;
+  private scheduleTickFn: ((delayOverrideMs?: number) => void) | null = null;
   private seenMoves = 0;
   private seenReactionTs = 0;
   private endedNotified = false;
@@ -154,6 +158,8 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
   private stopPolling() {
     this.pollEpoch += 1;
     this.clearRetryTimers();
+    this.scheduleTickFn = null;
+    this.nextPollScheduledAt = 0;
     if (this.pollTimer !== null) {
       window.clearTimeout(this.pollTimer);
       this.pollTimer = null;
@@ -161,7 +167,28 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
   }
 
   public setFastPolling(fast: boolean): void {
+    this.setPollingState(fast, this.isMyTurn);
+  }
+
+  public setPollingState(fast: boolean, isMyTurn: boolean): void {
+    const wasMyTurn = this.isMyTurn;
     this.fastPolling = fast;
+    this.isMyTurn = isMyTurn;
+    // If transitioning from our turn to opponent's turn (waiting for remote move),
+    // immediately cut any long 1500ms timer down to the brisk opponent-turn interval.
+    if (
+      wasMyTurn &&
+      !isMyTurn &&
+      this.activeRoomId &&
+      !this.endedNotified &&
+      this.scheduleTickFn
+    ) {
+      const targetDelay = fast ? 300 : 400;
+      const remaining = this.nextPollScheduledAt - Date.now();
+      if (this.pollTimer !== null && remaining > targetDelay + 50) {
+        this.scheduleTickFn(targetDelay);
+      }
+    }
   }
 
   private startRoomPolling(roomId: string, playerId: string) {
@@ -171,15 +198,33 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
     this.activeRoomId = roomId;
     this.activePlayerId = playerId;
     this.fastPolling = false;
+    this.isMyTurn = false;
     this.seenMoves = 0;
     this.seenReactionTs = Date.now() - 1500;
     this.endedNotified = false;
 
-    const scheduleNext = () => {
+    const scheduleNext = (delayOverrideMs?: number) => {
       if (this.pollEpoch !== epoch || this.activeRoomId !== roomId || this.endedNotified) return;
-      const delay = this.fastPolling ? 500 : 750;
-      this.pollTimer = window.setTimeout(() => void tick(), delay);
+      if (this.pollTimer !== null) {
+        window.clearTimeout(this.pollTimer);
+        this.pollTimer = null;
+      }
+      const delay =
+        typeof delayOverrideMs === "number"
+          ? delayOverrideMs
+          : this.isMyTurn
+            ? 1500
+            : this.fastPolling
+              ? 300
+              : 400;
+      this.nextPollScheduledAt = Date.now() + delay;
+      this.pollTimer = window.setTimeout(() => {
+        this.pollTimer = null;
+        this.nextPollScheduledAt = 0;
+        void tick();
+      }, delay);
     };
+    this.scheduleTickFn = scheduleNext;
 
     const tick = async () => {
       if (this.pollEpoch !== epoch || this.activeRoomId !== roomId || !this.activePlayerId) return;
@@ -741,6 +786,7 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
 
   public sendMove(move: RemoteMovePayload): void {
     if (!this.activePlayerId || move.roomId.startsWith("ai-") || move.roomId.startsWith("friend-")) return;
+    this.setPollingState(this.fastPolling, false);
     void this.transmitMove(move, 0);
   }
 
@@ -866,6 +912,7 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
     this.stopPolling();
     this.pendingMoves.clear();
     this.fastPolling = false;
+    this.isMyTurn = false;
     this.activeRoomId = null;
     this.callbacks = {};
   }

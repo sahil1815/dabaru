@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import { type Color, type PieceSymbol } from "chess.js";
 import { X } from "lucide-react";
 import { StauntonPiece } from "./StauntonPieces";
@@ -26,32 +26,61 @@ export function PromotionPicker({
 }: PromotionPickerProps) {
   const leftPercent = colIndex * 12.5;
   const orderedPieces = atTop ? PROMO_PIECES : [...PROMO_PIECES].reverse();
+  const mountedAtRef = useRef<number>(0);
+  const pressedActionRef = useRef<Exclude<PieceSymbol, "k" | "p"> | "cancel" | null>(null);
+
+  useEffect(() => {
+    mountedAtRef.current = Date.now();
+    pressedActionRef.current = null;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onCancel();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onCancel]);
+
+  const handleBackdropPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    e.preventDefault();
+    if (Date.now() - mountedAtRef.current > 120) {
+      onCancel();
+    }
+  };
 
   return (
-    <div
-      className="fixed inset-0 z-40"
-      onPointerDown={(e) => {
-        e.stopPropagation();
-        onCancel();
-      }}
-      aria-hidden="true"
-    >
+    <>
+      {/* Full-screen click-outside backdrop */}
+      <div
+        className="fixed inset-0 z-40 bg-black/25"
+        onPointerDown={handleBackdropPointerDown}
+        aria-hidden="true"
+      />
+      {/* Promotion column anchored directly to the chessboard container */}
       <div
         role="dialog"
         aria-label="Choose promotion piece"
         onPointerDown={(e) => e.stopPropagation()}
         style={{
-          position: "absolute",
           left: `${leftPercent}%`,
           width: "12.5%",
           ...(atTop ? { top: 0 } : { bottom: 0 }),
         }}
-        className="z-50 flex flex-col bg-white rounded-md shadow-[0_12px_32px_rgba(0,0,0,0.65)] ring-2 ring-[#81B64C] overflow-hidden"
+        className="absolute z-50 flex flex-col bg-white rounded-md shadow-[0_12px_32px_rgba(0,0,0,0.65)] ring-2 ring-[#81B64C] overflow-hidden"
       >
         {!atTop && (
           <button
             type="button"
-            onClick={onCancel}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              pressedActionRef.current = "cancel";
+            }}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (pressedActionRef.current === "cancel" || e.detail === 0) {
+                pressedActionRef.current = null;
+                onCancel();
+              }
+            }}
             aria-label="Cancel promotion"
             className="h-7 flex items-center justify-center bg-[#262421] text-[#BABABA] hover:text-white hover:bg-[#383531] transition-colors cursor-pointer"
           >
@@ -62,7 +91,17 @@ export function PromotionPicker({
           <button
             key={piece}
             type="button"
-            onClick={() => onSelect(piece)}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              pressedActionRef.current = piece;
+            }}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (pressedActionRef.current === piece || e.detail === 0) {
+                pressedActionRef.current = null;
+                onSelect(piece);
+              }
+            }}
             aria-label={`Promote to ${piece === "q" ? "Queen" : piece === "n" ? "Knight" : piece === "r" ? "Rook" : "Bishop"}`}
             className="aspect-square w-full flex items-center justify-center p-1 hover:bg-[#EEEED2] active:bg-[#BACA2B]/60 transition-colors cursor-pointer"
           >
@@ -72,7 +111,17 @@ export function PromotionPicker({
         {atTop && (
           <button
             type="button"
-            onClick={onCancel}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              pressedActionRef.current = "cancel";
+            }}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (pressedActionRef.current === "cancel" || e.detail === 0) {
+                pressedActionRef.current = null;
+                onCancel();
+              }
+            }}
             aria-label="Cancel promotion"
             className="h-7 flex items-center justify-center bg-[#262421] text-[#BABABA] hover:text-white hover:bg-[#383531] transition-colors cursor-pointer"
           >
@@ -80,6 +129,6 @@ export function PromotionPicker({
           </button>
         )}
       </div>
-    </div>
+    </>
   );
 }

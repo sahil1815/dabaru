@@ -53,6 +53,12 @@ type GamePhase = "idle" | "searching" | "playing" | "ended";
 
 const START_FEN = new Chess().fen();
 
+function getClockDisplayBucket(ms: number): number {
+  if (ms <= 0) return -1;
+  if (ms < 20_000) return Math.floor(ms / 100);
+  return 10_000 + Math.floor(ms / 1000);
+}
+
 interface LastMovePair extends MoveMeta {
   from: Square;
   to: Square;
@@ -150,6 +156,8 @@ export function GameArena() {
   const [blackMs, setBlackMs] = useState(TIME_CONTROLS["1+0"].initialMs);
   const whiteMsRef = useRef(whiteMs);
   const blackMsRef = useRef(blackMs);
+  const lastWhiteBucketRef = useRef(getClockDisplayBucket(whiteMs));
+  const lastBlackBucketRef = useRef(getClockDisplayBucket(blackMs));
   const lastTickRef = useRef<number>(0);
   const lowTimeSecRef = useRef<number>(99);
   const gameOverLockedRef = useRef(false);
@@ -231,6 +239,8 @@ export function GameArena() {
     const initMs = TIME_CONTROLS[queueTc].initialMs;
     whiteMsRef.current = initMs;
     blackMsRef.current = initMs;
+    lastWhiteBucketRef.current = getClockDisplayBucket(initMs);
+    lastBlackBucketRef.current = getClockDisplayBucket(initMs);
     setWhiteMs(initMs);
     setBlackMs(initMs);
   }, [phase, queueTc]);
@@ -561,11 +571,23 @@ export function GameArena() {
         if (typeof remoteClockMs === "number") {
           if (move.color === "w") {
             whiteMsRef.current = remoteClockMs;
+            lastWhiteBucketRef.current = getClockDisplayBucket(remoteClockMs);
             setWhiteMs(remoteClockMs);
           } else {
             blackMsRef.current = remoteClockMs;
+            lastBlackBucketRef.current = getClockDisplayBucket(remoteClockMs);
             setBlackMs(remoteClockMs);
           }
+        }
+
+        const isHuman = isHumanMatchRef.current;
+        if (isHuman) {
+          matchmakingProvider.setPollingState(
+            activeTcRef.current === "1+0" ||
+              whiteMsRef.current < 15_000 ||
+              blackMsRef.current < 15_000,
+            chess.turn() === playerColorRef.current
+          );
         }
 
         const nextFen = chess.fen();
@@ -641,7 +663,16 @@ export function GameArena() {
       phaseRef.current = "playing";
       whiteMsRef.current = tcCfg.initialMs;
       blackMsRef.current = tcCfg.initialMs;
+      lastWhiteBucketRef.current = getClockDisplayBucket(tcCfg.initialMs);
+      lastBlackBucketRef.current = getClockDisplayBucket(tcCfg.initialMs);
       lastTickRef.current = performance.now();
+
+      if (params.isHuman) {
+        matchmakingProvider.setPollingState(
+          params.timeControl === "1+0",
+          params.playerColor === "w"
+        );
+      }
 
       setRoomId(params.roomId);
       setPlayerColor(params.playerColor);
@@ -725,20 +756,25 @@ export function GameArena() {
       const myColor = playerColorRef.current;
       const isHuman = isHumanMatchRef.current;
       const rid = roomIdRef.current;
-      matchmakingProvider.setFastPolling(
-        isHuman &&
-          (activeTcRef.current === "1+0" ||
-            whiteMsRef.current < 15_000 ||
-            blackMsRef.current < 15_000)
-      );
-
       const turn = chessRef.current.turn();
       const isMyTurn = turn === myColor;
+      if (isHuman) {
+        matchmakingProvider.setPollingState(
+          activeTcRef.current === "1+0" ||
+            whiteMsRef.current < 15_000 ||
+            blackMsRef.current < 15_000,
+          isMyTurn
+        );
+      }
 
       if (turn === "w") {
         const next = Math.max(0, whiteMsRef.current - dt);
         whiteMsRef.current = next;
-        setWhiteMs(next);
+        const nextBucket = getClockDisplayBucket(next);
+        if (nextBucket !== lastWhiteBucketRef.current) {
+          lastWhiteBucketRef.current = nextBucket;
+          setWhiteMs(next);
+        }
         if (isMyTurn && next <= 10_000 && next > 0) {
           const sec = Math.ceil(next / 1000);
           if (sec < lowTimeSecRef.current) {
@@ -753,7 +789,11 @@ export function GameArena() {
       } else {
         const next = Math.max(0, blackMsRef.current - dt);
         blackMsRef.current = next;
-        setBlackMs(next);
+        const nextBucket = getClockDisplayBucket(next);
+        if (nextBucket !== lastBlackBucketRef.current) {
+          lastBlackBucketRef.current = nextBucket;
+          setBlackMs(next);
+        }
         if (isMyTurn && next <= 10_000 && next > 0) {
           const sec = Math.ceil(next / 1000);
           if (sec < lowTimeSecRef.current) {
@@ -853,7 +893,7 @@ export function GameArena() {
 
     return () => {
       window.clearInterval(interval);
-      matchmakingProvider.setFastPolling(false);
+      matchmakingProvider.setPollingState(false, false);
     };
   }, [phase]);
 
@@ -1143,6 +1183,12 @@ export function GameArena() {
           promotion: move.promotion,
           clockRemainingMs: myColor === "w" ? whiteMsRef.current : blackMsRef.current,
         });
+        matchmakingProvider.setPollingState(
+          activeTcRef.current === "1+0" ||
+            whiteMsRef.current < 15_000 ||
+            blackMsRef.current < 15_000,
+          false
+        );
       }
 
       if (chess.isCheckmate()) {
@@ -1170,7 +1216,7 @@ export function GameArena() {
       if (opponentRef.current?.isAI) {
         window.setTimeout(() => {
           void requestAIMove();
-        }, 40);
+        }, 16);
       }
 
       return true;

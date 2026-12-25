@@ -17,15 +17,19 @@ function pickBeginnerHumanMove(
 ): { from: string; to: string; promotion?: string } | null {
   if (legal.length === 0) return null;
 
+  // Avoid random under-promotions unless an under-promotion delivers mate-in-1
+  const sensible = legal.filter((m) => !m.promotion || m.promotion === "q" || m.san.includes("#"));
+  const candidateLegal = sensible.length > 0 ? sensible : legal;
+
   // Chance to spot mate-in-1 scales with rating (~45% at 350, higher as ladder climbs)
-  const mateMove = legal.find((m) => m.san.includes("#"));
+  const mateMove = candidateLegal.find((m) => m.san.includes("#"));
   if (mateMove && (targetElo >= 600 || Math.random() < (targetElo <= 350 ? 0.45 : 0.65))) {
     return { from: mateMove.from, to: mateMove.to, promotion: mateMove.promotion };
   }
 
   // Prefer natural beginner moves: simple pawn pushes, developing pieces, occasional captures; avoid unnecessary king walks
-  const nonKing = legal.filter((m) => m.piece !== "k");
-  const pool = nonKing.length > 0 ? nonKing : legal;
+  const nonKing = candidateLegal.filter((m) => m.piece !== "k");
+  const pool = nonKing.length > 0 ? nonKing : candidateLegal;
   const captures = pool.filter((m) => Boolean(m.captured));
   const pawnsAndMinors = pool.filter((m) => m.piece === "p" || m.piece === "n" || m.piece === "b");
 
@@ -37,7 +41,7 @@ function pickBeginnerHumanMove(
     chosenPool = pawnsAndMinors;
   }
 
-  const pick = chosenPool[Math.floor(Math.random() * chosenPool.length)] ?? legal[0];
+  const pick = chosenPool[Math.floor(Math.random() * chosenPool.length)] ?? candidateLegal[0];
   return { from: pick.from, to: pick.to, promotion: pick.promotion };
 }
 
@@ -142,8 +146,10 @@ class EngineController {
       const bm = pickBeginnerHumanMove(legal, targetElo);
       if (bm) {
         chosen = bm;
-        const sfReady = await stockfishBridge.ensureReady().catch(() => false);
-        engineUsed = sfReady ? "stockfish" : "alphabeta";
+        engineUsed = stockfishBridge.isReady() ? "stockfish" : "alphabeta";
+        if (!stockfishBridge.isReady()) {
+          void stockfishBridge.ensureReady().catch(() => {});
+        }
       }
     }
 
@@ -173,9 +179,14 @@ class EngineController {
 
     if (signal?.aborted) return null;
 
-    // Final safety guarantee: pick highest-material capture or first sound legal move
+    // Final safety guarantee: pick highest-material capture or first sound legal move (never random under-promotion)
     if (!chosen) {
-      const m = legal.find((x) => x.san.includes("#")) ?? legal.find((x) => Boolean(x.captured)) ?? legal[0];
+      const safeLegal = legal.filter((x) => !x.promotion || x.promotion === "q");
+      const fallbackPool = safeLegal.length > 0 ? safeLegal : legal;
+      const m =
+        legal.find((x) => x.san.includes("#")) ??
+        fallbackPool.find((x) => Boolean(x.captured)) ??
+        fallbackPool[0];
       chosen = { from: m.from, to: m.to, promotion: m.promotion };
       engineUsed = "fallback";
     }

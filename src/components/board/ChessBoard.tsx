@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Chess, type Color, type Move, type PieceSymbol, type Square } from "chess.js";
 import { Crown, Flag, Clock } from "lucide-react";
 import { StauntonPiece } from "./StauntonPieces";
@@ -28,6 +28,7 @@ interface DragState {
   startY: number;
   active: boolean;
   pointerId: number;
+  piecePx: number;
 }
 
 export interface MoveMeta {
@@ -99,7 +100,7 @@ function getSlideOffset(
   };
 }
 
-export function ChessBoard({
+export const ChessBoard = React.memo(function ChessBoard({
   fen,
   orientation,
   playerColor,
@@ -116,6 +117,7 @@ export function ChessBoard({
 }: ChessBoardProps) {
   const internalRef = useRef<HTMLDivElement | null>(null);
   const containerRef = boardRef ?? internalRef;
+  const boardRectRef = useRef<DOMRect | null>(null);
   // Track last move completed via drag-and-drop so we don't double-animate it
   const draggedMoveKeyRef = useRef<string | null>(null);
 
@@ -123,6 +125,13 @@ export function ChessBoard({
   const [dragState, setDragState] = useState<DragState | null>(null);
   const [hoverSquare, setHoverSquare] = useState<Square | null>(null);
   const [promotion, setPromotion] = useState<PendingPromotion | null>(null);
+
+  useEffect(() => {
+    if (!interactive) {
+      setPromotion(null);
+      setSelectedSquare(null);
+    }
+  }, [fen, interactive]);
 
   const chess = useMemo(() => new Chess(fen), [fen]);
   const board = useMemo(() => chess.board(), [chess]);
@@ -198,7 +207,7 @@ export function ChessBoard({
     (clientX: number, clientY: number): Square | null => {
       const el = containerRef.current;
       if (!el) return null;
-      const rect = el.getBoundingClientRect();
+      const rect = boardRectRef.current ?? el.getBoundingClientRect();
       if (
         clientX < rect.left ||
         clientX > rect.right ||
@@ -262,6 +271,7 @@ export function ChessBoard({
       if (interactive) {
         // If user clicks a legal destination for currently selected piece
         if (selectedSquare && legalTargetMap.has(sq)) {
+          e.preventDefault();
           attemptMove(selectedSquare, sq);
           return;
         }
@@ -270,6 +280,8 @@ export function ChessBoard({
         if (piece && piece.color === playerColor && chess.turn() === playerColor) {
           e.preventDefault();
           (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
+          const rect = containerRef.current?.getBoundingClientRect() ?? null;
+          boardRectRef.current = rect;
           setSelectedSquare(sq);
           setDragState({
             from: sq,
@@ -281,6 +293,7 @@ export function ChessBoard({
             startY: e.clientY,
             active: false,
             pointerId: e.pointerId,
+            piecePx: (rect?.width ?? 400) / 8,
           });
         } else {
           setSelectedSquare(null);
@@ -298,6 +311,8 @@ export function ChessBoard({
       if (piece && piece.color === playerColor) {
         e.preventDefault();
         (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
+        const rect = containerRef.current?.getBoundingClientRect() ?? null;
+        boardRectRef.current = rect;
         setSelectedSquare(sq);
         setDragState({
           from: sq,
@@ -309,6 +324,7 @@ export function ChessBoard({
           startY: e.clientY,
           active: false,
           pointerId: e.pointerId,
+          piecePx: (rect?.width ?? 400) / 8,
         });
       } else {
         setSelectedSquare(null);
@@ -319,6 +335,7 @@ export function ChessBoard({
       interactive,
       canPremove,
       promotion,
+      containerRef,
       clientToSquare,
       board,
       selectedSquare,
@@ -356,6 +373,7 @@ export function ChessBoard({
 
       if (wasActive) {
         const dropSq = clientToSquare(e.clientX, e.clientY);
+        boardRectRef.current = null;
         if (dropSq && dropSq !== from) {
           if (interactive) {
             const moved = attemptMove(from, dropSq, true);
@@ -372,13 +390,12 @@ export function ChessBoard({
             setSelectedSquare(null);
           }
         }
+      } else {
+        boardRectRef.current = null;
       }
     },
     [dragState, clientToSquare, interactive, canPremove, fen, playerColor, attemptMove, onSetPremove]
   );
-
-  const boardWidth = containerRef.current?.getBoundingClientRect().width ?? 400;
-  const piecePx = boardWidth / 8;
 
   return (
     <div className="relative w-full aspect-square select-none">
@@ -388,6 +405,7 @@ export function ChessBoard({
         onPointerMove={handlePointerMove}
         onPointerUp={finishPointer}
         onPointerCancel={() => {
+          boardRectRef.current = null;
           setDragState(null);
           setHoverSquare(null);
         }}
@@ -586,22 +604,21 @@ export function ChessBoard({
           })
         )}
 
-        {/* Inline Pawn Promotion Picker anchored over target square */}
-        {promotion && (
-          <div className="absolute inset-0 z-30">
-            <PromotionPicker
-              color={promotion.color}
-              colIndex={promotion.colIndex}
-              atTop={promotion.atTop}
-              onSelect={(piece) => {
-                onMove(promotion.from, promotion.to, piece);
-                setPromotion(null);
-              }}
-              onCancel={() => setPromotion(null)}
-            />
-          </div>
-        )}
       </div>
+
+      {/* Inline Pawn Promotion Picker anchored outside overflow-hidden grid */}
+      {promotion && (
+        <PromotionPicker
+          color={promotion.color}
+          colIndex={promotion.colIndex}
+          atTop={promotion.atTop}
+          onSelect={(piece) => {
+            onMove(promotion.from, promotion.to, piece);
+            setPromotion(null);
+          }}
+          onCancel={() => setPromotion(null)}
+        />
+      )}
 
       {/* Floating GPU-accelerated drag ghost piece */}
       {dragState?.active && (
@@ -610,9 +627,9 @@ export function ChessBoard({
           style={{
             left: 0,
             top: 0,
-            width: `${piecePx * 1.16}px`,
-            height: `${piecePx * 1.16}px`,
-            transform: `translate3d(${dragState.clientX - piecePx * 0.58}px, ${dragState.clientY - piecePx * 0.66}px, 0)`,
+            width: `${dragState.piecePx * 1.16}px`,
+            height: `${dragState.piecePx * 1.16}px`,
+            transform: `translate3d(${dragState.clientX - dragState.piecePx * 0.58}px, ${dragState.clientY - dragState.piecePx * 0.66}px, 0)`,
             filter: "drop-shadow(0 8px 14px rgba(0,0,0,0.45))",
           }}
         >
@@ -621,7 +638,7 @@ export function ChessBoard({
       )}
     </div>
   );
-}
+});
 
 /**
  * Lightweight static board snapshot for the Post-Game Share Card (renders cleanly with html-to-image).

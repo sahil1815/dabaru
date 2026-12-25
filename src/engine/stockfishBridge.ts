@@ -105,6 +105,10 @@ class StockfishBridge {
   private pendingMultiPv = 1;
   private pvCandidates = new Map<number, PvCandidate>();
 
+  public isReady(): boolean {
+    return this.ready && Boolean(this.worker);
+  }
+
   public async ensureReady(): Promise<boolean> {
     if (this.failed) return false;
     if (this.ready && this.worker) return true;
@@ -215,11 +219,27 @@ class StockfishBridge {
       return fallbackUci;
     }
 
-    const sorted = Array.from(this.pvCandidates.entries())
+    const rawSorted = Array.from(this.pvCandidates.entries())
       .sort((a, b) => a[0] - b[0])
       .map(([, v]) => v);
-    const best = sorted[0];
+    const best = rawSorted[0];
     if (!best) return fallbackUci;
+
+    // Filter out under-promotions to the same square as a queen promotion (unless forced mate)
+    const bestIsPromo = best.uci.length === 5;
+    const bestBase = best.uci.slice(0, 4);
+    const sorted = bestIsPromo
+      ? rawSorted.filter((c, idx) => {
+          if (idx === 0) return true;
+          const isSameSquareUnderPromo =
+            c.uci.length === 5 && c.uci[4] !== "q" && c.uci.slice(0, 4) === bestBase;
+          if (isSameSquareUnderPromo && !(c.mate !== null && c.mate > 0)) {
+            return false;
+          }
+          return true;
+        })
+      : rawSorted;
+    if (sorted.length < 2) return best.uci;
 
     const targetElo = this.pendingTargetElo;
     // For very low beginner ratings (<=550), only spot mate-in-1/2 half the time

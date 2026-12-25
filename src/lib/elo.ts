@@ -26,7 +26,7 @@ export function calculatePersonalEloDelta(
   playerElo: number,
   opponentElo: number,
   outcome: MatchOutcome,
-  kFactor = 32
+  kFactor = 20
 ): number {
   const expected = 1 / (1 + Math.pow(10, (opponentElo - playerElo) / 400));
   const actual = outcome === "win" ? 1 : outcome === "draw" ? 0.5 : 0;
@@ -39,8 +39,13 @@ export function calculatePersonalEloDeltaForMatch(
   outcome: MatchOutcome,
   isAI: boolean
 ): number {
-  const base = calculatePersonalEloDelta(playerElo, opponentElo, outcome);
-  if (!isAI) return base;
+  const base = calculatePersonalEloDelta(playerElo, opponentElo, outcome, isAI ? 32 : 20);
+  if (!isAI) {
+    // Balanced human PvP swings (Chess.com-style, avoids harsh -24 to -32 drops vs lower-rated rivals)
+    if (outcome === "win") return Math.max(6, Math.min(18, base));
+    if (outcome === "loss") return Math.max(-16, Math.min(-4, base));
+    return Math.max(-5, Math.min(5, base));
+  }
   // Balanced personal ELO feedback for ladder AI games (no harsh +5 / -20 swings)
   if (outcome === "win") {
     const scaled = Math.round(10 + Math.max(0, opponentElo - 350) / 250);
