@@ -1,8 +1,8 @@
 "use client";
 
 import React from "react";
-import { Radio, Users, X, Zap } from "lucide-react";
-import { type TimeControlId } from "@/lib/leaderboardStore";
+import { Clock, Radio, Timer, Users, X, Zap } from "lucide-react";
+import { TIME_CONTROLS, type TimeControlId } from "@/lib/leaderboardStore";
 
 interface MatchmakingOverlayProps {
   zillaName: string;
@@ -38,7 +38,14 @@ export function MatchmakingOverlay({
       </div>
 
       <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#81B64C]/18 text-[#A6D66E] text-[11px] font-bold uppercase tracking-wider mb-2">
-        <Zap className="w-3 h-3" /> {timeControl} Queue
+        {TIME_CONTROLS[timeControl].category === "bullet" ? (
+          <Zap className="w-3 h-3 text-[#F5B731]" />
+        ) : TIME_CONTROLS[timeControl].category === "rapid" ? (
+          <Timer className="w-3 h-3 text-[#60A5FA]" />
+        ) : (
+          <Clock className="w-3 h-3 text-[#81B64C]" />
+        )}
+        {timeControl} {TIME_CONTROLS[timeControl].modeName} Queue
       </div>
 
       <h2 className="text-lg sm:text-xl font-extrabold text-white">

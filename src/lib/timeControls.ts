@@ -1,0 +1,71 @@
+export type TimeControlId = "1+0" | "3+0" | "5+0" | "10+0";
+
+export const TIME_CONTROL_IDS: readonly TimeControlId[] = [
+  "1+0",
+  "3+0",
+  "5+0",
+  "10+0",
+] as const;
+
+export interface TimeControlConfig {
+  id: TimeControlId;
+  label: string;
+  bnLabel: string;
+  initialMs: number;
+  incrementMs: number;
+  modeName: "Bullet" | "Blitz" | "Rapid";
+  category: "bullet" | "blitz" | "rapid";
+}
+
+export const TIME_CONTROLS: Record<TimeControlId, TimeControlConfig> = {
+  "1+0": {
+    id: "1+0",
+    label: "1+0",
+    bnLabel: "১+০ বুলেট",
+    initialMs: 60_000,
+    incrementMs: 0,
+    modeName: "Bullet",
+    category: "bullet",
+  },
+  "3+0": {
+    id: "3+0",
+    label: "3+0",
+    bnLabel: "৩+০ ব্লিটজ",
+    initialMs: 180_000,
+    incrementMs: 0,
+    modeName: "Blitz",
+    category: "blitz",
+  },
+  "5+0": {
+    id: "5+0",
+    label: "5+0",
+    bnLabel: "৫+০ ব্লিটজ",
+    initialMs: 300_000,
+    incrementMs: 0,
+    modeName: "Blitz",
+    category: "blitz",
+  },
+  "10+0": {
+    id: "10+0",
+    label: "10+0",
+    bnLabel: "১০+০ র‍্যাপিড",
+    initialMs: 600_000,
+    incrementMs: 0,
+    modeName: "Rapid",
+    category: "rapid",
+  },
+};
+
+export function normalizeTimeControl(
+  raw: unknown,
+  fallback: TimeControlId = "1+0"
+): TimeControlId {
+  if (raw === "1+0" || raw === "3+0" || raw === "5+0" || raw === "10+0") {
+    return raw;
+  }
+  return fallback;
+}
+
+export function getTimeControlInitialMs(raw: unknown): number {
+  return TIME_CONTROLS[normalizeTimeControl(raw)].initialMs;
+}

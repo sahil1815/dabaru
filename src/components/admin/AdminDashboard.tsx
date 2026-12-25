@@ -48,6 +48,7 @@ interface AdminOverview {
     aiMatches: number;
     bulletMatches: number;
     blitzMatches: number;
+    rapidMatches?: number;
     avgMoves: number;
     outcomes: {
       checkmate: number;
@@ -577,14 +578,18 @@ export function AdminDashboard() {
 
               <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4">
                 <h2 className="font-extrabold text-sm text-white mb-3">Match Breakdown</h2>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-center">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
                   <div className="rounded-lg bg-[#201E1B] border border-[#3A3833] p-2.5">
                     <div className="text-[10px] uppercase text-[#9B9892]">1+0 Bullet</div>
                     <div className="font-mono text-lg font-bold text-[#F5B731]">{data.matchesSummary.bulletMatches}</div>
                   </div>
                   <div className="rounded-lg bg-[#201E1B] border border-[#3A3833] p-2.5">
-                    <div className="text-[10px] uppercase text-[#9B9892]">3+0 Blitz</div>
+                    <div className="text-[10px] uppercase text-[#9B9892]">3+0 / 5+0 Blitz</div>
                     <div className="font-mono text-lg font-bold text-[#81B64C]">{data.matchesSummary.blitzMatches}</div>
+                  </div>
+                  <div className="rounded-lg bg-[#201E1B] border border-[#3A3833] p-2.5">
+                    <div className="text-[10px] uppercase text-[#9B9892]">10+0 Rapid</div>
+                    <div className="font-mono text-lg font-bold text-[#60A5FA]">{data.matchesSummary.rapidMatches ?? 0}</div>
                   </div>
                   <div className="rounded-lg bg-[#201E1B] border border-[#3A3833] p-2.5">
                     <div className="text-[10px] uppercase text-[#9B9892]">Avg Moves</div>
@@ -601,6 +606,10 @@ export function AdminDashboard() {
                   <div className="rounded-lg bg-[#201E1B] border border-[#3A3833] p-2.5">
                     <div className="text-[10px] uppercase text-[#9B9892]">Timeouts</div>
                     <div className="font-mono text-lg font-bold text-[#F5B731]">{data.matchesSummary.outcomes.timeout}</div>
+                  </div>
+                  <div className="rounded-lg bg-[#201E1B] border border-[#3A3833] p-2.5">
+                    <div className="text-[10px] uppercase text-[#9B9892]">Draws</div>
+                    <div className="font-mono text-lg font-bold text-[#D4D2CC]">{data.matchesSummary.outcomes.draw}</div>
                   </div>
                 </div>
               </div>

@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { type Pool, type PoolConnection, type RowDataPacket } from "mysql2/promise";
 import { getDistrictById } from "@/data/districts";
 import { INITIAL_AI_RATING, MAX_AI_RATING, MIN_AI_RATING } from "@/lib/elo";
+import { normalizeTimeControl } from "@/lib/timeControls";
 
 export const USER_SESSION_COOKIE = "dabaru_user_session";
 export const ADMIN_SESSION_COOKIE = "dabaru_admin_session";
@@ -270,7 +271,7 @@ export function mapPlayerRowToProfile(
     wins: Number(p.wins),
     losses: Number(p.losses),
     draws: Number(p.draws),
-    preferredTimeControl: p.preferred_tc === "3+0" ? ("3+0" as const) : ("1+0" as const),
+    preferredTimeControl: normalizeTimeControl(p.preferred_tc),
     onboarded: true,
     isRegistered: Number(p.is_registered ?? 0) === 1,
     email: p.email ? String(p.email) : null,

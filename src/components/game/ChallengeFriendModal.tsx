@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { Check, Clock, Copy, Link2, Loader2, Share2, X, Zap } from "lucide-react";
-import { TIME_CONTROLS, type TimeControlId } from "@/lib/leaderboardStore";
+import { Check, Clock, Copy, Link2, Loader2, Share2, Timer, X, Zap } from "lucide-react";
+import { TIME_CONTROLS, TIME_CONTROL_IDS, type TimeControlId } from "@/lib/leaderboardStore";
 
 interface ChallengeFriendModalProps {
   open: boolean;
@@ -131,9 +131,10 @@ export function ChallengeFriendModal({
       </div>
 
       <div className="p-5 flex flex-col gap-4">
-        {/* Time Control Selector */}
+        {/* 2×2 Time Control Selector */}
         <div className="grid grid-cols-2 gap-2">
-          {(["1+0", "3+0"] as TimeControlId[]).map((id) => {
+          {TIME_CONTROL_IDS.map((id) => {
+            const cfg = TIME_CONTROLS[id];
             const active = timeControl === id;
             return (
               <button
@@ -146,18 +147,23 @@ export function ChallengeFriendModal({
                     onCreateRoom(id);
                   }
                 }}
-                className={`py-2 px-2.5 rounded-lg border text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                className={`py-2 px-2.5 rounded-lg border text-xs font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
                   active
-                    ? "bg-[#81B64C]/22 border-[#81B64C] text-white"
+                    ? cfg.category === "rapid"
+                      ? "bg-[#60A5FA]/18 border-[#60A5FA] text-white"
+                      : "bg-[#81B64C]/22 border-[#81B64C] text-white"
                     : "bg-[#201E1B] border-[#3A3833] text-[#BABABA] hover:text-white"
                 } disabled:opacity-50`}
               >
-                {id === "1+0" ? (
-                  <Zap className={`w-3.5 h-3.5 ${active ? "text-[#F5B731]" : ""}`} />
+                {cfg.category === "bullet" ? (
+                  <Zap className={`w-3.5 h-3.5 shrink-0 ${active ? "text-[#F5B731]" : ""}`} />
+                ) : cfg.category === "rapid" ? (
+                  <Timer className={`w-3.5 h-3.5 shrink-0 ${active ? "text-[#60A5FA]" : ""}`} />
                 ) : (
-                  <Clock className={`w-3.5 h-3.5 ${active ? "text-[#81B64C]" : ""}`} />
+                  <Clock className={`w-3.5 h-3.5 shrink-0 ${active ? "text-[#81B64C]" : ""}`} />
                 )}
-                {TIME_CONTROLS[id].label} {TIME_CONTROLS[id].modeName}
+                <span>{cfg.label}</span>
+                <span className="font-semibold text-[11px] opacity-80">{cfg.modeName}</span>
               </button>
             );
           })}

@@ -12,6 +12,7 @@ import {
   RotateCw,
   Share2,
   Swords,
+  Timer,
   Trophy,
   UserCheck,
   UserPlus,
@@ -41,6 +42,7 @@ import { engineController } from "@/engine/engineController";
 import { computeCapturedMaterial, type MatchOutcome } from "@/lib/elo";
 import {
   TIME_CONTROLS,
+  TIME_CONTROL_IDS,
   useDabaru,
   type MatchImpact,
   type TimeControlId,
@@ -198,6 +200,16 @@ export function GameArena() {
     }
     engineController.warmup();
   }, [hydrated, profile.onboarded, profile.preferredTimeControl]);
+
+  // Preview selected time control on clocks while idle
+  useEffect(() => {
+    if (phase !== "idle") return;
+    const initMs = TIME_CONTROLS[queueTc].initialMs;
+    whiteMsRef.current = initMs;
+    blackMsRef.current = initMs;
+    setWhiteMs(initMs);
+    setBlackMs(initMs);
+  }, [phase, queueTc]);
 
   // Show database sync error if a match fails to persist
   useEffect(() => {
@@ -1559,7 +1571,7 @@ export function GameArena() {
                     </button>
                   </div>
                 ) : (
-                <div className="bg-[#262421]/95 border border-[#46433D] rounded-xl p-5 shadow-[0_18px_48px_rgba(0,0,0,0.65)] w-full max-w-[310px]">
+                <div className="bg-[#262421]/95 border border-[#46433D] rounded-xl p-5 shadow-[0_18px_48px_rgba(0,0,0,0.65)] w-full max-w-[324px]">
                   {challengeNotice && (
                     <div className="mb-3 px-2.5 py-1.5 rounded-md bg-[#4A2020]/70 border border-[#803737] text-[11px] font-semibold text-[#FFD0D0]">
                       {challengeNotice}
@@ -1575,27 +1587,45 @@ export function GameArena() {
                     ৬৪ ঘর, ৬৪ জেলা
                   </p>
 
-                  {/* Time control pills */}
-                  <div className="grid grid-cols-2 gap-2 mt-4">
-                    {(["1+0", "3+0"] as TimeControlId[]).map((id) => {
+                  {/* 2×2 Time control grid */}
+                  <div className="grid grid-cols-2 gap-2 mt-3.5">
+                    {TIME_CONTROL_IDS.map((id) => {
+                      const cfg = TIME_CONTROLS[id];
                       const active = queueTc === id;
+                      const iconClass =
+                        cfg.category === "bullet"
+                          ? active
+                            ? "text-[#F5B731]"
+                            : ""
+                          : cfg.category === "rapid"
+                            ? active
+                              ? "text-[#60A5FA]"
+                              : ""
+                            : active
+                              ? "text-[#81B64C]"
+                              : "";
                       return (
                         <button
                           key={id}
                           type="button"
                           onClick={() => setQueueTc(id)}
-                          className={`py-2 px-2 rounded-lg border text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                          className={`py-2 px-2.5 rounded-lg border text-xs font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
                             active
-                              ? "bg-[#81B64C]/22 border-[#81B64C] text-white"
+                              ? cfg.category === "rapid"
+                                ? "bg-[#60A5FA]/18 border-[#60A5FA] text-white"
+                                : "bg-[#81B64C]/22 border-[#81B64C] text-white"
                               : "bg-[#201E1B] border-[#3F3D38] text-[#BABABA] hover:text-white"
                           }`}
                         >
-                          {id === "1+0" ? (
-                            <Zap className={`w-3.5 h-3.5 ${active ? "text-[#F5B731]" : ""}`} />
+                          {cfg.category === "bullet" ? (
+                            <Zap className={`w-3.5 h-3.5 shrink-0 ${iconClass}`} />
+                          ) : cfg.category === "rapid" ? (
+                            <Timer className={`w-3.5 h-3.5 shrink-0 ${iconClass}`} />
                           ) : (
-                            <Clock className={`w-3.5 h-3.5 ${active ? "text-[#81B64C]" : ""}`} />
+                            <Clock className={`w-3.5 h-3.5 shrink-0 ${iconClass}`} />
                           )}
-                          {TIME_CONTROLS[id].label} {TIME_CONTROLS[id].modeName}
+                          <span>{cfg.label}</span>
+                          <span className="font-semibold text-[11px] opacity-80">{cfg.modeName}</span>
                         </button>
                       );
                     })}
@@ -1969,17 +1999,26 @@ export function GameArena() {
 
                 {phase === "idle" && (
                   <div className="grid grid-cols-2 gap-2 pt-1">
-                    {(["1+0", "3+0"] as TimeControlId[]).map((id) => (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() => startMatchmaking(id)}
-                        className="btn-chess-primary py-2.5 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        {id === "1+0" ? <Zap className="w-3.5 h-3.5" /> : <Clock className="w-3.5 h-3.5" />}
-                        Play {id}
-                      </button>
-                    ))}
+                    {TIME_CONTROL_IDS.map((id) => {
+                      const cfg = TIME_CONTROLS[id];
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => startMatchmaking(id)}
+                          className="btn-chess-primary py-2.5 px-2 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                        >
+                          {cfg.category === "bullet" ? (
+                            <Zap className="w-3.5 h-3.5 shrink-0" />
+                          ) : cfg.category === "rapid" ? (
+                            <Timer className="w-3.5 h-3.5 shrink-0" />
+                          ) : (
+                            <Clock className="w-3.5 h-3.5 shrink-0" />
+                          )}
+                          Play {id}
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
 

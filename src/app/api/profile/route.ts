@@ -8,6 +8,7 @@ import {
 } from "@/lib/auth";
 import { ensureSchema, getDhakaDateString, getPool, isDbConfigured, type DbPlayerRow } from "@/lib/db";
 import { checkRateLimit, getClientIpHash, rateLimitResponse } from "@/lib/rateLimit";
+import { normalizeTimeControl } from "@/lib/timeControls";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -49,7 +50,7 @@ export async function POST(req: NextRequest) {
     const reqZillaValid = reqZillaRaw.length > 0 && Boolean(DISTRICT_MAP[reqZillaRaw]);
     const fallbackZillaId = reqZillaValid ? reqZillaRaw : "dhaka";
     const rawNick = typeof body.nickname === "string" ? body.nickname.trim().slice(0, 22) : "";
-    const tc = body.preferredTimeControl === "3+0" ? "3+0" : "1+0";
+    const tc = normalizeTimeControl(body.preferredTimeControl);
     const today = getDhakaDateString();
 
     if (!playerId) {

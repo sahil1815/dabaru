@@ -13,12 +13,13 @@ import {
   Search,
   Shield,
   Swords,
+  Timer,
   X,
   Zap,
 } from "lucide-react";
 import { getDistrictById, POPULAR_DISTRICT_IDS, searchDistricts } from "@/data/districts";
 import { generateDefaultHandle } from "@/data/rivals";
-import { TIME_CONTROLS, useDabaru, type TimeControlId } from "@/lib/leaderboardStore";
+import { TIME_CONTROLS, TIME_CONTROL_IDS, useDabaru, type TimeControlId } from "@/lib/leaderboardStore";
 
 interface ZillaSelectorModalProps {
   open: boolean;
@@ -532,7 +533,7 @@ export function ZillaSelectorModal({
               Default Time Control
             </div>
             <div className="grid grid-cols-2 gap-2">
-              {(["1+0", "3+0"] as TimeControlId[]).map((id) => {
+              {TIME_CONTROL_IDS.map((id) => {
                 const cfg = TIME_CONTROLS[id];
                 const active = tc === id;
                 return (
@@ -540,16 +541,20 @@ export function ZillaSelectorModal({
                     key={id}
                     type="button"
                     onClick={() => setTc(id)}
-                    className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg border font-bold text-sm transition-all cursor-pointer ${
+                    className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg border font-bold text-sm whitespace-nowrap transition-all cursor-pointer ${
                       active
-                        ? "bg-[#81B64C]/20 border-[#81B64C] text-white"
+                        ? cfg.category === "rapid"
+                          ? "bg-[#60A5FA]/18 border-[#60A5FA] text-white"
+                          : "bg-[#81B64C]/20 border-[#81B64C] text-white"
                         : "bg-[#201E1B] border-[#3F3D38] text-[#BABABA] hover:text-white"
                     }`}
                   >
-                    {id === "1+0" ? (
-                      <Zap className={`w-4 h-4 ${active ? "text-[#F5B731]" : ""}`} />
+                    {cfg.category === "bullet" ? (
+                      <Zap className={`w-4 h-4 shrink-0 ${active ? "text-[#F5B731]" : ""}`} />
+                    ) : cfg.category === "rapid" ? (
+                      <Timer className={`w-4 h-4 shrink-0 ${active ? "text-[#60A5FA]" : ""}`} />
                     ) : (
-                      <Clock className={`w-4 h-4 ${active ? "text-[#81B64C]" : ""}`} />
+                      <Clock className={`w-4 h-4 shrink-0 ${active ? "text-[#81B64C]" : ""}`} />
                     )}
                     <span>{cfg.label}</span>
                     <span className="text-xs font-normal opacity-85">{cfg.modeName}</span>

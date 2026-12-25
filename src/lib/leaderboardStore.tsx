@@ -13,34 +13,20 @@ import {
   type MatchOutcome,
 } from "./elo";
 
-export type TimeControlId = "1+0" | "3+0";
+import {
+  TIME_CONTROLS,
+  TIME_CONTROL_IDS,
+  normalizeTimeControl,
+  type TimeControlId,
+  type TimeControlConfig,
+} from "./timeControls";
 
-export interface TimeControlConfig {
-  id: TimeControlId;
-  label: string;
-  bnLabel: string;
-  initialMs: number;
-  incrementMs: number;
-  modeName: string;
-}
-
-export const TIME_CONTROLS: Record<TimeControlId, TimeControlConfig> = {
-  "1+0": {
-    id: "1+0",
-    label: "1+0",
-    bnLabel: "১+০ বুলেট",
-    initialMs: 60_000,
-    incrementMs: 0,
-    modeName: "Bullet",
-  },
-  "3+0": {
-    id: "3+0",
-    label: "3+0",
-    bnLabel: "৩+০ ব্লিটজ",
-    initialMs: 180_000,
-    incrementMs: 0,
-    modeName: "Blitz",
-  },
+export {
+  TIME_CONTROLS,
+  TIME_CONTROL_IDS,
+  normalizeTimeControl,
+  type TimeControlId,
+  type TimeControlConfig,
 };
 
 export interface PlayerProfile {
@@ -506,12 +492,14 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
           typeof parsed.zillaChangesUsed === "number" && Number.isFinite(parsed.zillaChangesUsed)
             ? Math.max(0, Math.round(parsed.zillaChangesUsed))
             : 0;
+        const safePreferredTc = normalizeTimeControl(parsed.preferredTimeControl);
         setProfile((prev) => {
           const merged = {
             ...prev,
             ...parsed,
             aiRating: safeAiRating,
             zillaChangesUsed: safeZillaChangesUsed,
+            preferredTimeControl: safePreferredTc,
           };
           profileRef.current = merged;
           return merged;

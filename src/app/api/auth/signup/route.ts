@@ -13,6 +13,7 @@ import {
 } from "@/lib/auth";
 import { ensureSchema, getDhakaDateString, getPool, isDbConfigured, type DbPlayerRow } from "@/lib/db";
 import { checkRateLimit, getClientIpHash, rateLimitResponse } from "@/lib/rateLimit";
+import { normalizeTimeControl } from "@/lib/timeControls";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -52,7 +53,7 @@ export async function POST(req: NextRequest) {
 
     const zillaId =
       typeof body.zillaId === "string" && DISTRICT_MAP[body.zillaId] ? body.zillaId : "dhaka";
-    const tc = body.preferredTimeControl === "3+0" ? "3+0" : "1+0";
+    const tc = normalizeTimeControl(body.preferredTimeControl);
     const guestId =
       typeof body.guestPlayerId === "string" ? body.guestPlayerId.trim().slice(0, 64) : "";
     const today = getDhakaDateString();

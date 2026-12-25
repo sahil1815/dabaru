@@ -3,6 +3,7 @@ import { type Pool, type RowDataPacket } from "mysql2/promise";
 import { DISTRICT_MAP, getDistrictById } from "@/data/districts";
 import { getSessionFromCookies } from "@/lib/auth";
 import { ensureSchema, getPool, isDbConfigured } from "@/lib/db";
+import { getTimeControlInitialMs, normalizeTimeControl } from "@/lib/timeControls";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -116,8 +117,8 @@ export async function POST(req: NextRequest) {
       const reqElo = Math.max(400, Math.min(2800, Math.round(Number(body.elo) || 1200)));
       const ident = await resolveLockedIdentity(pool, reqPlayerId, reqNickname, reqZillaId, reqElo);
       const { playerId, nickname, zillaId, elo } = ident;
-      const tc = body.timeControl === "3+0" ? "3+0" : "1+0";
-      const initMs = tc === "3+0" ? 180_000 : 60_000;
+      const tc = normalizeTimeControl(body.timeControl);
+      const initMs = getTimeControlInitialMs(tc);
 
       if (!playerId) return NextResponse.json({ ok: false, error: "Missing playerId" }, { status: 400 });
 
@@ -189,8 +190,8 @@ export async function POST(req: NextRequest) {
       const reqElo = Math.max(400, Math.min(2800, Math.round(Number(body.elo) || 1200)));
       const ident = await resolveLockedIdentity(pool, reqPlayerId, reqNickname, reqZillaId, reqElo);
       const { playerId, nickname, zillaId, elo } = ident;
-      const tc = body.timeControl === "3+0" ? "3+0" : "1+0";
-      const initMs = tc === "3+0" ? 180_000 : 60_000;
+      const tc = normalizeTimeControl(body.timeControl);
+      const initMs = getTimeControlInitialMs(tc);
       const hostColor = Math.random() < 0.5 ? "w" : "b";
 
       if (!playerId) return NextResponse.json({ ok: false, error: "Missing playerId" }, { status: 400 });
@@ -250,7 +251,7 @@ export async function POST(req: NextRequest) {
             status: "matched",
             roomId,
             playerColor: room.host_color === "w" ? "b" : "w",
-            timeControl: room.time_control === "3+0" ? "3+0" : "1+0",
+            timeControl: normalizeTimeControl(room.time_control),
             opponent: {
               id: room.host_id,
               nickname: room.host_name,
@@ -279,7 +280,7 @@ export async function POST(req: NextRequest) {
             status: "matched",
             roomId,
             playerColor: room.host_color === "w" ? "b" : "w",
-            timeControl: room.time_control === "3+0" ? "3+0" : "1+0",
+            timeControl: normalizeTimeControl(room.time_control),
             opponent: {
               id: room.host_id,
               nickname: room.host_name,
@@ -618,7 +619,7 @@ export async function GET(req: NextRequest) {
         roomId: room.room_id,
         status: room.status,
         mode: room.mode,
-        timeControl: room.time_control === "3+0" ? "3+0" : "1+0",
+        timeControl: normalizeTimeControl(room.time_control),
         hostName: room.host_name,
         hostZillaId: d.id,
         hostZillaName: d.name,
@@ -683,7 +684,7 @@ export async function GET(req: NextRequest) {
       ok: true,
       roomId: room.room_id,
       status: room.status,
-      timeControl: room.time_control === "3+0" ? "3+0" : "1+0",
+      timeControl: normalizeTimeControl(room.time_control),
       playerColor: isHost ? room.host_color : room.host_color === "w" ? "b" : "w",
       opponent,
       newMoves: moves.filter((m) => m.index >= sinceMove && m.senderId !== playerId),

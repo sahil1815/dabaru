@@ -125,6 +125,7 @@ export async function GET() {
     let aiMatches = 0;
     let bulletMatches = 0;
     let blitzMatches = 0;
+    let rapidMatches = 0;
     let totalMoves = 0;
     const outcomes = { checkmate: 0, resign: 0, timeout: 0, draw: 0, other: 0 };
 
@@ -135,7 +136,8 @@ export async function GET() {
       const isAI = Number(m.is_ai) === 1;
       if (isAI) aiMatches += 1;
       else humanMatches += 1;
-      if (m.time_control === "3+0") blitzMatches += 1;
+      if (m.time_control === "10+0") rapidMatches += 1;
+      else if (m.time_control === "3+0" || m.time_control === "5+0") blitzMatches += 1;
       else bulletMatches += 1;
       totalMoves += Number(m.moves_count ?? 0);
 
@@ -233,6 +235,7 @@ export async function GET() {
         aiMatches,
         bulletMatches,
         blitzMatches,
+        rapidMatches,
         avgMoves: totalMatches > 0 ? Math.round((totalMoves / totalMatches) * 10) / 10 : 0,
         outcomes,
         districtsActivated,

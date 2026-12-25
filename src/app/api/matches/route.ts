@@ -13,6 +13,7 @@ import {
   type MatchOutcome,
 } from "@/lib/elo";
 import { checkRateLimit, getClientIpHash, rateLimitResponse } from "@/lib/rateLimit";
+import { normalizeTimeControl } from "@/lib/timeControls";
 import {
   ensureSchema,
   getDhakaDateString,
@@ -82,7 +83,7 @@ export async function POST(req: NextRequest) {
     body.outcome === "win" || body.outcome === "loss" || body.outcome === "draw"
       ? body.outcome
       : "draw";
-  const tc = body.timeControl === "3+0" ? "3+0" : "1+0";
+  const tc = normalizeTimeControl(body.timeControl);
   const opponentElo = Math.max(
     MIN_AI_RATING,
     Math.min(2800, Math.round(Number(body.opponentElo) || 1200))
