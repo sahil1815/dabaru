@@ -257,6 +257,7 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
   const playerIdRef = useRef("");
   const sessionIdRef = useRef("");
   const profileRef = useRef<PlayerProfile>(profile);
+  const standingsRef = useRef<Record<string, ZillaStanding>>(standings);
   const dbConnectedRef = useRef(false);
   // Monotonic sequence guard so stale background polls never overwrite newer local mutations
   const mutationSeqRef = useRef(0);
@@ -267,6 +268,10 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     profileRef.current = profile;
   }, [profile]);
+
+  useEffect(() => {
+    standingsRef.current = standings;
+  }, [standings]);
 
   useEffect(() => {
     dbConnectedRef.current = dbConnected;
@@ -840,7 +845,7 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
         }
 
         // Offline / DB-unreachable local fallback so UX never breaks
-        const currentRanked = rankStandings(standings);
+        const currentRanked = rankStandings(standingsRef.current);
         const playerZillaBefore =
           currentRanked.find((z) => z.id === currentProfile.zillaId) ?? currentRanked[0];
         const oppZillaBefore = isAIMatch
@@ -972,7 +977,7 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
         savingMatchRef.current = false;
       }
     },
-    [standings, persistProfile, persistStandings, persistTicker]
+    [persistProfile, persistStandings, persistTicker]
   );
 
   const getRankedZilla = useCallback(

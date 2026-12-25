@@ -153,6 +153,32 @@ export function GameArena() {
   const [postGameOpen, setPostGameOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
 
+  // Safety & Abort controls
+  const [confirmResign, setConfirmResign] = useState(false);
+  const confirmResignTimerRef = useRef<number | null>(null);
+  const [abortCountdownSec, setAbortCountdownSec] = useState<number | null>(null);
+
+  // Live refs so polling callbacks & clock loops NEVER read stale React closures
+  const roomIdRef = useRef<string | null>(null);
+  const playerColorRef = useRef<Color>("w");
+  const opponentRef = useRef<PlayerSummary | null>(null);
+  const isHumanMatchRef = useRef(false);
+  const activeTcRef = useRef<TimeControlId>("1+0");
+  const movesCountRef = useRef(0);
+  const phaseRef = useRef<GamePhase>("idle");
+  const playerIdRef = useRef("");
+  const aiFirstMoveRoomRef = useRef<string | null>(null);
+  const oppZeroSinceRef = useRef<number | null>(null);
+  const verifyingFlagRef = useRef(false);
+  const finishGameRef = useRef<
+    (outcome: MatchOutcome, reason: string, opts?: { skipEndRoom?: boolean; expectedPly?: number }) => Promise<void>
+  >(async () => {});
+  const applyRemoteMoveRef = useRef<
+    (from: string, to: string, promotion?: string, remoteClockMs?: number, plyIndex?: number) => void
+  >(() => {});
+  const showOpponentReactionRef = useRef<(chip: ReactionChip) => void>(() => {});
+  const abortGameRef = useRef<(reason: string, notifyRemote?: boolean) => void>(() => {});
+
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     window.setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 2600);
@@ -185,13 +211,37 @@ export function GameArena() {
     if (!hydrated) return;
     setActivity(phase === "playing" ? "playing" : phase === "searching" ? "searching" : "lobby");
   }, [hydrated, phase, setActivity]);
-  // Keep clock refs synced
+  // Keep clock & live game refs synced
   useEffect(() => {
     whiteMsRef.current = whiteMs;
   }, [whiteMs]);
   useEffect(() => {
     blackMsRef.current = blackMs;
   }, [blackMs]);
+  useEffect(() => {
+    roomIdRef.current = roomId;
+  }, [roomId]);
+  useEffect(() => {
+    playerColorRef.current = playerColor;
+  }, [playerColor]);
+  useEffect(() => {
+    opponentRef.current = opponent;
+  }, [opponent]);
+  useEffect(() => {
+    isHumanMatchRef.current = isHumanMatch;
+  }, [isHumanMatch]);
+  useEffect(() => {
+    activeTcRef.current = activeTc;
+  }, [activeTc]);
+  useEffect(() => {
+    movesCountRef.current = movesSan.length;
+  }, [movesSan.length]);
+  useEffect(() => {
+    phaseRef.current = phase;
+  }, [phase]);
+  useEffect(() => {
+    playerIdRef.current = playerId;
+  }, [playerId]);
 
   const showPlayerReaction = useCallback((chip: ReactionChip) => {
     reactKeyRef.current += 1;
@@ -203,14 +253,75 @@ export function GameArena() {
     setOpponentReaction({ chip, key: reactKeyRef.current });
   }, []);
 
-  const finishGame = useCallback(
-    async (outcome: MatchOutcome, reason: string) => {
+  useEffect(() => {
+    showOpponentReactionRef.current = showOpponentReaction;
+  }, [showOpponentReaction]);
+
+  const abortGame = useCallback(
+    (reason: string, notifyRemote = false) => {
       if (gameOverLockedRef.current) return;
       gameOverLockedRef.current = true;
       aiAbortRef.current?.abort();
+      if (confirmResignTimerRef.current) {
+        window.clearTimeout(confirmResignTimerRef.current);
+        confirmResignTimerRef.current = null;
+      }
+      setConfirmResign(false);
       setAiThinking(false);
+      setAbortCountdownSec(null);
+      oppZeroSinceRef.current = null;
+      verifyingFlagRef.current = false;
       setPhase("ended");
+      phaseRef.current = "ended";
       setEndReason(reason);
+      setMatchImpact(null);
+      setPostGameOpen(false);
+      setKingBadges(null);
+
+      soundEngine.play("draw");
+
+      const rid = roomIdRef.current;
+      if (notifyRemote && isHumanMatchRef.current && rid) {
+        void matchmakingProvider.endRoom(rid, "a", reason);
+      } else {
+        matchmakingProvider.cleanup();
+      }
+      showToast(reason);
+    },
+    [showToast]
+  );
+
+  useEffect(() => {
+    abortGameRef.current = abortGame;
+  }, [abortGame]);
+
+  const finishGame = useCallback(
+    async (
+      outcome: MatchOutcome,
+      reason: string,
+      opts?: { skipEndRoom?: boolean; expectedPly?: number }
+    ) => {
+      if (gameOverLockedRef.current) return;
+      gameOverLockedRef.current = true;
+      aiAbortRef.current?.abort();
+      if (confirmResignTimerRef.current) {
+        window.clearTimeout(confirmResignTimerRef.current);
+        confirmResignTimerRef.current = null;
+      }
+      setConfirmResign(false);
+      setAiThinking(false);
+      setAbortCountdownSec(null);
+      oppZeroSinceRef.current = null;
+      verifyingFlagRef.current = false;
+      setPhase("ended");
+      phaseRef.current = "ended";
+      setEndReason(reason);
+
+      const myColor = playerColorRef.current;
+      const opp = opponentRef.current;
+      const isHuman = isHumanMatchRef.current;
+      const rid = roomIdRef.current;
+      const tc = activeTcRef.current;
 
       // Compute Chess.com-style on-board King badges immediately
       const lower = reason.toLowerCase();
@@ -226,8 +337,8 @@ export function GameArena() {
       const pRes = outcome === "win" ? "win" : outcome === "loss" ? "loss" : "draw";
       const oRes = outcome === "win" ? "loss" : outcome === "loss" ? "win" : "draw";
       setKingBadges({
-        white: playerColor === "w" ? pRes : oRes,
-        black: playerColor === "b" ? pRes : oRes,
+        white: myColor === "w" ? pRes : oRes,
+        black: myColor === "b" ? pRes : oRes,
         reason: badgeReason,
       });
 
@@ -238,18 +349,24 @@ export function GameArena() {
         else soundEngine.play("draw");
       }, 170);
 
-      // Notify remote peer when checkmate/draw/timeout ends a human 1v1 match
-      if (isHumanMatch && roomId && !lower.includes("opponent resigned")) {
+      // Notify remote peer when checkmate/draw/own-timeout ends a human 1v1 match
+      if (!opts?.skipEndRoom && isHuman && rid && !lower.includes("opponent resigned")) {
         const winColor: "w" | "b" | "d" =
           outcome === "draw"
             ? "d"
             : outcome === "win"
-              ? playerColor
-              : playerColor === "w" ? "b" : "w";
-        matchmakingProvider.endRoom(roomId, winColor, reason);
+              ? myColor
+              : myColor === "w" ? "b" : "w";
+        void matchmakingProvider.endRoom(
+          rid,
+          winColor,
+          reason,
+          opts?.expectedPly ?? chessRef.current.history().length
+        );
+      } else if (!isHuman) {
+        matchmakingProvider.cleanup();
       }
 
-      const opp = opponent;
       setPostGameOpen(false);
 
       // Give players a crisp 850ms beat to see the final move + King Crown/Checkmate badge
@@ -258,11 +375,11 @@ export function GameArena() {
         recordMatchResult(
           outcome,
           opp?.elo ?? profile.personalElo,
-          opp?.zillaId ?? "noakhali",
+          opp?.zillaId ?? AI_OPPONENT_ZILLA_ID,
           opp?.nickname ?? "Rival",
-          activeTc,
+          tc,
           {
-            roomId: isHumanMatch ? roomId : null,
+            roomId: isHuman ? rid : null,
             reason,
             movesCount: chessRef.current.history().length,
             finalFen: chessRef.current.fen(),
@@ -276,11 +393,15 @@ export function GameArena() {
 
       if (opp?.isAI) {
         const chip = pickContextualAIReaction("endgame");
-        if (chip) showOpponentReaction(chip);
+        if (chip) showOpponentReactionRef.current(chip);
       }
     },
-    [opponent, playerColor, isHumanMatch, roomId, profile.personalElo, recordMatchResult, activeTc, showOpponentReaction]
+    [profile.personalElo, recordMatchResult]
   );
+
+  useEffect(() => {
+    finishGameRef.current = finishGame;
+  }, [finishGame]);
 
   // Trigger AI move whenever it is the AI opponent's turn
   const requestAIMove = useCallback(async () => {
@@ -392,6 +513,10 @@ export function GameArena() {
         });
         if (!move) return;
 
+        // Opponent moved in time — clear any pending timeout grace check
+        oppZeroSinceRef.current = null;
+        verifyingFlagRef.current = false;
+
         if (typeof remoteClockMs === "number") {
           if (move.color === "w") {
             whiteMsRef.current = remoteClockMs;
@@ -404,6 +529,7 @@ export function GameArena() {
 
         const nextFen = chess.fen();
         const sanList = chess.history();
+        movesCountRef.current = sanList.length;
         setFenHistory((prev) => [...prev, nextFen]);
         setMovesSan(sanList);
         setLastMovesHistory((prev) => [
@@ -419,19 +545,23 @@ export function GameArena() {
         else if (move.captured) soundEngine.play("capture");
         else soundEngine.play("move");
 
-        if (chess.isCheckmate()) finishGame("loss", "Checkmate");
-        else if (chess.isStalemate()) finishGame("draw", "Stalemate");
-        else if (chess.isThreefoldRepetition()) finishGame("draw", "Threefold Repetition");
-        else if (chess.isInsufficientMaterial()) finishGame("draw", "Insufficient Material");
-        else if (chess.isDraw()) finishGame("draw", "Draw");
+        if (chess.isCheckmate()) finishGameRef.current("loss", "Checkmate");
+        else if (chess.isStalemate()) finishGameRef.current("draw", "Stalemate");
+        else if (chess.isThreefoldRepetition()) finishGameRef.current("draw", "Threefold Repetition");
+        else if (chess.isInsufficientMaterial()) finishGameRef.current("draw", "Insufficient Material");
+        else if (chess.isDraw()) finishGameRef.current("draw", "Draw");
       } catch {
         // ignore
       }
     },
-    [finishGame]
+    []
   );
 
-  // Start a match cleanly
+  useEffect(() => {
+    applyRemoteMoveRef.current = applyRemoteMove;
+  }, [applyRemoteMove]);
+
+  // Start a match cleanly (sync all live refs BEFORE state flushes so polling callbacks never bleed across rooms)
   const beginMatch = useCallback(
     (params: {
       roomId: string;
@@ -444,7 +574,31 @@ export function GameArena() {
       chessRef.current = new Chess();
       gameOverLockedRef.current = false;
       aiAbortRef.current?.abort();
+      aiFirstMoveRoomRef.current = null;
+      oppZeroSinceRef.current = null;
+      verifyingFlagRef.current = false;
       lowTimeSecRef.current = 99;
+      if (confirmResignTimerRef.current) {
+        window.clearTimeout(confirmResignTimerRef.current);
+        confirmResignTimerRef.current = null;
+      }
+      setConfirmResign(false);
+
+      if (!params.isHuman) {
+        matchmakingProvider.cleanup();
+      }
+
+      // Synchronously update live refs before any callbacks fire
+      roomIdRef.current = params.roomId;
+      playerColorRef.current = params.playerColor;
+      opponentRef.current = params.opponent;
+      isHumanMatchRef.current = params.isHuman;
+      activeTcRef.current = params.timeControl;
+      movesCountRef.current = 0;
+      phaseRef.current = "playing";
+      whiteMsRef.current = tcCfg.initialMs;
+      blackMsRef.current = tcCfg.initialMs;
+      lastTickRef.current = performance.now();
 
       setRoomId(params.roomId);
       setPlayerColor(params.playerColor);
@@ -460,13 +614,12 @@ export function GameArena() {
       setViewPly(0);
       setWhiteMs(tcCfg.initialMs);
       setBlackMs(tcCfg.initialMs);
-      whiteMsRef.current = tcCfg.initialMs;
-      blackMsRef.current = tcCfg.initialMs;
-      lastTickRef.current = performance.now();
       setMatchImpact(null);
+      setEndReason("");
       setPostGameOpen(false);
       setShareOpen(false);
       setAiThinking(false);
+      setAbortCountdownSec(15);
       setPlayerReaction(null);
       setOpponentReaction(null);
       setSideTab("game");
@@ -479,15 +632,40 @@ export function GameArena() {
     []
   );
 
-  // Trigger AI if AI plays White on move 1
+  // Trigger AI if AI plays White on move 1 (guarded so background polls never re-trigger)
   useEffect(() => {
-    if (phase !== "playing" || !opponent?.isAI) return;
-    if (chessRef.current.turn() !== playerColor && movesSan.length === 0) {
-      requestAIMove();
-    }
-  }, [phase, opponent, playerColor, movesSan.length, requestAIMove]);
+    if (phase !== "playing" || !opponent?.isAI || !roomId) return;
+    if (chessRef.current.turn() === playerColor || movesSan.length !== 0) return;
+    if (aiFirstMoveRoomRef.current === roomId) return;
+    aiFirstMoveRoomRef.current = roomId;
+    requestAIMove();
+  }, [phase, opponent, playerColor, movesSan.length, roomId, requestAIMove]);
 
-  // High-precision clock loop (starts after move 1 or immediately once playing)
+  // 15s Move-1 / Move-2 auto-abort countdown (prevents abandoned rooms from hanging forever)
+  useEffect(() => {
+    if (phase !== "playing" || movesSan.length >= 2) {
+      setAbortCountdownSec(null);
+      return;
+    }
+    const deadline = Date.now() + 15_000;
+    setAbortCountdownSec(15);
+    const id = window.setInterval(() => {
+      if (gameOverLockedRef.current || phaseRef.current !== "playing" || movesCountRef.current >= 2) {
+        window.clearInterval(id);
+        setAbortCountdownSec(null);
+        return;
+      }
+      const rem = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      setAbortCountdownSec(rem);
+      if (rem <= 0) {
+        window.clearInterval(id);
+        abortGameRef.current("Game Aborted (No Move)", isHumanMatchRef.current);
+      }
+    }, 300);
+    return () => window.clearInterval(id);
+  }, [phase, movesSan.length]);
+
+  // High-precision clock loop with 1200ms opponent-flag grace & server verification
   useEffect(() => {
     if (phase !== "playing") return;
     lastTickRef.current = performance.now();
@@ -499,42 +677,139 @@ export function GameArena() {
       lastTickRef.current = now;
 
       // Only start ticking after first move has been made (standard Chess.com rule)
-      if (movesSan.length === 0) return;
+      if (movesCountRef.current === 0) return;
+
+      const myColor = playerColorRef.current;
+      const isHuman = isHumanMatchRef.current;
+      const rid = roomIdRef.current;
+      matchmakingProvider.setFastPolling(
+        isHuman && (whiteMsRef.current < 15_000 || blackMsRef.current < 15_000)
+      );
 
       const turn = chessRef.current.turn();
+      const isMyTurn = turn === myColor;
+
       if (turn === "w") {
         const next = Math.max(0, whiteMsRef.current - dt);
         whiteMsRef.current = next;
         setWhiteMs(next);
-        if (playerColor === "w" && next <= 10_000 && next > 0) {
+        if (isMyTurn && next <= 10_000 && next > 0) {
           const sec = Math.ceil(next / 1000);
           if (sec < lowTimeSecRef.current) {
             lowTimeSecRef.current = sec;
             soundEngine.play("lowTime");
           }
         }
-        if (next <= 0) {
-          finishGame(playerColor === "w" ? "loss" : "win", "Timeout (Flagged)");
+        if (next > 0) {
+          if (!isMyTurn) oppZeroSinceRef.current = null;
+          return;
         }
       } else {
         const next = Math.max(0, blackMsRef.current - dt);
         blackMsRef.current = next;
         setBlackMs(next);
-        if (playerColor === "b" && next <= 10_000 && next > 0) {
+        if (isMyTurn && next <= 10_000 && next > 0) {
           const sec = Math.ceil(next / 1000);
           if (sec < lowTimeSecRef.current) {
             lowTimeSecRef.current = sec;
             soundEngine.play("lowTime");
           }
         }
-        if (next <= 0) {
-          finishGame(playerColor === "b" ? "loss" : "win", "Timeout (Flagged)");
+        if (next > 0) {
+          if (!isMyTurn) oppZeroSinceRef.current = null;
+          return;
         }
       }
+
+      // Clock hit 0ms
+      if (isMyTurn) {
+        void finishGameRef.current("loss", "Timeout (Flagged)", {
+          expectedPly: movesCountRef.current,
+        });
+        return;
+      }
+
+      // Opponent clock hit 0ms
+      if (!isHuman || !rid) {
+        void finishGameRef.current("win", "Timeout (Flagged)");
+        return;
+      }
+
+      // Wait 1200ms grace period so an in-flight opponent move arriving via polling cancels the flag
+      if (oppZeroSinceRef.current === null) {
+        oppZeroSinceRef.current = now;
+        return;
+      }
+      if (now - oppZeroSinceRef.current < 1200 || verifyingFlagRef.current) return;
+
+      verifyingFlagRef.current = true;
+      const expectedPly = movesCountRef.current;
+      void (async () => {
+        try {
+          const check = await matchmakingProvider.verifyRoomBeforeFlag(
+            rid,
+            playerIdRef.current,
+            expectedPly
+          );
+          if (gameOverLockedRef.current || roomIdRef.current !== rid) return;
+          if (check.status === "ended") {
+            const lower = (check.endReason || "").toLowerCase();
+            if (check.winnerColor === "a" || !check.winnerColor || lower.includes("abort")) {
+              abortGameRef.current(check.endReason || "Game Aborted", false);
+            } else {
+              const out: MatchOutcome =
+                check.winnerColor === "d"
+                  ? "draw"
+                  : check.winnerColor === playerColorRef.current
+                    ? "win"
+                    : "loss";
+              void finishGameRef.current(out, check.endReason || "Game Over", { skipEndRoom: true });
+            }
+            return;
+          }
+          if (!check.canFlag) {
+            // Opponent's move beat the clock — let polling apply it cleanly
+            oppZeroSinceRef.current = null;
+            return;
+          }
+          const endRes = await matchmakingProvider.endRoom(
+            rid,
+            playerColorRef.current,
+            "Timeout (Flagged)",
+            expectedPly
+          );
+          if (gameOverLockedRef.current || roomIdRef.current !== rid) return;
+          if (endRes.rejected) {
+            oppZeroSinceRef.current = null;
+            return;
+          }
+          if (endRes.alreadyEnded) {
+            const lower = (endRes.endReason || "").toLowerCase();
+            if (endRes.winnerColor === "a" || !endRes.winnerColor || lower.includes("abort")) {
+              abortGameRef.current(endRes.endReason || "Game Aborted", false);
+            } else {
+              const out: MatchOutcome =
+                endRes.winnerColor === "d"
+                  ? "draw"
+                  : endRes.winnerColor === playerColorRef.current
+                    ? "win"
+                    : "loss";
+              void finishGameRef.current(out, endRes.endReason || "Game Over", { skipEndRoom: true });
+            }
+            return;
+          }
+          void finishGameRef.current("win", "Timeout (Flagged)", { skipEndRoom: true });
+        } finally {
+          verifyingFlagRef.current = false;
+        }
+      })();
     }, 80);
 
-    return () => window.clearInterval(interval);
-  }, [phase, movesSan.length, playerColor, finishGame]);
+    return () => {
+      window.clearInterval(interval);
+      matchmakingProvider.setFastPolling(false);
+    };
+  }, [phase]);
 
   // Enter matchmaking queue
   const startMatchmaking = useCallback(
@@ -580,19 +855,32 @@ export function GameArena() {
           ctrl.signal,
           {
             onStatus: (msg) => setQueueStatus(msg),
-            onRemoteMove: (m) => applyRemoteMove(m.from, m.to, m.promotion, m.clockRemainingMs, m.index),
-            onRemoteReaction: (chip) => showOpponentReaction(chip),
-            onRemoteResign: () => finishGame("win", "Opponent Resigned"),
+            onRemoteMove: (m) => {
+              if (roomIdRef.current !== m.roomId) return;
+              applyRemoteMoveRef.current(m.from, m.to, m.promotion, m.clockRemainingMs, m.index);
+            },
+            onRemoteReaction: (chip, incomingRoomId) => {
+              if (roomIdRef.current !== incomingRoomId) return;
+              showOpponentReactionRef.current(chip);
+            },
+            onRemoteResign: (incomingRoomId) => {
+              if (roomIdRef.current !== incomingRoomId || gameOverLockedRef.current) return;
+              void finishGameRef.current("win", "Opponent Resigned", { skipEndRoom: true });
+            },
             onRemoteEnd: (info) => {
-              if (!gameOverLockedRef.current) {
-                const out: MatchOutcome =
-                  info.winnerColor === "d"
-                    ? "draw"
-                    : info.winnerColor === playerColor
-                      ? "win"
-                      : "loss";
-                finishGame(out, info.reason);
+              if (roomIdRef.current !== info.roomId || gameOverLockedRef.current) return;
+              const lower = (info.reason || "").toLowerCase();
+              if (info.winnerColor === "a" || !info.winnerColor || lower.includes("abort")) {
+                abortGameRef.current(info.reason || "Game Aborted", false);
+                return;
               }
+              const out: MatchOutcome =
+                info.winnerColor === "d"
+                  ? "draw"
+                  : info.winnerColor === playerColorRef.current
+                    ? "win"
+                    : "loss";
+              void finishGameRef.current(out, info.reason, { skipEndRoom: true });
             },
           },
           { onlineCount, aiRating: profile.aiRating }
@@ -663,19 +951,32 @@ export function GameArena() {
       setQueueStatus("Connecting to friend's 1v1 room...");
 
       const result = await matchmakingProvider.joinFriendRoom(roomCode, summary, {
-        onRemoteMove: (m) => applyRemoteMove(m.from, m.to, m.promotion, m.clockRemainingMs, m.index),
-        onRemoteReaction: (chip) => showOpponentReaction(chip),
-        onRemoteResign: () => finishGame("win", "Opponent Resigned"),
+        onRemoteMove: (m) => {
+          if (roomIdRef.current !== m.roomId) return;
+          applyRemoteMoveRef.current(m.from, m.to, m.promotion, m.clockRemainingMs, m.index);
+        },
+        onRemoteReaction: (chip, incomingRoomId) => {
+          if (roomIdRef.current !== incomingRoomId) return;
+          showOpponentReactionRef.current(chip);
+        },
+        onRemoteResign: (incomingRoomId) => {
+          if (roomIdRef.current !== incomingRoomId || gameOverLockedRef.current) return;
+          void finishGameRef.current("win", "Opponent Resigned", { skipEndRoom: true });
+        },
         onRemoteEnd: (info) => {
-          if (!gameOverLockedRef.current) {
-            const out: MatchOutcome =
-              info.winnerColor === "d"
-                ? "draw"
-                : info.winnerColor === playerColor
-                  ? "win"
-                  : "loss";
-            finishGame(out, info.reason);
+          if (roomIdRef.current !== info.roomId || gameOverLockedRef.current) return;
+          const lower = (info.reason || "").toLowerCase();
+          if (info.winnerColor === "a" || !info.winnerColor || lower.includes("abort")) {
+            abortGameRef.current(info.reason || "Game Aborted", false);
+            return;
           }
+          const out: MatchOutcome =
+            info.winnerColor === "d"
+              ? "draw"
+              : info.winnerColor === playerColorRef.current
+                ? "win"
+                : "loss";
+          void finishGameRef.current(out, info.reason, { skipEndRoom: true });
         },
       });
 
@@ -898,19 +1199,32 @@ export function GameArena() {
           created.timeControl,
           ctrl.signal,
           {
-            onRemoteMove: (m) => applyRemoteMove(m.from, m.to, m.promotion, m.clockRemainingMs, m.index),
-            onRemoteReaction: (chip) => showOpponentReaction(chip),
-            onRemoteResign: () => finishGame("win", "Opponent Resigned"),
+            onRemoteMove: (m) => {
+              if (roomIdRef.current !== m.roomId) return;
+              applyRemoteMoveRef.current(m.from, m.to, m.promotion, m.clockRemainingMs, m.index);
+            },
+            onRemoteReaction: (chip, incomingRoomId) => {
+              if (roomIdRef.current !== incomingRoomId) return;
+              showOpponentReactionRef.current(chip);
+            },
+            onRemoteResign: (incomingRoomId) => {
+              if (roomIdRef.current !== incomingRoomId || gameOverLockedRef.current) return;
+              void finishGameRef.current("win", "Opponent Resigned", { skipEndRoom: true });
+            },
             onRemoteEnd: (info) => {
-              if (!gameOverLockedRef.current) {
-                const out: MatchOutcome =
-                  info.winnerColor === "d"
-                    ? "draw"
-                    : info.winnerColor === created.hostColor
-                      ? "win"
-                      : "loss";
-                finishGame(out, info.reason);
+              if (roomIdRef.current !== info.roomId || gameOverLockedRef.current) return;
+              const lower = (info.reason || "").toLowerCase();
+              if (info.winnerColor === "a" || !info.winnerColor || lower.includes("abort")) {
+                abortGameRef.current(info.reason || "Game Aborted", false);
+                return;
               }
+              const out: MatchOutcome =
+                info.winnerColor === "d"
+                  ? "draw"
+                  : info.winnerColor === playerColorRef.current
+                    ? "win"
+                    : "loss";
+              void finishGameRef.current(out, info.reason, { skipEndRoom: true });
             },
           }
         );
@@ -937,12 +1251,30 @@ export function GameArena() {
   }, [createAndWaitForFriend, queueTc]);
 
   const handleResign = useCallback(() => {
-    if (phase !== "playing") return;
-    if (isHumanMatch && roomId) {
-      matchmakingProvider.resign(roomId);
+    if (phase !== "playing" || gameOverLockedRef.current) return;
+    if (movesCountRef.current < 2) {
+      abortGame("Game Aborted", isHumanMatchRef.current);
+      return;
     }
-    finishGame("loss", "Resigned");
-  }, [phase, isHumanMatch, roomId, finishGame]);
+    if (!confirmResign) {
+      setConfirmResign(true);
+      if (confirmResignTimerRef.current) window.clearTimeout(confirmResignTimerRef.current);
+      confirmResignTimerRef.current = window.setTimeout(() => {
+        setConfirmResign(false);
+        confirmResignTimerRef.current = null;
+      }, 3000);
+      return;
+    }
+    if (confirmResignTimerRef.current) {
+      window.clearTimeout(confirmResignTimerRef.current);
+      confirmResignTimerRef.current = null;
+    }
+    setConfirmResign(false);
+    if (isHumanMatchRef.current && roomIdRef.current) {
+      matchmakingProvider.resign(roomIdRef.current);
+    }
+    void finishGame("loss", "Resigned", { skipEndRoom: true });
+  }, [phase, confirmResign, abortGame, finishGame]);
 
   const handleToggleMute = () => {
     const next = soundEngine.toggleMute();
@@ -1305,6 +1637,20 @@ export function GameArena() {
           {/* Bottom Player Clock Bar (You) */}
           <PlayerClockBar {...getSideProps("bottom")} />
 
+          {/* Move-1/2 auto-abort countdown pill */}
+          {isPlaying && movesSan.length < 2 && abortCountdownSec !== null && (
+            <div className="mx-2.5 sm:mx-0 mt-1 flex items-center justify-between gap-2 px-3 py-1 rounded-md bg-[#F5B731]/14 border border-[#F5B731]/40 text-[11px] font-semibold text-[#F5D07A]">
+              <span>
+                {chessRef.current.turn() === playerColor
+                  ? "Make your first move"
+                  : "Waiting for opponent's first move"}
+              </span>
+              <span className="font-mono font-bold text-[#F5B731] tabular-nums">
+                Auto-abort {abortCountdownSec}s
+              </span>
+            </div>
+          )}
+
           {/* Review-mode banner (only when stepping backward through moves) */}
           {isPlaying && !isAtLivePly && (
             <button
@@ -1341,9 +1687,16 @@ export function GameArena() {
                   <button
                     type="button"
                     onClick={handleResign}
-                    className="flex-1 py-2.5 px-3 rounded-lg bg-[#4A2020] hover:bg-[#612929] border border-[#723333] text-xs font-bold text-[#FFD0D0] flex items-center justify-center gap-1.5 cursor-pointer"
+                    className={`flex-1 py-2.5 px-3 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                      movesSan.length < 2
+                        ? "bg-[#3B3321] hover:bg-[#4A3F28] border-[#6E5C32] text-[#F5D07A]"
+                        : confirmResign
+                          ? "bg-[#9E2B2B] hover:bg-[#B23333] border-[#E05A5A] text-white animate-pulse"
+                          : "bg-[#4A2020] hover:bg-[#612929] border-[#723333] text-[#FFD0D0]"
+                    }`}
                   >
-                    <Flag className="w-3.5 h-3.5" /> Resign
+                    <Flag className="w-3.5 h-3.5" />
+                    {movesSan.length < 2 ? "Abort" : confirmResign ? "Confirm?" : "Resign"}
                   </button>
                 </div>
 
@@ -1374,21 +1727,33 @@ export function GameArena() {
             )}
 
             {phase === "ended" && (
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => startMatchmaking(activeTc)}
-                  className="btn-chess-primary flex-1 py-2.5 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Swords className="w-4 h-4" /> Play Next Rival
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShareOpen(true)}
-                  className="btn-chess-secondary px-4 py-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Share2 className="w-3.5 h-3.5 text-[#F5B731]" /> Share
-                </button>
+              <div className="flex flex-col gap-2">
+                {!matchImpact && (
+                  <div className="rounded-lg bg-[#262421] border border-[#F5B731]/45 px-3 py-2 text-center">
+                    <div className="text-xs font-extrabold text-[#F5B731]">
+                      {endReason || "Game Aborted"}
+                    </div>
+                    <div className="text-[11px] text-[#BABABA]">No ELO change</div>
+                  </div>
+                )}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => startMatchmaking(activeTc)}
+                    className="btn-chess-primary flex-1 py-2.5 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Swords className="w-4 h-4" /> Play Next Rival
+                  </button>
+                  {matchImpact && (
+                    <button
+                      type="button"
+                      onClick={() => setShareOpen(true)}
+                      className="btn-chess-secondary px-4 py-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Share2 className="w-3.5 h-3.5 text-[#F5B731]" /> Share
+                    </button>
+                  )}
+                </div>
               </div>
             )}
 
@@ -1586,9 +1951,16 @@ export function GameArena() {
                     <button
                       type="button"
                       onClick={handleResign}
-                      className="py-2.5 rounded-lg bg-[#4A2020] hover:bg-[#612929] border border-[#723333] text-xs font-bold text-[#FFD0D0] flex items-center justify-center gap-1.5 cursor-pointer"
+                      className={`py-2.5 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                        movesSan.length < 2
+                          ? "bg-[#3B3321] hover:bg-[#4A3F28] border-[#6E5C32] text-[#F5D07A]"
+                          : confirmResign
+                            ? "bg-[#9E2B2B] hover:bg-[#B23333] border-[#E05A5A] text-white animate-pulse"
+                            : "bg-[#4A2020] hover:bg-[#612929] border-[#723333] text-[#FFD0D0]"
+                      }`}
                     >
-                      <Flag className="w-3.5 h-3.5" /> Resign
+                      <Flag className="w-3.5 h-3.5" />
+                      {movesSan.length < 2 ? "Abort" : confirmResign ? "Confirm?" : "Resign"}
                     </button>
                   </div>
                 )}
@@ -1611,6 +1983,14 @@ export function GameArena() {
 
                 {phase === "ended" && (
                   <div className="flex flex-col gap-2 pt-1">
+                    {!matchImpact && (
+                      <div className="rounded-lg bg-[#201E1B] border border-[#F5B731]/45 px-3 py-2 text-center">
+                        <div className="text-xs font-extrabold text-[#F5B731]">
+                          {endReason || "Game Aborted"}
+                        </div>
+                        <div className="text-[11px] text-[#BABABA]">No ELO change</div>
+                      </div>
+                    )}
                     <button
                       type="button"
                       onClick={() => startMatchmaking(activeTc)}
@@ -1618,13 +1998,15 @@ export function GameArena() {
                     >
                       <Swords className="w-4 h-4" /> Play Next Rival
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setShareOpen(true)}
-                      className="btn-chess-secondary w-full py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <Share2 className="w-3.5 h-3.5 text-[#F5B731]" /> Share Card
-                    </button>
+                    {matchImpact && (
+                      <button
+                        type="button"
+                        onClick={() => setShareOpen(true)}
+                        className="btn-chess-secondary w-full py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Share2 className="w-3.5 h-3.5 text-[#F5B731]" /> Share Card
+                      </button>
+                    )}
                   </div>
                 )}
               </div>

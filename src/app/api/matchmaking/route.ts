@@ -412,15 +412,72 @@ export async function POST(req: NextRequest) {
     if (action === "end_room") {
       const roomId = String(body.roomId || "").slice(0, 32).toUpperCase();
       const winnerColor =
-        body.winnerColor === "w" || body.winnerColor === "b" || body.winnerColor === "d"
+        body.winnerColor === "w" ||
+        body.winnerColor === "b" ||
+        body.winnerColor === "d" ||
+        body.winnerColor === "a"
           ? String(body.winnerColor)
           : null;
       const reason = String(body.reason || "Game Over").slice(0, 48);
-      await pool.query(
-        "UPDATE live_rooms SET status = 'ended', winner_color = COALESCE(winner_color, ?), end_reason = COALESCE(end_reason, ?) WHERE room_id = ?",
-        [winnerColor, reason, roomId]
-      );
-      return NextResponse.json({ ok: true });
+      const expectedPly =
+        typeof body.expectedPly === "number" && Number.isFinite(body.expectedPly)
+          ? Math.max(0, Math.floor(body.expectedPly))
+          : null;
+
+      const conn = await pool.getConnection();
+      try {
+        await conn.beginTransaction();
+        const [rows] = await conn.query<RoomRow[]>(
+          "SELECT status, moves_json, winner_color, end_reason FROM live_rooms WHERE room_id = ? LIMIT 1 FOR UPDATE",
+          [roomId]
+        );
+        if (rows.length === 0) {
+          await conn.commit();
+          return NextResponse.json({
+            ok: true,
+            alreadyEnded: true,
+            winnerColor: null,
+            endReason: "Room Closed",
+          });
+        }
+        const room = rows[0];
+        if (room.status === "ended") {
+          await conn.commit();
+          return NextResponse.json({
+            ok: true,
+            alreadyEnded: true,
+            winnerColor: room.winner_color,
+            endReason: room.end_reason,
+          });
+        }
+
+        const moves = parseJsonArray<StoredMove>(room.moves_json);
+        const lowerReason = reason.toLowerCase();
+        if (
+          (lowerReason.includes("timeout") || lowerReason.includes("flag")) &&
+          expectedPly !== null &&
+          moves.length > expectedPly
+        ) {
+          await conn.commit();
+          return NextResponse.json({
+            ok: true,
+            rejected: true,
+            totalMoves: moves.length,
+          });
+        }
+
+        await conn.query(
+          "UPDATE live_rooms SET status = 'ended', winner_color = COALESCE(winner_color, ?), end_reason = COALESCE(end_reason, ?) WHERE room_id = ?",
+          [winnerColor, reason, roomId]
+        );
+        await conn.commit();
+        return NextResponse.json({ ok: true, winnerColor, endReason: reason });
+      } catch (err) {
+        await conn.rollback();
+        throw err;
+      } finally {
+        conn.release();
+      }
     }
 
     return NextResponse.json({ ok: false, error: "Unknown action" }, { status: 400 });

@@ -36,18 +36,45 @@ export function StauntonPiece({ color, type, className = "w-full h-full" }: Stau
     case "p":
       return (
         <svg {...common}>
-          <g fillRule="evenodd" stroke={stroke} strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round">
-            {/* Base */}
-            <path d="M10.5 39.5 L34.5 39.5 C34.5 36.2 31.8 34.4 29 33.8 L27.6 26.8 C30.1 25.4 31.4 23.2 31.4 20.6 C31.4 17.5 29.2 15.1 26.4 14.2 C28.1 12.9 29.1 11 29.1 8.9 C29.1 5.3 26.1 2.7 22.5 2.7 C18.9 2.7 15.9 5.3 15.9 8.9 C15.9 11 16.9 12.9 18.6 14.2 C15.8 15.1 13.6 17.5 13.6 20.6 C13.6 23.2 14.9 25.4 17.4 26.8 L16 33.8 C13.2 34.4 10.5 36.2 10.5 39.5 Z" fill={fill} />
-            {/* Right-side subtle shadow */}
-            <path d="M22.5 3.6 C25.6 3.6 28.2 5.9 28.2 8.9 C28.2 11 27.1 12.8 25.2 14 L25.2 14.6 C28.1 15.4 30.4 17.6 30.4 20.6 C30.4 23.1 29.1 25 26.6 26.2 L28.1 34.5 C30.9 35 33.3 36.4 33.6 38.7 L23.5 38.7 C24.6 34.2 24.4 28.8 23.8 24.2 C26.6 23.2 27.2 19.6 24.5 17.2 C23.6 16.4 23.1 15.1 23.2 13.7 C25.5 12.6 26.2 9.4 24.8 6.4 C24.2 5.1 23.4 4.2 22.5 3.6 Z" fill={shade} stroke="none" />
-            {/* Specular highlight */}
-            <ellipse cx="19.8" cy="7.9" rx="1.6" ry="2.2" fill={highlight} stroke="none" opacity="0.55" />
-            {/* Collar line */}
-            <path d="M16.5 26.4 Q22.5 28.4 28.5 26.4" fill="none" stroke={detail} strokeWidth="1.25" />
-            <path d="M12.2 35.8 Q22.5 37.3 32.8 35.8" fill="none" stroke={detail} strokeWidth="1.2" opacity="0.85" />
-            {/* Bottom trim */}
-            <line x1="10.5" y1="39.5" x2="34.5" y2="39.5" stroke={stroke} strokeWidth="1.8" />
+          <g stroke={stroke} strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round">
+            {/* Wide stepped Staunton pedestal base + concave tapered stem */}
+            <path
+              d="M11 39.5 L34 39.5 C34 36.7 32.5 34.7 30.2 33.8 L29.2 31.8 C27.2 28.4 25.8 24.4 25.6 19.6 L19.4 19.6 C19.2 24.4 17.8 28.4 15.8 31.8 L14.8 33.8 C12.5 34.7 11 36.7 11 39.5 Z"
+              fill={fill}
+            />
+            {/* Right-side body shading */}
+            <path
+              d="M22.5 20.2 L24.9 20.2 C25.1 24.7 26.4 28.5 28.4 31.9 L29.4 34.3 C31.7 35 33.1 36.6 33.2 38.8 L22.5 38.8 Z"
+              fill={shade}
+              stroke="none"
+            />
+            {/* Narrow classic collar ring */}
+            <path
+              d="M16.4 19.6 C15.2 19.6 15.2 16.9 16.6 16.6 L28.4 16.6 C29.8 16.9 29.8 19.6 28.6 19.6 Z"
+              fill={fill}
+            />
+            {/* Right-side collar shading */}
+            <path
+              d="M22.5 17.2 L28.1 17.2 C28.9 17.4 28.9 19 28.1 19 L22.5 19 Z"
+              fill={shade}
+              stroke="none"
+            />
+            {/* Spherical head */}
+            <circle cx="22.5" cy="11.4" r="4.9" fill={fill} />
+            {/* Head right shading */}
+            <path
+              d="M22.5 7.2 A4.2 4.2 0 0 1 22.5 15.6 A2.7 4.2 0 0 0 22.5 7.2 Z"
+              fill={shade}
+              stroke="none"
+            />
+            {/* Specular highlight on head */}
+            <ellipse cx="20.6" cy="9.9" rx="1.25" ry="1.8" transform="rotate(-18 20.6 9.9)" fill={highlight} stroke="none" opacity="0.58" />
+            {/* Subtle highlight bar on stem */}
+            <path d="M19.8 21.8 C19.4 25.4 18.6 28.4 17.2 31.1" fill="none" stroke={highlight} strokeWidth="1.6" opacity="0.48" />
+            {/* Crisp interior detail lines */}
+            <path d="M16.2 32.3 Q22.5 33.4 28.8 32.3" fill="none" stroke={detail} strokeWidth="1.15" opacity="0.88" />
+            <path d="M12.6 36.2 Q22.5 37.3 32.4 36.2" fill="none" stroke={detail} strokeWidth="1.15" opacity="0.82" />
+            <line x1="11" y1="39.5" x2="34" y2="39.5" stroke={stroke} strokeWidth="1.75" />
           </g>
         </svg>
       );

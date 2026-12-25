@@ -57,9 +57,24 @@ export type JoinFriendResult =
 export interface MatchmakingCallbacks {
   onStatus?: (message: string) => void;
   onRemoteMove?: (move: RemoteMovePayload) => void;
-  onRemoteReaction?: (chip: ReactionChip) => void;
-  onRemoteResign?: () => void;
-  onRemoteEnd?: (info: { winnerColor: string | null; reason: string }) => void;
+  onRemoteReaction?: (chip: ReactionChip, roomId: string) => void;
+  onRemoteResign?: (roomId: string) => void;
+  onRemoteEnd?: (info: { roomId: string; winnerColor: string | null; reason: string }) => void;
+}
+
+export interface FlagVerifyResult {
+  canFlag: boolean;
+  totalMoves: number;
+  status: string;
+  winnerColor: string | null;
+  endReason: string | null;
+}
+
+export interface EndRoomResult {
+  rejected?: boolean;
+  alreadyEnded?: boolean;
+  winnerColor?: string | null;
+  endReason?: string | null;
 }
 
 export interface FindMatchOptions {
@@ -95,7 +110,14 @@ export interface MatchmakingProvider {
   sendMove(move: RemoteMovePayload): void;
   sendReaction(roomId: string, chip: ReactionChip): void;
   resign(roomId: string): void;
-  endRoom(roomId: string, winnerColor: "w" | "b" | "d", reason: string): void;
+  endRoom(
+    roomId: string,
+    winnerColor: "w" | "b" | "d" | "a",
+    reason: string,
+    expectedPly?: number
+  ): Promise<EndRoomResult>;
+  verifyRoomBeforeFlag(roomId: string, playerId: string, expectedPly: number): Promise<FlagVerifyResult>;
+  setFastPolling(fast: boolean): void;
   cancelRoom(roomId: string, playerId: string): void;
   cleanup(): void;
 }
@@ -111,36 +133,55 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
   private activeRoomId: string | null = null;
   private activePlayerId: string | null = null;
   private pollTimer: number | null = null;
+  private pollEpoch = 0;
+  private fastPolling = false;
   private seenMoves = 0;
   private seenReactionTs = 0;
   private endedNotified = false;
   private callbacks: MatchmakingCallbacks = {};
 
   private stopPolling() {
+    this.pollEpoch += 1;
     if (this.pollTimer !== null) {
-      window.clearInterval(this.pollTimer);
+      window.clearTimeout(this.pollTimer);
       this.pollTimer = null;
     }
   }
 
+  public setFastPolling(fast: boolean): void {
+    this.fastPolling = fast;
+  }
+
   private startRoomPolling(roomId: string, playerId: string) {
     this.stopPolling();
+    const epoch = this.pollEpoch;
     this.activeRoomId = roomId;
     this.activePlayerId = playerId;
+    this.fastPolling = false;
     this.seenMoves = 0;
     this.seenReactionTs = Date.now() - 1500;
     this.endedNotified = false;
 
-    this.pollTimer = window.setInterval(async () => {
-      if (!this.activeRoomId || !this.activePlayerId) return;
+    const scheduleNext = () => {
+      if (this.pollEpoch !== epoch || this.activeRoomId !== roomId || this.endedNotified) return;
+      const delay = this.fastPolling ? 300 : 450;
+      this.pollTimer = window.setTimeout(() => void tick(), delay);
+    };
+
+    const tick = async () => {
+      if (this.pollEpoch !== epoch || this.activeRoomId !== roomId || !this.activePlayerId) return;
       try {
         const res = await fetch(
-          `/api/matchmaking?roomId=${encodeURIComponent(this.activeRoomId)}&playerId=${encodeURIComponent(
+          `/api/matchmaking?roomId=${encodeURIComponent(roomId)}&playerId=${encodeURIComponent(
             this.activePlayerId
           )}&sinceMove=${this.seenMoves}&sinceReactionTs=${this.seenReactionTs}`,
           { cache: "no-store" }
         );
-        if (!res.ok) return;
+        if (this.pollEpoch !== epoch || this.activeRoomId !== roomId) return;
+        if (!res.ok) {
+          scheduleNext();
+          return;
+        }
         const data = (await res.json()) as {
           ok?: boolean;
           status?: string;
@@ -151,15 +192,20 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
           winnerColor?: string | null;
           endReason?: string | null;
         };
-        if (!data.ok) return;
+        if (this.pollEpoch !== epoch || this.activeRoomId !== roomId) return;
+        if (!data.ok) {
+          scheduleNext();
+          return;
+        }
 
         if (Array.isArray(data.newMoves) && data.newMoves.length > 0) {
           for (const m of data.newMoves) {
             if (typeof m.index === "number" && m.index >= this.seenMoves) {
               this.seenMoves = m.index + 1;
             }
+            if (this.activeRoomId !== roomId) return;
             this.callbacks.onRemoteMove?.({
-              roomId: this.activeRoomId,
+              roomId,
               index: m.index,
               from: m.from,
               to: m.to,
@@ -174,25 +220,33 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
         if (Array.isArray(data.newReactions)) {
           for (const r of data.newReactions) {
             if (r.ts > this.seenReactionTs) this.seenReactionTs = r.ts;
-            this.callbacks.onRemoteReaction?.(r.chip);
+            if (this.activeRoomId !== roomId) return;
+            this.callbacks.onRemoteReaction?.(r.chip, roomId);
           }
         }
         if (data.resignedByOpponent && !this.endedNotified) {
           this.endedNotified = true;
           this.stopPolling();
-          this.callbacks.onRemoteResign?.();
-        } else if (data.status === "ended" && !this.endedNotified) {
+          this.callbacks.onRemoteResign?.(roomId);
+          return;
+        }
+        if (data.status === "ended" && !this.endedNotified) {
           this.endedNotified = true;
           this.stopPolling();
           this.callbacks.onRemoteEnd?.({
+            roomId,
             winnerColor: data.winnerColor ?? null,
             reason: data.endReason ?? "Game Over",
           });
+          return;
         }
       } catch {
         // ignore transient poll error
       }
-    }, 850);
+      scheduleNext();
+    };
+
+    scheduleNext();
   }
 
   public findMatch(
@@ -614,19 +668,75 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
     }).catch(() => {});
   }
 
-  public endRoom(roomId: string, winnerColor: "w" | "b" | "d", reason: string): void {
-    this.stopPolling();
-    if (roomId.startsWith("ai-") || roomId.startsWith("friend-")) return;
-    fetch("/api/matchmaking", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "end_room",
-        roomId,
-        winnerColor,
-        reason,
-      }),
-    }).catch(() => {});
+  public async endRoom(
+    roomId: string,
+    winnerColor: "w" | "b" | "d" | "a",
+    reason: string,
+    expectedPly?: number
+  ): Promise<EndRoomResult> {
+    if (roomId.startsWith("ai-") || roomId.startsWith("friend-")) {
+      this.stopPolling();
+      return {};
+    }
+    try {
+      const res = await fetch("/api/matchmaking", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "end_room",
+          roomId,
+          winnerColor,
+          reason,
+          ...(typeof expectedPly === "number" ? { expectedPly } : {}),
+        }),
+      });
+      if (!res.ok) return {};
+      const data = (await res.json()) as EndRoomResult & { ok?: boolean };
+      if (!data.rejected) {
+        this.stopPolling();
+      }
+      return data;
+    } catch {
+      return {};
+    }
+  }
+
+  public async verifyRoomBeforeFlag(
+    roomId: string,
+    playerId: string,
+    expectedPly: number
+  ): Promise<FlagVerifyResult> {
+    try {
+      const res = await fetch(
+        `/api/matchmaking?roomId=${encodeURIComponent(roomId)}&playerId=${encodeURIComponent(
+          playerId
+        )}&sinceMove=${expectedPly}&sinceReactionTs=${this.seenReactionTs}`,
+        { cache: "no-store" }
+      );
+      if (!res.ok) {
+        return { canFlag: false, totalMoves: expectedPly, status: "playing", winnerColor: null, endReason: null };
+      }
+      const data = (await res.json()) as {
+        ok?: boolean;
+        status?: string;
+        totalMoves?: number;
+        winnerColor?: string | null;
+        endReason?: string | null;
+      };
+      if (!data.ok) {
+        return { canFlag: false, totalMoves: expectedPly, status: "playing", winnerColor: null, endReason: null };
+      }
+      const totalMoves = typeof data.totalMoves === "number" ? data.totalMoves : expectedPly;
+      return {
+        canFlag: data.status === "playing" && totalMoves <= expectedPly,
+        totalMoves,
+        status: data.status ?? "playing",
+        winnerColor: data.winnerColor ?? null,
+        endReason: data.endReason ?? null,
+      };
+    } catch {
+      return { canFlag: false, totalMoves: expectedPly, status: "playing", winnerColor: null, endReason: null };
+    }
   }
 
   public cancelRoom(roomId: string, playerId: string): void {
@@ -639,7 +749,9 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
 
   public cleanup(): void {
     this.stopPolling();
+    this.fastPolling = false;
     this.activeRoomId = null;
+    this.callbacks = {};
   }
 }
 

@@ -41,10 +41,16 @@ export function calculatePersonalEloDeltaForMatch(
 ): number {
   const base = calculatePersonalEloDelta(playerElo, opponentElo, outcome);
   if (!isAI) return base;
-  // Keep personal ELO feedback meaningful even when beating/losing to low ladder AI bots
-  if (outcome === "win") return Math.max(5, Math.min(28, base));
-  if (outcome === "loss") return Math.max(-20, Math.min(-5, base));
-  return Math.max(-4, Math.min(4, base));
+  // Balanced personal ELO feedback for ladder AI games (no harsh +5 / -20 swings)
+  if (outcome === "win") {
+    const scaled = Math.round(10 + Math.max(0, opponentElo - 350) / 250);
+    return Math.max(10, Math.min(18, Math.max(scaled, base)));
+  }
+  if (outcome === "loss") {
+    const scaledLoss = Math.round(12 - Math.max(0, opponentElo - 350) / 350);
+    return -Math.max(8, Math.min(12, scaledLoss));
+  }
+  return Math.max(-2, Math.min(2, base));
 }
 
 // Zilla war impact — slightly amplified so every win visibly pushes the player's district up
