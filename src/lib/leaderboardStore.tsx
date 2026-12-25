@@ -306,7 +306,8 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
   const syncProfileToDb = useCallback(async (next: PlayerProfile): Promise<AuthActionResult> => {
     const pid = playerIdRef.current;
     if (!pid) return { ok: false, error: "Missing player ID." };
-    for (let attempt = 0; attempt < 2; attempt++) {
+    const retryDelays = [400, 900];
+    for (let attempt = 0; attempt < 3; attempt++) {
       try {
         const res = await fetch("/api/profile", {
           method: "POST",
@@ -327,6 +328,13 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
           playerId?: string;
           profile?: PlayerProfile;
         };
+        if (res.status === 429) {
+          return {
+            ok: false,
+            code: "RATE_LIMITED",
+            error: data.error || "Too many requests. Please wait a moment and try again.",
+          };
+        }
         if (res.status === 409 || res.status === 403 || res.status === 400 || res.status === 401) {
           return {
             ok: false,
@@ -355,11 +363,15 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
           return { ok: true };
         }
       } catch {
-        // retry once after brief delay
+        // retry after brief backoff on transient network error
       }
-      if (attempt === 0) await sleep(400);
+      if (attempt < retryDelays.length) await sleep(retryDelays[attempt]);
     }
-    return { ok: false, error: "Network error saving profile." };
+    return {
+      ok: false,
+      code: "NETWORK_ERROR",
+      error: "Temporary server issue saving profile. Please try again.",
+    };
   }, [persistProfile]);
 
   const fetchServerState = useCallback(async (pid?: string) => {
@@ -623,15 +635,22 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
         await fetchServerState();
         return result;
       }
-      if (!result.ok && (result.code === "USERNAME_TAKEN" || result.error)) {
-        if (result.code === "USERNAME_TAKEN") return result;
-      }
-      if (!result.ok && !dbConnectedRef.current) {
-        profileRef.current = candidate;
-        setProfile(candidate);
-        persistProfile(candidate);
-        sendHeartbeat(sessionIdRef.current, district.id);
-        return { ok: true };
+      if (!result.ok) {
+        // Hard-block real validation / rate-limit errors AND never bypass server check on 1-time Zilla changes
+        if (result.code !== "NETWORK_ERROR" || isZillaChanging) {
+          return result;
+        }
+        // For brand-new guests hitting a transient blip (or offline), let them enter & play immediately;
+        // reset auto-heal flag so the next /api/state poll silently persists their profile to MySQL.
+        if (!current.onboarded || !dbConnectedRef.current) {
+          profileRef.current = candidate;
+          setProfile(candidate);
+          persistProfile(candidate);
+          autoHealedProfileRef.current = false;
+          sendHeartbeat(sessionIdRef.current, district.id);
+          return { ok: true };
+        }
+        return result;
       }
       sendHeartbeat(sessionIdRef.current, district.id);
       return result;

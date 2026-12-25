@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { type Pool, type RowDataPacket } from "mysql2/promise";
+import { type Pool, type PoolConnection, type RowDataPacket } from "mysql2/promise";
 import { getDistrictById } from "@/data/districts";
 import { INITIAL_AI_RATING, MAX_AI_RATING, MIN_AI_RATING } from "@/lib/elo";
 
@@ -51,7 +51,7 @@ export function validateEmail(raw: string): { valid: boolean; normalized: string
 }
 
 export async function generateUniqueUsername(
-  pool: Pool,
+  db: Pool | PoolConnection,
   zillaId?: string,
   excludePlayerId?: string
 ): Promise<string> {
@@ -66,7 +66,7 @@ export async function generateUniqueUsername(
     const candidate = `${baseCity}${suffix}${digits}`.slice(0, 22);
     const lower = candidate.toLowerCase();
 
-    const [rows] = await pool.query<RowDataPacket[]>(
+    const [rows] = await db.query<RowDataPacket[]>(
       excludePlayerId
         ? "SELECT id FROM players WHERE username_lower = ? AND id <> ? LIMIT 1"
         : "SELECT id FROM players WHERE username_lower = ? LIMIT 1",
@@ -79,7 +79,7 @@ export async function generateUniqueUsername(
 }
 
 export async function checkUsernameAvailability(
-  pool: Pool,
+  db: Pool | PoolConnection,
   rawUsername: string,
   excludePlayerId?: string,
   zillaId?: string
@@ -95,7 +95,7 @@ export async function checkUsernameAvailability(
     return { valid: false, available: false, username: v.display, error: v.error };
   }
 
-  const [rows] = await pool.query<RowDataPacket[]>(
+  const [rows] = await db.query<RowDataPacket[]>(
     excludePlayerId
       ? "SELECT id FROM players WHERE username_lower = ? AND id <> ? LIMIT 1"
       : "SELECT id FROM players WHERE username_lower = ? LIMIT 1",
@@ -112,7 +112,7 @@ export async function checkUsernameAvailability(
   for (let i = 0; i < 12; i++) {
     const num = Math.floor(10 + Math.random() * 899);
     const cand = `${base}${num}`.slice(0, 22);
-    const [check] = await pool.query<RowDataPacket[]>(
+    const [check] = await db.query<RowDataPacket[]>(
       "SELECT id FROM players WHERE username_lower = ? LIMIT 1",
       [cand.toLowerCase()]
     );
@@ -122,7 +122,7 @@ export async function checkUsernameAvailability(
     }
   }
   if (!suggestion) {
-    suggestion = await generateUniqueUsername(pool, zillaId, excludePlayerId);
+    suggestion = await generateUniqueUsername(db, zillaId, excludePlayerId);
   }
 
   return {

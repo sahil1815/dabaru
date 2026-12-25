@@ -29,9 +29,10 @@ export async function POST(req: NextRequest) {
     await ensureSchema();
     const pool = getPool();
 
+    const bodyPlayerId = typeof body.playerId === "string" ? body.playerId.trim().slice(0, 64) : "";
     const rl = await checkRateLimit(pool, {
       scope: "profile_save",
-      key: getClientIpHash(req),
+      key: `${getClientIpHash(req)}:${(bodyPlayerId || "anon").slice(0, 24)}`,
       limit: 30,
       windowSec: 600,
     });
@@ -43,7 +44,6 @@ export async function POST(req: NextRequest) {
     }
 
     const userSession = await getSessionFromCookies(pool, "user");
-    const bodyPlayerId = typeof body.playerId === "string" ? body.playerId.trim().slice(0, 64) : "";
     const playerId = userSession?.playerId || bodyPlayerId;
     const reqZillaRaw = typeof body.zillaId === "string" ? body.zillaId.trim() : "";
     const reqZillaValid = reqZillaRaw.length > 0 && Boolean(DISTRICT_MAP[reqZillaRaw]);
@@ -104,9 +104,9 @@ export async function POST(req: NextRequest) {
       let finalNick = String(existing.nickname);
       if (!isRegistered) {
         if (!rawNick) {
-          finalNick = await generateUniqueUsername(pool, nextZillaId, playerId);
+          finalNick = await generateUniqueUsername(conn, nextZillaId, playerId);
         } else {
-          const avail = await checkUsernameAvailability(pool, rawNick, playerId, nextZillaId);
+          const avail = await checkUsernameAvailability(conn, rawNick, playerId, nextZillaId);
           if (!avail.valid) {
             await conn.rollback();
             return NextResponse.json({ ok: false, error: avail.error }, { status: 400 });
@@ -155,9 +155,9 @@ export async function POST(req: NextRequest) {
       // Brand-new player: starts with zilla_changes_used = 0 (1 free correction later)
       let finalNick = rawNick;
       if (!finalNick) {
-        finalNick = await generateUniqueUsername(pool, fallbackZillaId, playerId);
+        finalNick = await generateUniqueUsername(conn, fallbackZillaId, playerId);
       } else {
-        const avail = await checkUsernameAvailability(pool, finalNick, playerId, fallbackZillaId);
+        const avail = await checkUsernameAvailability(conn, finalNick, playerId, fallbackZillaId);
         if (!avail.valid) {
           await conn.rollback();
           return NextResponse.json({ ok: false, error: avail.error }, { status: 400 });
