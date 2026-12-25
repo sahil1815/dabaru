@@ -6,9 +6,13 @@ import {
   Activity,
   AlertTriangle,
   ArrowLeft,
+  Bot,
+  Calendar,
   Clock,
+  Crown,
   Flame,
   Gamepad2,
+  Hourglass,
   Loader2,
   Lock,
   LogOut,
@@ -17,11 +21,36 @@ import {
   Search,
   Shield,
   Swords,
+  Timer,
   Trash2,
+  TrendingUp,
   Trophy,
   UserCheck,
   Users,
+  Zap,
 } from "lucide-react";
+import { TIME_CONTROL_IDS, type TimeControlId } from "@/lib/timeControls";
+
+interface OutcomeCounters {
+  checkmate: number;
+  resign: number;
+  timeout: number;
+  draw: number;
+  other: number;
+}
+
+interface TimeControlStat {
+  id: TimeControlId;
+  label: string;
+  modeName: string;
+  matches: number;
+  matchesToday: number;
+  humanMatches: number;
+  aiMatches: number;
+  playSeconds: number;
+  avgMoves: number;
+  sharePct: number;
+}
 
 interface AdminOverview {
   generatedAt: string;
@@ -41,6 +70,25 @@ interface AdminOverview {
     usersPlayedAtLeastOne: number;
     newUsersToday: number;
   };
+  engagement: {
+    activeLast1h: number;
+    activeLast24h: number;
+    activeLast7d: number;
+    playedAtLeastOne: number;
+    played3Plus: number;
+    played10Plus: number;
+    avgMatchesPerPlayer: number;
+    activationPct: number;
+    registeredPct: number;
+    avgElo: number;
+    avgAiRating: number;
+  };
+  playtime: {
+    totalPlaySeconds: number;
+    todayPlaySeconds: number;
+    totalMoves: number;
+    avgDurationSec: number;
+  };
   matchesSummary: {
     totalMatches: number;
     matchesToday: number;
@@ -48,50 +96,128 @@ interface AdminOverview {
     aiMatches: number;
     bulletMatches: number;
     blitzMatches: number;
-    rapidMatches?: number;
+    rapidMatches: number;
     avgMoves: number;
-    outcomes: {
-      checkmate: number;
-      resign: number;
-      timeout: number;
-      draw: number;
-      other: number;
-    };
+    outcomes: OutcomeCounters;
+    outcomeStats: Array<{
+      key: keyof OutcomeCounters;
+      count: number;
+      sharePct: number;
+      avgMoves: number;
+    }>;
     districtsActivated: number;
   };
+  byTimeControl: Record<TimeControlId, TimeControlStat>;
+  pvpVsAi: {
+    human: {
+      matches: number;
+      matchesToday: number;
+      playSeconds: number;
+      avgMoves: number;
+      sharePct: number;
+      outcomes: OutcomeCounters;
+    };
+    ai: {
+      matches: number;
+      matchesToday: number;
+      playSeconds: number;
+      avgMoves: number;
+      sharePct: number;
+      humanWins: number;
+      humanLosses: number;
+      humanDraws: number;
+      humanWinRate: number;
+      avgAiRating: number;
+      outcomes: OutcomeCounters;
+    };
+  };
   peak: {
-    peakHour: { hour: number; label: string; matches: number } | null;
-    peakDay: { dayIdx: number; day: string; matches: number } | null;
+    peakHour: { hour: number; label: string; matches: number; humanMatches: number; aiMatches: number; playSeconds: number } | null;
+    topPeakHours: Array<{ hour: number; label: string; matches: number; humanMatches: number; aiMatches: number; playSeconds: number }>;
+    peakDay: { dayIdx: number; day: string; matches: number; playSeconds: number } | null;
     hourlyActivity: Array<{
       hour: number;
       label: string;
       matches: number;
       humanMatches: number;
       aiMatches: number;
+      playSeconds: number;
     }>;
-    weekdayActivity: Array<{ dayIdx: number; day: string; matches: number }>;
-    dailyTrend: Array<{ date: string; label: string; matches: number; newUsers: number }>;
+    timeOfDayBuckets: Array<{
+      key: string;
+      label: string;
+      range: string;
+      matches: number;
+      playSeconds: number;
+      sharePct: number;
+    }>;
+    weekdayActivity: Array<{ dayIdx: number; day: string; matches: number; playSeconds: number }>;
+    dailyTrend: Array<{ date: string; label: string; matches: number; newUsers: number; playSeconds: number }>;
   };
   districts: {
     topActiveZillas: Array<{
       id: string;
       name: string;
+      division: string;
       code: string;
       elo: number;
       totalGames: number;
       winRate: number;
+      wins: number;
+      losses: number;
+      draws: number;
       online: number;
+      playersCount: number;
+      playSeconds: number;
+      humanGames: number;
+      aiGames: number;
     }>;
     topEloZillas: Array<{
       id: string;
       name: string;
+      division: string;
       code: string;
       elo: number;
       totalGames: number;
       winRate: number;
+      wins: number;
+      losses: number;
+      draws: number;
       online: number;
+      playersCount: number;
+      playSeconds: number;
     }>;
   };
+  divisions: Array<{
+    name: string;
+    districtsCount: number;
+    activeDistricts: number;
+    totalGames: number;
+    totalPlayers: number;
+    playSeconds: number;
+    avgElo: number;
+  }>;
+  unactivatedZillas: Array<{
+    id: string;
+    name: string;
+    division: string;
+    playersCount: number;
+  }>;
+  topPlayers: Array<{
+    id: string;
+    nickname: string;
+    isRegistered: boolean;
+    zillaId: string;
+    zillaName: string;
+    personalElo: number;
+    aiRating: number;
+    wins: number;
+    losses: number;
+    draws: number;
+    totalGames: number;
+    winStreak: number;
+    bestStreak: number;
+  }>;
   users: Array<{
     id: string;
     nickname: string;
@@ -135,6 +261,68 @@ function timeAgo(iso: string): string {
   return `${Math.floor(diffSec / 86400)}d ago`;
 }
 
+function formatPlaytime(seconds: number): string {
+  const safe = Math.max(0, Math.round(seconds));
+  if (safe >= 3600) {
+    const hrs = safe / 3600;
+    return `${hrs >= 100 ? Math.round(hrs) : hrs.toFixed(1)} hrs`;
+  }
+  if (safe >= 60) {
+    return `${Math.round(safe / 60)}m`;
+  }
+  return `${safe}s`;
+}
+
+function formatDuration(seconds: number): string {
+  const safe = Math.max(0, Math.round(seconds));
+  const m = Math.floor(safe / 60);
+  const s = safe % 60;
+  if (m === 0) return `${s}s`;
+  return `${m}m ${String(s).padStart(2, "0")}s`;
+}
+
+function formatNumber(n: number): string {
+  return n.toLocaleString("en-US");
+}
+
+const TC_STYLES: Record<
+  TimeControlId,
+  { accentText: string; barBg: string; borderHover: string; badgeBg: string }
+> = {
+  "1+0": {
+    accentText: "text-[#F5B731]",
+    barBg: "bg-[#F5B731]",
+    borderHover: "border-[#F5B731]/35",
+    badgeBg: "bg-[#F5B731]/15 text-[#F5B731]",
+  },
+  "3+0": {
+    accentText: "text-[#81B64C]",
+    barBg: "bg-[#81B64C]",
+    borderHover: "border-[#81B64C]/35",
+    badgeBg: "bg-[#81B64C]/18 text-[#9AE05E]",
+  },
+  "5+0": {
+    accentText: "text-[#34D399]",
+    barBg: "bg-[#34D399]",
+    borderHover: "border-[#34D399]/35",
+    badgeBg: "bg-[#34D399]/16 text-[#6EE7B7]",
+  },
+  "10+0": {
+    accentText: "text-[#60A5FA]",
+    barBg: "bg-[#60A5FA]",
+    borderHover: "border-[#60A5FA]/35",
+    badgeBg: "bg-[#60A5FA]/16 text-[#93C5FD]",
+  },
+};
+
+const OUTCOME_META: Record<keyof OutcomeCounters, { label: string; color: string; bar: string }> = {
+  checkmate: { label: "Checkmates", color: "text-[#9AE05E]", bar: "bg-[#81B64C]" },
+  timeout: { label: "Timeouts", color: "text-[#F5B731]", bar: "bg-[#F5B731]" },
+  resign: { label: "Resigns", color: "text-[#FF8585]", bar: "bg-[#E05A5A]" },
+  draw: { label: "Draws", color: "text-[#D4D2CC]", bar: "bg-[#9B9892]" },
+  other: { label: "Other", color: "text-[#9B9892]", bar: "bg-[#5C5953]" },
+};
+
 export function AdminDashboard() {
   const [checking, setChecking] = useState(true);
   const [configured, setConfigured] = useState(true);
@@ -146,6 +334,7 @@ export function AdminDashboard() {
   const [data, setData] = useState<AdminOverview | null>(null);
   const [loading, setLoading] = useState(false);
   const [autoRefresh, setAutoRefresh] = useState(true);
+  const [selectedHour, setSelectedHour] = useState<number | null>(null);
   const [userFilter, setUserFilter] = useState<"all" | "registered" | "guest" | "played" | "online">("all");
   const [userSearch, setUserSearch] = useState("");
   const [activeTab, setActiveTab] = useState<"overview" | "users" | "matches">("overview");
@@ -192,7 +381,11 @@ export function AdminDashboard() {
     if (!authenticated) return;
     loadOverview();
     if (!autoRefresh) return;
-    const id = window.setInterval(loadOverview, 10_000);
+    const id = window.setInterval(() => {
+      if (document.visibilityState !== "hidden") {
+        loadOverview();
+      }
+    }, 20_000);
     return () => window.clearInterval(id);
   }, [authenticated, autoRefresh, loadOverview]);
 
@@ -357,6 +550,13 @@ export function AdminDashboard() {
 
   const maxHourMatches = Math.max(1, ...(data?.peak.hourlyActivity.map((h) => h.matches) ?? [1]));
   const maxDailyMatches = Math.max(1, ...(data?.peak.dailyTrend.map((d) => d.matches) ?? [1]));
+  const maxWeekdayMatches = Math.max(1, ...(data?.peak.weekdayActivity.map((w) => w.matches) ?? [1]));
+  const maxActiveZillaGames = Math.max(1, ...(data?.districts.topActiveZillas.map((z) => z.totalGames) ?? [1]));
+  const maxDivisionGames = Math.max(1, ...(data?.divisions.map((dv) => dv.totalGames) ?? [1]));
+  const inspectedHour =
+    selectedHour !== null
+      ? data?.peak.hourlyActivity[selectedHour] ?? null
+      : data?.peak.peakHour ?? null;
 
   return (
     <div className="min-h-dvh bg-[#302E2B] text-white">
@@ -383,7 +583,7 @@ export function AdminDashboard() {
             }`}
           >
             <span className={`w-1.5 h-1.5 rounded-full ${autoRefresh ? "bg-[#81B64C] animate-pulse" : "bg-[#787570]"}`} />
-            <span className="hidden sm:inline">{autoRefresh ? "Auto 10s" : "Paused"}</span>
+            <span className="hidden sm:inline">{autoRefresh ? "Auto 20s" : "Paused"}</span>
           </button>
 
           <button
@@ -413,14 +613,14 @@ export function AdminDashboard() {
         </div>
       </header>
 
-      <main className="max-w-[1320px] mx-auto px-3 sm:px-5 py-5 space-y-5">
+      <main className="max-w-[1320px] mx-auto px-3 sm:px-5 py-5 space-y-6 pb-14">
         {/* Sub-Navigation */}
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="flex rounded-lg bg-[#262421] border border-[#3A3833] p-0.5">
             {[
               { id: "overview" as const, label: "Overview & Peak Hours", icon: Activity },
-              { id: "users" as const, label: `Users (${data?.usersSummary.totalUsers ?? 0})`, icon: Users },
-              { id: "matches" as const, label: `Matches (${data?.matchesSummary.totalMatches ?? 0})`, icon: Gamepad2 },
+              { id: "users" as const, label: `Users (${formatNumber(data?.usersSummary.totalUsers ?? 0)})`, icon: Users },
+              { id: "matches" as const, label: `Matches (${formatNumber(data?.matchesSummary.totalMatches ?? 0)})`, icon: Gamepad2 },
             ].map((t) => (
               <button
                 key={t.id}
@@ -438,227 +638,752 @@ export function AdminDashboard() {
 
           {data && (
             <span className="text-[11px] text-[#9B9892] font-mono">
-              Updated {timeAgo(data.generatedAt)}
+              Updated {timeAgo(data.generatedAt)} · {data.timezone}
             </span>
           )}
         </div>
 
-        {/* KPI Cards */}
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+        {/* SECTION 1: 6-Card Executive KPI Strip */}
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
           <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4">
-            <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[#BABABA]">
+            <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[#BABABA]">
               <span>Online Now</span>
               <span className="w-2 h-2 rounded-full bg-[#81B64C] animate-pulse" />
             </div>
-            <div className="font-mono text-3xl font-black text-[#81B64C] mt-1">
-              {data?.live.onlineNow ?? 0}
+            <div className="font-mono text-2xl sm:text-3xl font-black text-[#81B64C] mt-1">
+              {formatNumber(data?.live.onlineNow ?? 0)}
             </div>
             <div className="text-[11px] text-[#9B9892] mt-1">
-              {data?.live.playingNow ?? 0} playing · {data?.live.searchingNow ?? 0} queue
+              {data?.live.playingNow ?? 0} play · {data?.live.searchingNow ?? 0} q · {data?.live.lobbyNow ?? 0} lobby
             </div>
           </div>
 
           <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4">
-            <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[#BABABA]">
+            <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[#BABABA]">
               <span>Total Users</span>
-              <Users className="w-4 h-4 text-[#F5B731]" />
+              <Users className="w-3.5 h-3.5 text-[#F5B731]" />
             </div>
-            <div className="font-mono text-3xl font-black text-white mt-1">
-              {data?.usersSummary.totalUsers ?? 0}
+            <div className="font-mono text-2xl sm:text-3xl font-black text-white mt-1">
+              {formatNumber(data?.usersSummary.totalUsers ?? 0)}
             </div>
             <div className="text-[11px] text-[#9B9892] mt-1">
-              <strong className="text-[#9AE05E]">{data?.usersSummary.usersPlayedAtLeastOne ?? 0}</strong> played ≥1 game
+              <strong className="text-[#9AE05E]">{data?.usersSummary.usersPlayedAtLeastOne ?? 0}</strong> played ({data?.engagement?.activationPct ?? 0}%)
             </div>
           </div>
 
           <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4">
-            <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[#BABABA]">
+            <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[#BABABA]">
               <span>Registered</span>
-              <UserCheck className="w-4 h-4 text-[#81B64C]" />
+              <UserCheck className="w-3.5 h-3.5 text-[#81B64C]" />
             </div>
-            <div className="font-mono text-3xl font-black text-white mt-1">
-              {data?.usersSummary.registeredUsers ?? 0}
+            <div className="font-mono text-2xl sm:text-3xl font-black text-white mt-1">
+              {formatNumber(data?.usersSummary.registeredUsers ?? 0)}
             </div>
             <div className="text-[11px] text-[#9B9892] mt-1">
-              {data?.usersSummary.guestUsers ?? 0} guests · +{data?.usersSummary.newUsersToday ?? 0} today
+              {data?.engagement?.registeredPct ?? 0}% conv · +{data?.usersSummary.newUsersToday ?? 0} today
             </div>
           </div>
 
           <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4">
-            <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[#BABABA]">
+            <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[#BABABA]">
               <span>Total Matches</span>
-              <Swords className="w-4 h-4 text-[#F5B731]" />
+              <Swords className="w-3.5 h-3.5 text-[#F5B731]" />
             </div>
-            <div className="font-mono text-3xl font-black text-white mt-1">
-              {data?.matchesSummary.totalMatches ?? 0}
+            <div className="font-mono text-2xl sm:text-3xl font-black text-white mt-1">
+              {formatNumber(data?.matchesSummary.totalMatches ?? 0)}
             </div>
             <div className="text-[11px] text-[#9B9892] mt-1">
-              {data?.matchesSummary.matchesToday ?? 0} today · {data?.matchesSummary.humanMatches ?? 0} PvP
+              {formatNumber(data?.matchesSummary.matchesToday ?? 0)} today · {data?.engagement?.avgMatchesPerPlayer ?? 0}/player
             </div>
           </div>
 
-          <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4 col-span-2 lg:col-span-1">
-            <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[#BABABA]">
-              <span>Peak Hour (BST)</span>
-              <Flame className="w-4 h-4 text-[#F5B731]" />
+          <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4">
+            <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[#BABABA]">
+              <span>Est. Playtime</span>
+              <Hourglass className="w-3.5 h-3.5 text-[#60A5FA]" />
             </div>
-            <div className="font-mono text-2xl font-black text-[#F5B731] mt-1.5">
+            <div className="font-mono text-2xl sm:text-3xl font-black text-[#60A5FA] mt-1">
+              {data?.playtime ? formatPlaytime(data.playtime.totalPlaySeconds) : "0m"}
+            </div>
+            <div className="text-[11px] text-[#9B9892] mt-1">
+              {data?.playtime ? formatPlaytime(data.playtime.todayPlaySeconds) : "0m"} today · avg {formatDuration(data?.playtime?.avgDurationSec ?? 0)}
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4">
+            <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[#BABABA]">
+              <span>Peak Hour (BST)</span>
+              <Flame className="w-3.5 h-3.5 text-[#F5B731]" />
+            </div>
+            <div className="font-mono text-2xl sm:text-3xl font-black text-[#F5B731] mt-1">
               {data?.peak.peakHour ? data.peak.peakHour.label : "—"}
             </div>
             <div className="text-[11px] text-[#9B9892] mt-1">
-              {data?.peak.peakHour ? `${data.peak.peakHour.matches} matches` : "No matches yet"} · {data?.matchesSummary.districtsActivated ?? 0}/64 Zillas
+              {data?.peak.peakHour ? `${data.peak.peakHour.matches}m` : "0m"} · {data?.matchesSummary.districtsActivated ?? 0}/64 Zillas
             </div>
           </div>
         </div>
 
         {/* OVERVIEW TAB */}
         {activeTab === "overview" && data && (
-          <div className="space-y-4">
-            {/* 24-Hour Peak Time Chart */}
-            <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4">
-              <div className="flex items-center justify-between gap-2 mb-4 flex-wrap">
-                <div>
-                  <h2 className="font-extrabold text-sm text-white flex items-center gap-1.5">
-                    <Clock className="w-4 h-4 text-[#F5B731]" />
-                    24-Hour Playing Activity (Bangladesh Time / BST)
-                  </h2>
-                  <p className="text-[11px] text-[#9B9892]">
-                    Peak Day: <strong className="text-white">{data.peak.peakDay?.day ?? "—"}</strong> · Active Friend Rooms: <strong className="text-white">{data.live.waitingFriendRooms}</strong> · Live PvP Rooms: <strong className="text-[#81B64C]">{data.live.activeLiveRooms}</strong>
-                  </p>
-                </div>
+          <div className="space-y-6">
+            {/* SECTION 2: Dedicated Time Control Slots (1+0, 3+0, 5+0, 10+0) */}
+            <section className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <h2 className="font-extrabold text-sm text-white flex items-center gap-2">
+                  <Timer className="w-4 h-4 text-[#F5B731]" />
+                  Time Control Breakdown
+                </h2>
+                <span className="text-[11px] text-[#9B9892]">
+                  Estimated playtime derived from mode clock, move count &amp; ending type
+                </span>
               </div>
 
-              <div className="grid grid-cols-12 sm:grid-cols-[repeat(24,minmax(0,1fr))] gap-1 items-end h-[150px] pt-4">
-                {data.peak.hourlyActivity.map((h) => {
-                  const pct = h.matches > 0 ? Math.max(10, Math.round((h.matches / maxHourMatches) * 100)) : 3;
-                  const isPeak = data.peak.peakHour?.hour === h.hour && h.matches > 0;
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {TIME_CONTROL_IDS.map((tcId) => {
+                  const tc = data.byTimeControl[tcId];
+                  const style = TC_STYLES[tcId];
+                  const Icon = tcId === "1+0" ? Zap : tcId === "10+0" ? Timer : Clock;
                   return (
-                    <div key={h.hour} className="flex flex-col items-center justify-end h-full group relative">
-                      <div
-                        title={`${h.label}: ${h.matches} matches (${h.humanMatches} PvP, ${h.aiMatches} AI)`}
-                        style={{ height: `${pct}%` }}
-                        className={`w-full rounded-t-[3px] transition-all ${
-                          isPeak
-                            ? "bg-[#F5B731]"
-                            : h.matches > 0
-                              ? "bg-[#81B64C] hover:bg-[#95BB4A]"
-                              : "bg-[#383531]"
-                        }`}
-                      />
-                      <span className="text-[9px] font-mono text-[#8E8B86] mt-1 leading-none">
-                        {h.hour % 3 === 0 ? h.hour : ""}
-                      </span>
+                    <div
+                      key={tcId}
+                      className={`rounded-xl bg-[#262421] border ${style.borderHover} p-4 flex flex-col gap-3`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-extrabold ${style.badgeBg}`}>
+                          <Icon className="w-3.5 h-3.5" />
+                          {tc.label} {tc.modeName}
+                        </span>
+                        <span className="font-mono text-xs font-bold text-[#D4D2CC]">
+                          {tc.sharePct}%
+                        </span>
+                      </div>
+
+                      <div className="flex items-baseline justify-between gap-2">
+                        <div className={`font-mono text-3xl font-black ${style.accentText}`}>
+                          {formatNumber(tc.matches)}
+                        </div>
+                        <div className="text-right">
+                          <div className="font-mono text-xs font-bold text-white">
+                            {formatPlaytime(tc.playSeconds)}
+                          </div>
+                          <div className="text-[10px] text-[#9B9892]">est. played</div>
+                        </div>
+                      </div>
+
+                      <div className="h-1.5 rounded-full bg-[#1B1916] overflow-hidden">
+                        <div
+                          style={{ width: `${tc.sharePct > 0 ? Math.max(4, tc.sharePct) : 0}%` }}
+                          className={`h-full rounded-full ${style.barBg}`}
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[#34322D] text-[11px]">
+                        <div>
+                          <div className="text-[9px] uppercase text-[#8E8B86]">Today</div>
+                          <div className="font-mono font-bold text-white">{tc.matchesToday}</div>
+                        </div>
+                        <div>
+                          <div className="text-[9px] uppercase text-[#8E8B86]">Avg Moves</div>
+                          <div className="font-mono font-bold text-white">{tc.avgMoves}</div>
+                        </div>
+                        <div className="text-right">
+                          <div className="text-[9px] uppercase text-[#8E8B86]">PvP / AI</div>
+                          <div className="font-mono font-bold">
+                            <span className="text-[#60A5FA]">{tc.humanMatches}</span>
+                            <span className="text-[#6E6B66]"> / </span>
+                            <span className="text-[#81B64C]">{tc.aiMatches}</span>
+                          </div>
+                        </div>
+                      </div>
                     </div>
                   );
                 })}
               </div>
-            </div>
+            </section>
 
-            {/* 7-Day Trend + Breakdown */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4">
-                <h2 className="font-extrabold text-sm text-white mb-3">Last 7 Days (Matches &amp; New Players)</h2>
-                <div className="space-y-2">
-                  {data.peak.dailyTrend.map((d) => (
-                    <div key={d.date} className="grid grid-cols-[54px_1fr_92px] items-center gap-2 text-xs">
-                      <span className="font-mono text-[#BABABA]">{d.label}</span>
-                      <div className="h-4 rounded bg-[#1E1C19] overflow-hidden">
-                        <div
-                          style={{ width: `${d.matches > 0 ? Math.max(6, Math.round((d.matches / maxDailyMatches) * 100)) : 0}%` }}
-                          className="h-full bg-[#81B64C] rounded"
-                        />
+            {/* SECTION 3: Human vs Human (PvP) vs AI Bot Split */}
+            <section className="rounded-xl bg-[#262421] border border-[#3A3833] p-4 sm:p-5 space-y-4">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <h2 className="font-extrabold text-sm text-white flex items-center gap-2">
+                  <Swords className="w-4 h-4 text-[#60A5FA]" />
+                  Human vs Human (PvP) vs AI Bot Matches
+                </h2>
+                <div className="flex items-center gap-3 text-[11px] font-mono font-bold">
+                  <span className="text-[#60A5FA]">PvP {data.pvpVsAi.human.sharePct}%</span>
+                  <span className="text-[#81B64C]">AI {data.pvpVsAi.ai.sharePct}%</span>
+                </div>
+              </div>
+
+              {/* Combined share bar */}
+              <div className="h-3 rounded-full bg-[#1B1916] overflow-hidden flex">
+                <div
+                  style={{ width: `${data.pvpVsAi.human.sharePct}%` }}
+                  className="h-full bg-[#60A5FA] transition-all"
+                  title={`Human vs Human: ${data.pvpVsAi.human.matches} (${data.pvpVsAi.human.sharePct}%)`}
+                />
+                <div
+                  style={{ width: `${data.pvpVsAi.ai.sharePct}%` }}
+                  className="h-full bg-[#81B64C] transition-all"
+                  title={`Player vs AI: ${data.pvpVsAi.ai.matches} (${data.pvpVsAi.ai.sharePct}%)`}
+                />
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {/* Human vs Human Card */}
+                <div className="rounded-xl bg-[#201E1B] border border-[#60A5FA]/35 p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <div className="w-8 h-8 rounded-lg bg-[#60A5FA]/15 border border-[#60A5FA]/40 flex items-center justify-center">
+                        <Users className="w-4 h-4 text-[#60A5FA]" />
                       </div>
-                      <span className="font-mono text-right text-[11px] text-[#E5E3DE]">
-                        {d.matches}m · +{d.newUsers}u
-                      </span>
+                      <div>
+                        <div className="text-sm font-extrabold text-white">Human vs Human (PvP)</div>
+                        <div className="text-[11px] text-[#9B9892]">
+                          Live PvP Rooms: <strong className="text-[#60A5FA]">{data.live.activeLiveRooms}</strong> · Waiting Friend Links: <strong className="text-white">{data.live.waitingFriendRooms}</strong>
+                        </div>
+                      </div>
                     </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4">
-                <h2 className="font-extrabold text-sm text-white mb-3">Match Breakdown</h2>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
-                  <div className="rounded-lg bg-[#201E1B] border border-[#3A3833] p-2.5">
-                    <div className="text-[10px] uppercase text-[#9B9892]">1+0 Bullet</div>
-                    <div className="font-mono text-lg font-bold text-[#F5B731]">{data.matchesSummary.bulletMatches}</div>
-                  </div>
-                  <div className="rounded-lg bg-[#201E1B] border border-[#3A3833] p-2.5">
-                    <div className="text-[10px] uppercase text-[#9B9892]">3+0 / 5+0 Blitz</div>
-                    <div className="font-mono text-lg font-bold text-[#81B64C]">{data.matchesSummary.blitzMatches}</div>
-                  </div>
-                  <div className="rounded-lg bg-[#201E1B] border border-[#3A3833] p-2.5">
-                    <div className="text-[10px] uppercase text-[#9B9892]">10+0 Rapid</div>
-                    <div className="font-mono text-lg font-bold text-[#60A5FA]">{data.matchesSummary.rapidMatches ?? 0}</div>
-                  </div>
-                  <div className="rounded-lg bg-[#201E1B] border border-[#3A3833] p-2.5">
-                    <div className="text-[10px] uppercase text-[#9B9892]">Avg Moves</div>
-                    <div className="font-mono text-lg font-bold text-white">{data.matchesSummary.avgMoves}</div>
-                  </div>
-                  <div className="rounded-lg bg-[#201E1B] border border-[#3A3833] p-2.5">
-                    <div className="text-[10px] uppercase text-[#9B9892]">Checkmates</div>
-                    <div className="font-mono text-lg font-bold text-[#9AE05E]">{data.matchesSummary.outcomes.checkmate}</div>
-                  </div>
-                  <div className="rounded-lg bg-[#201E1B] border border-[#3A3833] p-2.5">
-                    <div className="text-[10px] uppercase text-[#9B9892]">Resigns</div>
-                    <div className="font-mono text-lg font-bold text-[#FF8585]">{data.matchesSummary.outcomes.resign}</div>
-                  </div>
-                  <div className="rounded-lg bg-[#201E1B] border border-[#3A3833] p-2.5">
-                    <div className="text-[10px] uppercase text-[#9B9892]">Timeouts</div>
-                    <div className="font-mono text-lg font-bold text-[#F5B731]">{data.matchesSummary.outcomes.timeout}</div>
-                  </div>
-                  <div className="rounded-lg bg-[#201E1B] border border-[#3A3833] p-2.5">
-                    <div className="text-[10px] uppercase text-[#9B9892]">Draws</div>
-                    <div className="font-mono text-lg font-bold text-[#D4D2CC]">{data.matchesSummary.outcomes.draw}</div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Top Active & Top ELO Zillas */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4">
-                <h2 className="font-extrabold text-sm text-white mb-3 flex items-center gap-1.5">
-                  <MapPin className="w-4 h-4 text-[#81B64C]" /> Most Active Districts
-                </h2>
-                <div className="space-y-1.5 text-xs">
-                  {data.districts.topActiveZillas.map((z, i) => (
-                    <div key={z.id} className="flex items-center justify-between px-2.5 py-1.5 rounded bg-[#201E1B]">
-                      <span className="font-semibold text-white">
-                        <span className="font-mono text-[#9B9892] mr-2">#{i + 1}</span>
-                        {z.name}
-                        {z.online > 0 && <span className="ml-2 text-[10px] text-[#81B64C]">● {z.online}</span>}
-                      </span>
-                      <span className="font-mono text-[#BABABA]">
-                        {z.totalGames} games · <span className="text-[#81B64C]">{z.elo}</span>
-                      </span>
+                    <div className="text-right">
+                      <div className="font-mono text-2xl font-black text-[#60A5FA]">
+                        {formatNumber(data.pvpVsAi.human.matches)}
+                      </div>
+                      <div className="text-[10px] font-mono text-[#9B9892]">
+                        {data.pvpVsAi.human.matchesToday} today
+                      </div>
                     </div>
-                  ))}
-                </div>
-              </div>
+                  </div>
 
-              <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4">
-                <h2 className="font-extrabold text-sm text-white mb-3 flex items-center gap-1.5">
-                  <Trophy className="w-4 h-4 text-[#F5B731]" /> Top 10 Zillas by ELO
-                </h2>
-                <div className="space-y-1.5 text-xs">
-                  {data.districts.topEloZillas.map((z, i) => (
-                    <div key={z.id} className="flex items-center justify-between px-2.5 py-1.5 rounded bg-[#201E1B]">
-                      <span className="font-semibold text-white">
-                        <span className="font-mono text-[#F5B731] mr-2">#{i + 1}</span>
-                        {z.name}
-                      </span>
-                      <span className="font-mono">
-                        <span className="text-[#81B64C] font-bold">{z.elo}</span>
-                        <span className="text-[#9B9892] ml-2">{z.totalGames > 0 ? `${z.winRate}%` : "—"}</span>
-                      </span>
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    <div className="rounded-lg bg-[#262421] p-2 border border-[#34322D]">
+                      <div className="text-[10px] uppercase text-[#8E8B86]">Est. Time</div>
+                      <div className="font-mono text-sm font-bold text-white">{formatPlaytime(data.pvpVsAi.human.playSeconds)}</div>
                     </div>
-                  ))}
+                    <div className="rounded-lg bg-[#262421] p-2 border border-[#34322D]">
+                      <div className="text-[10px] uppercase text-[#8E8B86]">Avg Moves</div>
+                      <div className="font-mono text-sm font-bold text-white">{data.pvpVsAi.human.avgMoves}</div>
+                    </div>
+                    <div className="rounded-lg bg-[#262421] p-2 border border-[#34322D]">
+                      <div className="text-[10px] uppercase text-[#8E8B86]">Timeouts</div>
+                      <div className="font-mono text-sm font-bold text-[#F5B731]">{data.pvpVsAi.human.outcomes.timeout}</div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between text-[11px] text-[#BABABA] pt-1 font-mono flex-wrap gap-2">
+                    <span>Mate: <strong className="text-[#9AE05E]">{data.pvpVsAi.human.outcomes.checkmate}</strong></span>
+                    <span>Resign: <strong className="text-[#FF8585]">{data.pvpVsAi.human.outcomes.resign}</strong></span>
+                    <span>Timeout: <strong className="text-[#F5B731]">{data.pvpVsAi.human.outcomes.timeout}</strong></span>
+                    <span>Draw: <strong className="text-white">{data.pvpVsAi.human.outcomes.draw}</strong></span>
+                  </div>
+                </div>
+
+                {/* Player vs AI Bot Card */}
+                <div className="rounded-xl bg-[#201E1B] border border-[#81B64C]/35 p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <div className="w-8 h-8 rounded-lg bg-[#81B64C]/18 border border-[#81B64C]/45 flex items-center justify-center">
+                        <Bot className="w-4 h-4 text-[#81B64C]" />
+                      </div>
+                      <div>
+                        <div className="text-sm font-extrabold text-white">Player vs AI Bot</div>
+                        <div className="text-[11px] text-[#9B9892]">
+                          Avg AI Ladder Rating: <strong className="text-[#F5B731]">{data.pvpVsAi.ai.avgAiRating}</strong> · Avg Player ELO: <strong className="text-white">{data.engagement.avgElo}</strong>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <div className="font-mono text-2xl font-black text-[#81B64C]">
+                        {formatNumber(data.pvpVsAi.ai.matches)}
+                      </div>
+                      <div className="text-[10px] font-mono text-[#9B9892]">
+                        {data.pvpVsAi.ai.matchesToday} today
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    <div className="rounded-lg bg-[#262421] p-2 border border-[#34322D]">
+                      <div className="text-[10px] uppercase text-[#8E8B86]">Est. Time</div>
+                      <div className="font-mono text-sm font-bold text-white">{formatPlaytime(data.pvpVsAi.ai.playSeconds)}</div>
+                    </div>
+                    <div className="rounded-lg bg-[#262421] p-2 border border-[#34322D]">
+                      <div className="text-[10px] uppercase text-[#8E8B86]">Avg Moves</div>
+                      <div className="font-mono text-sm font-bold text-white">{data.pvpVsAi.ai.avgMoves}</div>
+                    </div>
+                    <div className="rounded-lg bg-[#262421] p-2 border border-[#34322D]">
+                      <div className="text-[10px] uppercase text-[#8E8B86]">Human Win%</div>
+                      <div className="font-mono text-sm font-bold text-[#9AE05E]">{data.pvpVsAi.ai.humanWinRate}%</div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between text-[11px] text-[#BABABA] pt-1 font-mono flex-wrap gap-2">
+                    <span>Player W: <strong className="text-[#9AE05E]">{data.pvpVsAi.ai.humanWins}</strong></span>
+                    <span>Player L: <strong className="text-[#FF8585]">{data.pvpVsAi.ai.humanLosses}</strong></span>
+                    <span>Draw: <strong className="text-white">{data.pvpVsAi.ai.humanDraws}</strong></span>
+                    <span>Timeout: <strong className="text-[#F5B731]">{data.pvpVsAi.ai.outcomes.timeout}</strong></span>
+                  </div>
                 </div>
               </div>
-            </div>
+            </section>
 
-            {/* Danger Zone (Collapsed by Default) */}
+            {/* SECTION 4: Peak Hours & Activity Timing */}
+            <section className="space-y-4">
+              {/* 24-Hour Stacked Peak Chart */}
+              <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4 sm:p-5">
+                <div className="flex items-start justify-between gap-3 mb-4 flex-wrap">
+                  <div>
+                    <h2 className="font-extrabold text-sm text-white flex items-center gap-2">
+                      <Clock className="w-4 h-4 text-[#F5B731]" />
+                      24-Hour Peak Playing Activity (Bangladesh Time / BST)
+                    </h2>
+                    <p className="text-[11px] text-[#9B9892] mt-0.5">
+                      Hover or click any hour bar to inspect exact PvP, AI &amp; playtime breakdown.
+                    </p>
+                  </div>
+
+                  {/* Top 3 Peak Hours */}
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {data.peak.topPeakHours.map((ph, idx) => (
+                      <button
+                        key={ph.hour}
+                        type="button"
+                        onClick={() => setSelectedHour(ph.hour)}
+                        className={`px-2.5 py-1 rounded-md border text-[11px] font-mono font-bold cursor-pointer transition-colors ${
+                          idx === 0
+                            ? "bg-[#F5B731]/18 border-[#F5B731]/55 text-[#F5B731]"
+                            : "bg-[#201E1B] border-[#3A3833] text-[#D4D2CC] hover:border-[#81B64C]"
+                        }`}
+                      >
+                        #{idx + 1} {ph.label} ({ph.matches})
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Selected / Peak Hour Inspection Bar */}
+                {inspectedHour && (
+                  <div className="mb-3 rounded-lg bg-[#201E1B] border border-[#3A3833] px-3.5 py-2 flex items-center justify-between gap-3 flex-wrap text-xs">
+                    <div className="flex items-center gap-2 font-bold text-white">
+                      <Flame className="w-3.5 h-3.5 text-[#F5B731]" />
+                      <span>{inspectedHour.label} BST</span>
+                      {data.peak.peakHour?.hour === inspectedHour.hour && (
+                        <span className="px-1.5 py-0.5 rounded bg-[#F5B731]/20 text-[#F5B731] text-[9px] uppercase font-extrabold">
+                          Peak
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-4 font-mono text-[11px] flex-wrap">
+                      <span className="text-white">Total: <strong>{inspectedHour.matches}</strong></span>
+                      <span className="text-[#60A5FA]">PvP: <strong>{inspectedHour.humanMatches}</strong></span>
+                      <span className="text-[#81B64C]">AI: <strong>{inspectedHour.aiMatches}</strong></span>
+                      <span className="text-[#F5B731]">Est. Time: <strong>{formatPlaytime(inspectedHour.playSeconds)}</strong></span>
+                    </div>
+                  </div>
+                )}
+
+                {/* Legend */}
+                <div className="flex items-center gap-4 text-[10px] font-bold uppercase tracking-wider text-[#9B9892] mb-2">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-xs bg-[#60A5FA]" /> Human PvP
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-xs bg-[#81B64C]" /> AI Bot
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-xs ring-2 ring-[#F5B731]" /> Peak Hour
+                  </span>
+                </div>
+
+                {/* Stacked Bar Chart */}
+                <div className="grid grid-cols-12 sm:grid-cols-[repeat(24,minmax(0,1fr))] gap-1 items-end h-[175px] pt-2">
+                  {data.peak.hourlyActivity.map((h) => {
+                    const totalPct = h.matches > 0 ? Math.max(8, Math.round((h.matches / maxHourMatches) * 100)) : 3;
+                    const pvpShare = h.matches > 0 ? (h.humanMatches / h.matches) * 100 : 0;
+                    const isPeak = data.peak.peakHour?.hour === h.hour && h.matches > 0;
+                    const isSelected = selectedHour === h.hour;
+                    return (
+                      <button
+                        key={h.hour}
+                        type="button"
+                        onMouseEnter={() => setSelectedHour(h.hour)}
+                        onClick={() => setSelectedHour(h.hour)}
+                        title={`${h.label}: ${h.matches} matches (${h.humanMatches} PvP, ${h.aiMatches} AI, ${formatPlaytime(h.playSeconds)})`}
+                        className="flex flex-col items-center justify-end h-full group cursor-pointer focus:outline-none"
+                      >
+                        <div
+                          style={{ height: `${totalPct}%` }}
+                          className={`w-full rounded-t-[3px] overflow-hidden flex flex-col justify-end transition-all ${
+                            isPeak
+                              ? "ring-2 ring-[#F5B731]"
+                              : isSelected
+                                ? "ring-1 ring-white/70"
+                                : "group-hover:brightness-115"
+                          } ${h.matches === 0 ? "bg-[#383531]" : "bg-[#81B64C]"}`}
+                        >
+                          {h.matches > 0 && (
+                            <div
+                              style={{ height: `${pvpShare}%` }}
+                              className="w-full bg-[#60A5FA]"
+                            />
+                          )}
+                        </div>
+                        <span
+                          className={`text-[9px] font-mono mt-1 leading-none ${
+                            isPeak ? "text-[#F5B731] font-bold" : "text-[#8E8B86]"
+                          }`}
+                        >
+                          {h.hour % 3 === 0 ? h.hour : ""}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 7-Day Trend + Time-of-Day & Weekday */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4 sm:p-5">
+                  <div className="flex items-center justify-between mb-3">
+                    <h3 className="font-extrabold text-sm text-white flex items-center gap-2">
+                      <TrendingUp className="w-4 h-4 text-[#81B64C]" />
+                      Last 7 Days (Matches, Hours &amp; New Users)
+                    </h3>
+                  </div>
+                  <div className="space-y-2.5">
+                    {data.peak.dailyTrend.map((d) => (
+                      <div key={d.date} className="grid grid-cols-[50px_1fr_148px] items-center gap-2.5 text-xs">
+                        <span className="font-mono text-[#BABABA]">{d.label}</span>
+                        <div className="h-4 rounded bg-[#1E1C19] overflow-hidden">
+                          <div
+                            style={{ width: `${d.matches > 0 ? Math.max(5, Math.round((d.matches / maxDailyMatches) * 100)) : 0}%` }}
+                            className="h-full bg-[#81B64C] rounded"
+                          />
+                        </div>
+                        <span className="font-mono text-right text-[11px] text-[#E5E3DE] whitespace-nowrap">
+                          {d.matches}m · <span className="text-[#60A5FA]">{formatPlaytime(d.playSeconds)}</span> · <span className="text-[#9AE05E]">+{d.newUsers}u</span>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4 sm:p-5 space-y-4">
+                  <div>
+                    <h3 className="font-extrabold text-sm text-white flex items-center gap-2 mb-3">
+                      <Calendar className="w-4 h-4 text-[#F5B731]" />
+                      Time-of-Day Windows (BST)
+                    </h3>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      {data.peak.timeOfDayBuckets.map((b) => (
+                        <div key={b.key} className="rounded-lg bg-[#201E1B] border border-[#34322D] p-3">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="font-bold text-white">{b.label}</span>
+                            <span className="font-mono text-[#F5B731] font-bold">{b.sharePct}%</span>
+                          </div>
+                          <div className="text-[10px] text-[#8E8B86] mb-1.5">{b.range}</div>
+                          <div className="flex items-baseline justify-between font-mono text-xs">
+                            <span className="text-[#9AE05E] font-bold">{b.matches}m</span>
+                            <span className="text-[#60A5FA]">{formatPlaytime(b.playSeconds)}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="pt-2 border-t border-[#34322D]">
+                    <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[#9B9892] mb-2">
+                      <span>Day of Week Activity</span>
+                      <span className="text-[#F5B731]">Peak: {data.peak.peakDay?.day ?? "—"}</span>
+                    </div>
+                    <div className="grid grid-cols-7 gap-1.5 items-end h-[58px]">
+                      {data.peak.weekdayActivity.map((w) => {
+                        const pct = w.matches > 0 ? Math.max(14, Math.round((w.matches / maxWeekdayMatches) * 100)) : 8;
+                        const isPeakDay = data.peak.peakDay?.dayIdx === w.dayIdx && w.matches > 0;
+                        return (
+                          <div
+                            key={w.dayIdx}
+                            className="flex flex-col items-center justify-end h-full"
+                            title={`${w.day}: ${w.matches} matches (${formatPlaytime(w.playSeconds)})`}
+                          >
+                            <div
+                              style={{ height: `${pct}%` }}
+                              className={`w-full rounded-t-[3px] ${
+                                isPeakDay ? "bg-[#F5B731]" : w.matches > 0 ? "bg-[#81B64C]/85" : "bg-[#383531]"
+                              }`}
+                            />
+                            <span className="text-[9px] font-mono text-[#9B9892] mt-1">{w.day}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* SECTION 5: Player Retention Funnel & How Matches End */}
+            <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4 sm:p-5 space-y-4">
+                <div className="flex items-center justify-between">
+                  <h2 className="font-extrabold text-sm text-white flex items-center gap-2">
+                    <Activity className="w-4 h-4 text-[#81B64C]" />
+                    Player Retention &amp; Engagement
+                  </h2>
+                  <span className="text-[11px] font-mono text-[#9B9892]">
+                    {formatNumber(data.playtime.totalMoves)} total moves
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2.5 text-center">
+                  <div className="rounded-lg bg-[#201E1B] border border-[#34322D] p-2.5">
+                    <div className="text-[10px] uppercase text-[#9B9892]">Active 1h</div>
+                    <div className="font-mono text-xl font-black text-[#81B64C]">{data.engagement.activeLast1h}</div>
+                  </div>
+                  <div className="rounded-lg bg-[#201E1B] border border-[#34322D] p-2.5">
+                    <div className="text-[10px] uppercase text-[#9B9892]">Active 24h</div>
+                    <div className="font-mono text-xl font-black text-[#F5B731]">{data.engagement.activeLast24h}</div>
+                  </div>
+                  <div className="rounded-lg bg-[#201E1B] border border-[#34322D] p-2.5">
+                    <div className="text-[10px] uppercase text-[#9B9892]">Active 7d</div>
+                    <div className="font-mono text-xl font-black text-white">{data.engagement.activeLast7d}</div>
+                  </div>
+                </div>
+
+                <div className="space-y-2.5">
+                  {[
+                    { label: "Total Players", count: data.usersSummary.totalUsers, color: "bg-[#60A5FA]" },
+                    { label: "Played ≥ 1 Game", count: data.engagement.playedAtLeastOne, color: "bg-[#81B64C]" },
+                    { label: "Returning (≥ 3 Games)", count: data.engagement.played3Plus, color: "bg-[#34D399]" },
+                    { label: "Power Players (≥ 10)", count: data.engagement.played10Plus, color: "bg-[#F5B731]" },
+                    { label: "Registered Accounts", count: data.usersSummary.registeredUsers, color: "bg-[#C084FC]" },
+                  ].map((step) => {
+                    const share = data.usersSummary.totalUsers > 0
+                      ? Math.round((step.count / data.usersSummary.totalUsers) * 1000) / 10
+                      : 0;
+                    return (
+                      <div key={step.label} className="space-y-1 text-xs">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[#D4D2CC] font-semibold">{step.label}</span>
+                          <span className="font-mono text-[#E5E3DE]">
+                            <strong>{formatNumber(step.count)}</strong>{" "}
+                            <span className="text-[#8E8B86]">({share}%)</span>
+                          </span>
+                        </div>
+                        <div className="h-2 rounded-full bg-[#1B1916] overflow-hidden">
+                          <div
+                            style={{ width: `${share > 0 ? Math.max(3, share) : 0}%` }}
+                            className={`h-full rounded-full ${step.color}`}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4 sm:p-5 space-y-4">
+                <div className="flex items-center justify-between">
+                  <h2 className="font-extrabold text-sm text-white flex items-center gap-2">
+                    <Crown className="w-4 h-4 text-[#F5B731]" />
+                    How Matches End
+                  </h2>
+                  <span className="text-[11px] font-mono text-[#9B9892]">
+                    Avg {data.matchesSummary.avgMoves} moves/game
+                  </span>
+                </div>
+
+                <div className="space-y-3">
+                  {data.matchesSummary.outcomeStats
+                    .filter((o) => o.key !== "other" || o.count > 0)
+                    .map((o) => {
+                      const meta = OUTCOME_META[o.key];
+                      return (
+                        <div key={o.key} className="rounded-lg bg-[#201E1B] border border-[#34322D] p-3 space-y-1.5">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className={`font-bold ${meta.color}`}>{meta.label}</span>
+                            <span className="font-mono text-[#E5E3DE]">
+                              <strong>{formatNumber(o.count)}</strong> ({o.sharePct}%) ·{" "}
+                              <span className="text-[#9B9892]">avg {o.avgMoves}m</span>
+                            </span>
+                          </div>
+                          <div className="h-2 rounded-full bg-[#181614] overflow-hidden">
+                            <div
+                              style={{ width: `${o.sharePct > 0 ? Math.max(3, o.sharePct) : 0}%` }}
+                              className={`h-full rounded-full ${meta.bar}`}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                </div>
+              </div>
+            </section>
+
+            {/* SECTION 6: District, Division & Top Players Intelligence */}
+            <section className="space-y-4">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {/* Most Active Districts (Top 15) */}
+                <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4 sm:p-5">
+                  <div className="flex items-center justify-between mb-3">
+                    <h2 className="font-extrabold text-sm text-white flex items-center gap-2">
+                      <MapPin className="w-4 h-4 text-[#81B64C]" />
+                      Most Active Districts (Top 15)
+                    </h2>
+                    <span className="text-[11px] font-mono text-[#9B9892]">
+                      {data.matchesSummary.districtsActivated}/64 active
+                    </span>
+                  </div>
+                  <div className="space-y-2 text-xs">
+                    {data.districts.topActiveZillas.map((z, i) => (
+                      <div key={z.id} className="rounded-lg bg-[#201E1B] px-3 py-2 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-white truncate">
+                            <span className="font-mono text-[#9B9892] mr-2">#{i + 1}</span>
+                            {z.name}
+                            {z.online > 0 && (
+                              <span className="ml-2 text-[10px] font-bold text-[#81B64C]">● {z.online}</span>
+                            )}
+                          </span>
+                          <span className="font-mono text-[11px] text-[#BABABA] shrink-0">
+                            <strong className="text-white">{z.totalGames}g</strong> · {z.playersCount}p ·{" "}
+                            <span className="text-[#60A5FA]">{formatPlaytime(z.playSeconds)}</span> ·{" "}
+                            <span className="text-[#81B64C]">{z.elo}</span>
+                          </span>
+                        </div>
+                        <div className="h-1.5 rounded-full bg-[#181614] overflow-hidden">
+                          <div
+                            style={{ width: `${z.totalGames > 0 ? Math.max(4, Math.round((z.totalGames / maxActiveZillaGames) * 100)) : 0}%` }}
+                            className="h-full bg-[#81B64C] rounded-full"
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Top 15 Zillas by ELO */}
+                <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4 sm:p-5">
+                  <div className="flex items-center justify-between mb-3">
+                    <h2 className="font-extrabold text-sm text-white flex items-center gap-2">
+                      <Trophy className="w-4 h-4 text-[#F5B731]" />
+                      Top 15 Zillas by ELO
+                    </h2>
+                    <span className="text-[11px] font-mono text-[#9B9892]">ELO · Win% · W-L</span>
+                  </div>
+                  <div className="space-y-1.5 text-xs">
+                    {data.districts.topEloZillas.map((z, i) => (
+                      <div key={z.id} className="flex items-center justify-between px-3 py-2 rounded-lg bg-[#201E1B] gap-2">
+                        <span className="font-semibold text-white truncate">
+                          <span className={`font-mono mr-2 ${i < 3 ? "text-[#F5B731] font-bold" : "text-[#9B9892]"}`}>
+                            #{i + 1}
+                          </span>
+                          {z.name}
+                          <span className="ml-1.5 text-[10px] text-[#787570]">{z.division}</span>
+                        </span>
+                        <span className="font-mono text-[11px] shrink-0">
+                          <span className="text-[#81B64C] font-bold">{z.elo}</span>
+                          <span className="text-[#F5B731] ml-2">{z.totalGames > 0 ? `${z.winRate}%` : "—"}</span>
+                          <span className="text-[#9B9892] ml-2">{z.wins}-{z.losses}</span>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {/* 8-Division Breakdown */}
+                <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4 sm:p-5 space-y-3">
+                  <h2 className="font-extrabold text-sm text-white flex items-center gap-2">
+                    <MapPin className="w-4 h-4 text-[#60A5FA]" />
+                    All 8 Bangladesh Divisions
+                  </h2>
+                  <div className="space-y-2 text-xs">
+                    {data.divisions.map((dv) => (
+                      <div key={dv.name} className="rounded-lg bg-[#201E1B] px-3 py-2 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-white">
+                            {dv.name}
+                            <span className="ml-2 text-[10px] font-mono text-[#8E8B86]">
+                              {dv.activeDistricts}/{dv.districtsCount} zillas
+                            </span>
+                          </span>
+                          <span className="font-mono text-[11px] text-[#BABABA]">
+                            <strong className="text-white">{dv.totalGames}g</strong> · {dv.totalPlayers}p ·{" "}
+                            <span className="text-[#60A5FA]">{formatPlaytime(dv.playSeconds)}</span> ·{" "}
+                            <span className="text-[#F5B731]">{dv.avgElo}</span>
+                          </span>
+                        </div>
+                        <div className="h-1.5 rounded-full bg-[#181614] overflow-hidden">
+                          <div
+                            style={{ width: `${dv.totalGames > 0 ? Math.max(4, Math.round((dv.totalGames / maxDivisionGames) * 100)) : 0}%` }}
+                            className="h-full bg-[#60A5FA] rounded-full"
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {data.unactivatedZillas.length > 0 && (
+                    <div className="pt-3 border-t border-[#34322D]">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-[#F5B731] mb-2">
+                        Unactivated Districts ({data.unactivatedZillas.length})
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {data.unactivatedZillas.map((uz) => (
+                          <span
+                            key={uz.id}
+                            className="px-2 py-0.5 rounded bg-[#201E1B] border border-[#3A3833] text-[11px] text-[#BABABA]"
+                          >
+                            {uz.name}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Top 10 Most Active Players */}
+                <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4 sm:p-5">
+                  <div className="flex items-center justify-between mb-3">
+                    <h2 className="font-extrabold text-sm text-white flex items-center gap-2">
+                      <Flame className="w-4 h-4 text-[#F5B731]" />
+                      Top 10 Most Active Players
+                    </h2>
+                    <span className="text-[11px] font-mono text-[#9B9892]">Games · W-L · ELO</span>
+                  </div>
+                  <div className="space-y-1.5 text-xs">
+                    {data.topPlayers.map((p, i) => (
+                      <div key={p.id} className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#201E1B]">
+                        <div className="min-w-0 truncate">
+                          <span className="font-mono text-[#9B9892] mr-2">#{i + 1}</span>
+                          <span className="font-bold text-white">{p.nickname}</span>
+                          <span className="ml-1.5 text-[10px] text-[#F5B731]">{p.zillaName}</span>
+                          {p.isRegistered && (
+                            <span className="ml-1.5 px-1 py-0 rounded bg-[#81B64C]/20 text-[#9AE05E] text-[9px] font-bold">
+                              Acct
+                            </span>
+                          )}
+                        </div>
+                        <div className="font-mono text-[11px] shrink-0 text-right">
+                          <strong className="text-white">{p.totalGames}g</strong>
+                          <span className="text-[#9B9892] ml-1.5">{p.wins}-{p.losses}</span>
+                          <span className="text-[#81B64C] font-bold ml-1.5">{p.personalElo}</span>
+                          {p.bestStreak >= 3 && (
+                            <span className="text-[#F5B731] ml-1.5">🔥{p.bestStreak}</span>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                    {data.topPlayers.length === 0 && (
+                      <div className="py-6 text-center text-[#9B9892]">No player matches yet.</div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* SECTION 7: Danger Zone (Collapsed by Default) */}
             <div className="rounded-xl bg-[#262421] border border-[#E02828]/40 p-4">
               <div className="flex items-center justify-between gap-3 flex-wrap">
                 <div className="flex items-start gap-2.5">
