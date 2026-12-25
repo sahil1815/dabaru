@@ -1060,6 +1060,7 @@ export function GameArena() {
 
       const nextFen = chess.fen();
       const sanList = chess.history();
+      movesCountRef.current = sanList.length;
       setFenHistory((prev) => [...prev, nextFen]);
       setMovesSan(sanList);
       setLastMovesHistory((prev) => [
@@ -1078,6 +1079,7 @@ export function GameArena() {
       if (isHumanMatch && roomId) {
         matchmakingProvider.sendMove({
           roomId,
+          index: sanList.length - 1,
           from: move.from,
           to: move.to,
           promotion: move.promotion,

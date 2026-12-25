@@ -129,6 +129,8 @@ export function extractRoomCode(raw: string): string {
   return firstSegment.replace(/[^A-Z0-9]/g, "").slice(0, 12);
 }
 
+const MOVE_RETRY_BACKOFF_MS = [400, 900, 1600, 2500, 4000];
+
 export class ApiMatchmakingProvider implements MatchmakingProvider {
   private activeRoomId: string | null = null;
   private activePlayerId: string | null = null;
@@ -139,9 +141,19 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
   private seenReactionTs = 0;
   private endedNotified = false;
   private callbacks: MatchmakingCallbacks = {};
+  private pendingMoves = new Map<number, RemoteMovePayload>();
+  private retryTimers = new Map<number, number>();
+
+  private clearRetryTimers() {
+    for (const timer of this.retryTimers.values()) {
+      window.clearTimeout(timer);
+    }
+    this.retryTimers.clear();
+  }
 
   private stopPolling() {
     this.pollEpoch += 1;
+    this.clearRetryTimers();
     if (this.pollTimer !== null) {
       window.clearTimeout(this.pollTimer);
       this.pollTimer = null;
@@ -154,6 +166,7 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
 
   private startRoomPolling(roomId: string, playerId: string) {
     this.stopPolling();
+    this.pendingMoves.clear();
     const epoch = this.pollEpoch;
     this.activeRoomId = roomId;
     this.activePlayerId = playerId;
@@ -216,6 +229,28 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
         }
         if (typeof data.totalMoves === "number" && data.totalMoves > this.seenMoves) {
           this.seenMoves = data.totalMoves;
+        }
+        // Self-healing sync: clear confirmed pending moves & retransmit earliest unconfirmed move
+        if (typeof data.totalMoves === "number" && this.pendingMoves.size > 0) {
+          for (const key of Array.from(this.pendingMoves.keys())) {
+            if (key < data.totalMoves) {
+              this.pendingMoves.delete(key);
+              const timer = this.retryTimers.get(key);
+              if (timer !== undefined) {
+                window.clearTimeout(timer);
+                this.retryTimers.delete(key);
+              }
+            }
+          }
+          if (this.pendingMoves.size > 0) {
+            const earliestPly = Math.min(...Array.from(this.pendingMoves.keys()));
+            if (!this.retryTimers.has(earliestPly)) {
+              const pendingMove = this.pendingMoves.get(earliestPly);
+              if (pendingMove) {
+                void this.transmitMove(pendingMove, 0);
+              }
+            }
+          }
         }
         if (Array.isArray(data.newReactions)) {
           for (const r of data.newReactions) {
@@ -622,22 +657,91 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
     }
   }
 
+  private async transmitMove(move: RemoteMovePayload, attempt: number): Promise<void> {
+    if (!this.activePlayerId || this.activeRoomId !== move.roomId || this.endedNotified) return;
+    const epoch = this.pollEpoch;
+    const plyKey = typeof move.index === "number" ? move.index : -1;
+
+    if (plyKey >= 0) {
+      const existingTimer = this.retryTimers.get(plyKey);
+      if (existingTimer !== undefined) {
+        window.clearTimeout(existingTimer);
+        this.retryTimers.delete(plyKey);
+      }
+      this.pendingMoves.set(plyKey, move);
+    }
+
+    const scheduleRetry = () => {
+      if (
+        plyKey < 0 ||
+        this.pollEpoch !== epoch ||
+        this.activeRoomId !== move.roomId ||
+        this.endedNotified ||
+        !this.pendingMoves.has(plyKey)
+      ) {
+        return;
+      }
+      const delay = MOVE_RETRY_BACKOFF_MS[Math.min(attempt, MOVE_RETRY_BACKOFF_MS.length - 1)];
+      const timer = window.setTimeout(() => {
+        this.retryTimers.delete(plyKey);
+        void this.transmitMove(move, attempt + 1);
+      }, delay);
+      this.retryTimers.set(plyKey, timer);
+    };
+
+    try {
+      const res = await fetch("/api/matchmaking", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "move",
+          roomId: move.roomId,
+          playerId: this.activePlayerId,
+          plyIndex: move.index,
+          from: move.from,
+          to: move.to,
+          promotion: move.promotion,
+          clockRemainingMs: move.clockRemainingMs,
+        }),
+      });
+      if (this.pollEpoch !== epoch || this.activeRoomId !== move.roomId) return;
+      if (!res.ok) {
+        scheduleRetry();
+        return;
+      }
+      const data = (await res.json()) as {
+        ok?: boolean;
+        ended?: boolean;
+        conflict?: boolean;
+        outOfOrder?: boolean;
+        movesCount?: number;
+      };
+      if (this.pollEpoch !== epoch || this.activeRoomId !== move.roomId) return;
+      if (data.ok || data.ended || data.conflict) {
+        if (plyKey >= 0) {
+          this.pendingMoves.delete(plyKey);
+          const timer = this.retryTimers.get(plyKey);
+          if (timer !== undefined) {
+            window.clearTimeout(timer);
+            this.retryTimers.delete(plyKey);
+          }
+        }
+        if (typeof data.movesCount === "number" && data.movesCount > this.seenMoves) {
+          this.seenMoves = data.movesCount;
+        }
+        return;
+      }
+      if (data.outOfOrder) {
+        scheduleRetry();
+      }
+    } catch {
+      scheduleRetry();
+    }
+  }
+
   public sendMove(move: RemoteMovePayload): void {
     if (!this.activePlayerId || move.roomId.startsWith("ai-") || move.roomId.startsWith("friend-")) return;
-    this.seenMoves += 1;
-    fetch("/api/matchmaking", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "move",
-        roomId: move.roomId,
-        playerId: this.activePlayerId,
-        from: move.from,
-        to: move.to,
-        promotion: move.promotion,
-        clockRemainingMs: move.clockRemainingMs,
-      }),
-    }).catch(() => {});
+    void this.transmitMove(move, 0);
   }
 
   public sendReaction(roomId: string, chip: ReactionChip): void {
@@ -706,6 +810,17 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
     playerId: string,
     expectedPly: number
   ): Promise<FlagVerifyResult> {
+    // Never falsely flag the opponent if one of our own moves has not yet been confirmed by the server
+    if (this.pendingMoves.size > 0) {
+      const earliestPly = Math.min(...Array.from(this.pendingMoves.keys()));
+      if (!this.retryTimers.has(earliestPly)) {
+        const pendingMove = this.pendingMoves.get(earliestPly);
+        if (pendingMove) {
+          void this.transmitMove(pendingMove, 0);
+        }
+      }
+      return { canFlag: false, totalMoves: expectedPly, status: "playing", winnerColor: null, endReason: null };
+    }
     try {
       const res = await fetch(
         `/api/matchmaking?roomId=${encodeURIComponent(roomId)}&playerId=${encodeURIComponent(
@@ -749,6 +864,7 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
 
   public cleanup(): void {
     this.stopPolling();
+    this.pendingMoves.clear();
     this.fastPolling = false;
     this.activeRoomId = null;
     this.callbacks = {};

@@ -38,6 +38,7 @@ interface StoredMove {
   promotion?: string;
   senderId: string;
   clockMs: number;
+  ts?: number;
 }
 
 interface StoredReaction {
@@ -320,12 +321,16 @@ export async function POST(req: NextRequest) {
       const to = String(body.to || "").slice(0, 2);
       const promotion = body.promotion ? String(body.promotion).slice(0, 1) : undefined;
       const clockRemainingMs = Math.max(0, Math.round(Number(body.clockRemainingMs) || 0));
+      const plyIndex =
+        typeof body.plyIndex === "number" && Number.isFinite(body.plyIndex)
+          ? Math.max(0, Math.floor(body.plyIndex))
+          : null;
 
       const conn = await pool.getConnection();
       try {
         await conn.beginTransaction();
         const [rows] = await conn.query<RoomRow[]>(
-          "SELECT moves_json, host_id, host_color FROM live_rooms WHERE room_id = ? LIMIT 1 FOR UPDATE",
+          "SELECT status, moves_json, host_id, host_color FROM live_rooms WHERE room_id = ? LIMIT 1 FOR UPDATE",
           [roomId]
         );
         if (rows.length === 0) {
@@ -334,11 +339,56 @@ export async function POST(req: NextRequest) {
         }
         const room = rows[0];
         const moves = parseJsonArray<StoredMove>(room.moves_json);
-        const nextIndex = moves.length;
-        moves.push({ index: nextIndex, from, to, promotion, senderId: playerId, clockMs: clockRemainingMs });
+        if (room.status === "ended") {
+          await conn.commit();
+          return NextResponse.json({ ok: false, ended: true, movesCount: moves.length });
+        }
 
+        // Idempotent retry check: if this exact ply was already stored by this sender, ack it cleanly
+        if (plyIndex !== null && plyIndex < moves.length) {
+          const existing = moves[plyIndex];
+          if (
+            existing &&
+            existing.senderId === playerId &&
+            existing.from === from &&
+            existing.to === to
+          ) {
+            await conn.commit();
+            return NextResponse.json({
+              ok: true,
+              alreadyStored: true,
+              index: plyIndex,
+              movesCount: moves.length,
+            });
+          }
+          await conn.commit();
+          return NextResponse.json({ ok: false, conflict: true, movesCount: moves.length });
+        }
+
+        // Turn & order guard so out-of-order retries or wrong-turn packets can never corrupt move history
         const isHost = room.host_id === playerId;
         const senderColor = isHost ? room.host_color : room.host_color === "w" ? "b" : "w";
+        const expectedTurn = moves.length % 2 === 0 ? "w" : "b";
+        if (senderColor !== expectedTurn) {
+          await conn.commit();
+          return NextResponse.json({ ok: false, conflict: true, movesCount: moves.length });
+        }
+        if (plyIndex !== null && plyIndex > moves.length) {
+          await conn.commit();
+          return NextResponse.json({ ok: false, outOfOrder: true, movesCount: moves.length });
+        }
+
+        const nextIndex = moves.length;
+        moves.push({
+          index: nextIndex,
+          from,
+          to,
+          promotion,
+          senderId: playerId,
+          clockMs: clockRemainingMs,
+          ts: Date.now(),
+        });
+
         const clockCol = senderColor === "w" ? "white_ms" : "black_ms";
 
         await conn.query(
@@ -428,7 +478,7 @@ export async function POST(req: NextRequest) {
       try {
         await conn.beginTransaction();
         const [rows] = await conn.query<RoomRow[]>(
-          "SELECT status, moves_json, winner_color, end_reason FROM live_rooms WHERE room_id = ? LIMIT 1 FOR UPDATE",
+          "SELECT status, moves_json, white_ms, black_ms, winner_color, end_reason FROM live_rooms WHERE room_id = ? LIMIT 1 FOR UPDATE",
           [roomId]
         );
         if (rows.length === 0) {
@@ -453,6 +503,10 @@ export async function POST(req: NextRequest) {
 
         const moves = parseJsonArray<StoredMove>(room.moves_json);
         const lowerReason = reason.toLowerCase();
+        const isTimeoutClaim =
+          (lowerReason.includes("timeout") || lowerReason.includes("flag")) &&
+          (winnerColor === "w" || winnerColor === "b");
+
         if (
           (lowerReason.includes("timeout") || lowerReason.includes("flag")) &&
           expectedPly !== null &&
@@ -462,8 +516,51 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({
             ok: true,
             rejected: true,
+            reason: "NEW_MOVE",
             totalMoves: moves.length,
           });
+        }
+
+        if (isTimeoutClaim) {
+          if (moves.length === 0) {
+            await conn.commit();
+            return NextResponse.json({
+              ok: true,
+              rejected: true,
+              reason: "NO_MOVES",
+              totalMoves: 0,
+            });
+          }
+
+          const turnColor = moves.length % 2 === 0 ? "w" : "b";
+          const expectedWinner = turnColor === "w" ? "b" : "w";
+          if (winnerColor !== expectedWinner) {
+            await conn.commit();
+            return NextResponse.json({
+              ok: true,
+              rejected: true,
+              reason: "WRONG_TURN",
+              totalMoves: moves.length,
+            });
+          }
+
+          const lastMove = moves[moves.length - 1];
+          if (typeof lastMove?.ts === "number") {
+            const elapsedMs = Math.max(0, Date.now() - lastMove.ts);
+            const storedClockMs =
+              turnColor === "w" ? Number(room.white_ms) : Number(room.black_ms);
+            const serverRemainingMs = storedClockMs - elapsedMs;
+            if (serverRemainingMs > 3000) {
+              await conn.commit();
+              return NextResponse.json({
+                ok: true,
+                rejected: true,
+                reason: "CLOCK_REMAINING",
+                serverRemainingMs,
+                totalMoves: moves.length,
+              });
+            }
+          }
         }
 
         await conn.query(
