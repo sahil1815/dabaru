@@ -1607,11 +1607,13 @@ export function GameArena() {
 
       {/* Main Content Stage */}
       <main
-        className={`flex-1 w-full pt-2 sm:pt-3 ${
+        className={`flex-1 w-full flex flex-col ${
           isPlaying
-            ? "pb-[max(1rem,env(safe-area-inset-bottom))]"
-            : "min-h-[calc(100dvh-3rem)] lg:min-h-0 pb-10 bg-[radial-gradient(ellipse_75%_45%_at_50%_-5%,rgba(34,197,94,0.08)_0%,transparent_70%)]"
-        } lg:py-6 flex flex-col ${desktopView === "play" ? "lg:justify-center" : ""}`}
+            ? "pt-2 sm:pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]"
+            : mobileTab === "arena"
+              ? "pt-2 sm:pt-3 min-h-[calc(100dvh-3rem)] lg:min-h-0 pb-6 bg-[radial-gradient(ellipse_75%_45%_at_50%_-5%,rgba(34,197,94,0.08)_0%,transparent_70%)]"
+              : "justify-center py-3 pb-4 bg-[radial-gradient(ellipse_75%_45%_at_50%_-5%,rgba(34,197,94,0.08)_0%,transparent_70%)]"
+        } lg:py-6 ${desktopView === "play" ? "lg:justify-center" : "lg:justify-start"}`}
       >
         {/* DEDICATED DESKTOP MAP VIEW */}
         {desktopView === "map" && (
@@ -2397,12 +2399,12 @@ export function GameArena() {
 
         {/* MOBILE MAP & LEADERBOARD TABS */}
         {mobileTab !== "arena" && (
-          <div className="lg:hidden px-3 pt-1 w-full">
+          <div className="lg:hidden px-3 w-full max-w-[540px] mx-auto">
             <div className="rounded-2xl bg-[#191B1F] border border-white/[0.08] p-3.5">
               {mobileTab === "map" ? (
                 <BangladeshMap />
               ) : (
-                <ZillaLeaderboard maxHeightClass="max-h-[calc(100dvh-210px)]" />
+                <ZillaLeaderboard maxHeightClass="max-h-[calc(100dvh-300px)]" />
               )}
             </div>
           </div>
@@ -2411,7 +2413,7 @@ export function GameArena() {
 
       {/* Subtle Footer (hidden during active play) */}
       {!isPlaying && (
-        <footer className="bg-[#111215] border-t border-white/[0.06] px-4 pt-3 pb-[calc(4.75rem+env(safe-area-inset-bottom))] lg:py-4 text-[11px] text-[#6B7280]">
+        <footer className="bg-[#111215] border-t border-white/[0.06] px-4 pt-2.5 pb-[calc(4.25rem+env(safe-area-inset-bottom))] lg:py-4 text-[11px] text-[#6B7280]">
           <div className="max-w-[1140px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
             <div className="text-center sm:text-left">
               Built by <span className="font-semibold text-[#9096A2]">Sanzid Sahil</span> · Dabaru{" "}
