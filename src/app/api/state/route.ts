@@ -15,6 +15,37 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+interface SharedStateSnapshot {
+  ts: number;
+  standings: Record<
+    string,
+    {
+      id: string;
+      elo: number;
+      wins: number;
+      losses: number;
+      draws: number;
+      prevRank: number;
+      activePlayers: number;
+    }
+  >;
+  ticker: Array<{
+    id: string;
+    text: string;
+    type: "overtake" | "streak" | "upset" | "match" | "milestone";
+    timestamp: number;
+  }>;
+  onlineCount: number;
+  totalMatches: number;
+}
+
+const SHARED_CACHE_TTL_MS = 5_000;
+
+declare global {
+  // eslint-disable-next-line no-var
+  var __dabaruSharedStateCache: SharedStateSnapshot | undefined;
+}
+
 export async function GET(req: NextRequest) {
   if (!isDbConfigured()) {
     return NextResponse.json({ dbConnected: false, dbConfigured: false });
@@ -26,67 +57,70 @@ export async function GET(req: NextRequest) {
     const queryPlayerId = req.nextUrl.searchParams.get("playerId")?.trim().slice(0, 64) || null;
     const today = getDhakaDateString();
 
-    const [districtRows] = await pool.query<DbDistrictRow[]>(
-      "SELECT id, name, bn_name, division, code, elo, wins, losses, draws, prev_rank FROM districts"
-    );
+    let shared = globalThis.__dabaruSharedStateCache;
+    if (!shared || Date.now() - shared.ts >= SHARED_CACHE_TTL_MS) {
+      const [districtRows] = await pool.query<DbDistrictRow[]>(
+        "SELECT id, name, bn_name, division, code, elo, wins, losses, draws, prev_rank FROM districts"
+      );
 
-    const [sessionRows] = await pool.query<RowDataPacket[]>(
-      `SELECT zilla_id, COUNT(*) AS cnt
-       FROM active_sessions
-       WHERE last_seen >= (NOW() - INTERVAL 60 SECOND)
-       GROUP BY zilla_id`
-    );
+      const [sessionRows] = await pool.query<RowDataPacket[]>(
+        `SELECT zilla_id, COUNT(*) AS cnt
+         FROM active_sessions
+         WHERE last_seen >= (NOW() - INTERVAL 90 SECOND)
+         GROUP BY zilla_id`
+      );
 
-    const activeByZilla: Record<string, number> = {};
-    let totalOnline = 0;
-    for (const r of sessionRows) {
-      const cnt = Number(r.cnt ?? 0);
-      activeByZilla[String(r.zilla_id)] = cnt;
-      totalOnline += cnt;
-    }
-
-    const [matchCountRows] = await pool.query<RowDataPacket[]>(
-      "SELECT COUNT(*) AS cnt FROM matches"
-    );
-    const totalMatches = Number(matchCountRows[0]?.cnt ?? 0);
-
-    const [tickerRows] = await pool.query<DbTickerRow[]>(
-      "SELECT id, text, type, created_at FROM ticker_events ORDER BY id DESC LIMIT 18"
-    );
-
-    const ticker = tickerRows.map((t) => ({
-      id: `db-${t.id}`,
-      text: t.text,
-      type: t.type as "overtake" | "streak" | "upset" | "match" | "milestone",
-      timestamp: new Date(t.created_at).getTime(),
-    }));
-
-    const districtById = new Map(districtRows.map((r) => [r.id, r]));
-    const standings: Record<
-      string,
-      {
-        id: string;
-        elo: number;
-        wins: number;
-        losses: number;
-        draws: number;
-        prevRank: number;
-        activePlayers: number;
+      const activeByZilla: Record<string, number> = {};
+      let totalOnline = 0;
+      for (const r of sessionRows) {
+        const cnt = Number(r.cnt ?? 0);
+        activeByZilla[String(r.zilla_id)] = cnt;
+        totalOnline += cnt;
       }
-    > = {};
 
-    for (const d of DISTRICTS) {
-      const row = districtById.get(d.id);
-      standings[d.id] = {
-        id: d.id,
-        elo: row ? Number(row.elo) : 1200,
-        wins: row ? Number(row.wins) : 0,
-        losses: row ? Number(row.losses) : 0,
-        draws: row ? Number(row.draws) : 0,
-        prevRank: row ? Number(row.prev_rank) : 32,
-        activePlayers: activeByZilla[d.id] ?? 0,
+      const [matchCountRows] = await pool.query<RowDataPacket[]>(
+        "SELECT COUNT(*) AS cnt FROM matches"
+      );
+      const totalMatches = Number(matchCountRows[0]?.cnt ?? 0);
+
+      const [tickerRows] = await pool.query<DbTickerRow[]>(
+        "SELECT id, text, type, created_at FROM ticker_events ORDER BY id DESC LIMIT 18"
+      );
+
+      const ticker = tickerRows.map((t) => ({
+        id: `db-${t.id}`,
+        text: t.text,
+        type: t.type as "overtake" | "streak" | "upset" | "match" | "milestone",
+        timestamp: new Date(t.created_at).getTime(),
+      }));
+
+      const districtById = new Map(districtRows.map((r) => [r.id, r]));
+      const standings: SharedStateSnapshot["standings"] = {};
+
+      for (const d of DISTRICTS) {
+        const row = districtById.get(d.id);
+        standings[d.id] = {
+          id: d.id,
+          elo: row ? Number(row.elo) : 1200,
+          wins: row ? Number(row.wins) : 0,
+          losses: row ? Number(row.losses) : 0,
+          draws: row ? Number(row.draws) : 0,
+          prevRank: row ? Number(row.prev_rank) : 32,
+          activePlayers: activeByZilla[d.id] ?? 0,
+        };
+      }
+
+      shared = {
+        ts: Date.now(),
+        standings,
+        ticker,
+        onlineCount: Math.max(1, totalOnline),
+        totalMatches,
       };
+      globalThis.__dabaruSharedStateCache = shared;
     }
+
+    const { standings, ticker, onlineCount, totalMatches } = shared;
 
     // Prefer authenticated user session cookie over guest localStorage playerId
     const userSession = await getSessionFromCookies(pool, "user");
@@ -129,7 +163,7 @@ export async function GET(req: NextRequest) {
       dbConfigured: true,
       standings,
       ticker,
-      onlineCount: Math.max(1, totalOnline),
+      onlineCount,
       totalMatches,
       playerId: effectivePlayerId,
       profile,

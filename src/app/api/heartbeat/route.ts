@@ -46,15 +46,17 @@ export async function POST(req: NextRequest) {
       pool.query("UPDATE players SET last_seen = NOW() WHERE id = ?", [playerId]).catch(() => {});
     }
 
-    // Opportunistically prune stale sessions older than 90 seconds
-    await pool.query("DELETE FROM active_sessions WHERE last_seen < (NOW() - INTERVAL 90 SECOND)");
+    // Opportunistically prune stale sessions (10% of heartbeats to reduce write churn)
+    if (Math.random() < 0.1) {
+      pool.query("DELETE FROM active_sessions WHERE last_seen < (NOW() - INTERVAL 120 SECOND)").catch(() => {});
+    }
 
     const [rows] = await pool.query<RowDataPacket[]>(
       `SELECT
          COUNT(*) AS online_cnt,
          SUM(CASE WHEN activity = 'playing' THEN 1 ELSE 0 END) AS playing_cnt
        FROM active_sessions
-       WHERE last_seen >= (NOW() - INTERVAL 60 SECOND)`
+       WHERE last_seen >= (NOW() - INTERVAL 90 SECOND)`
     );
 
     return NextResponse.json({

@@ -33,12 +33,14 @@ export async function GET() {
       playersCount: Number(pRows[0]?.cnt ?? 0),
     });
   } catch (err) {
-    console.error("[/api/health] DB error:", err);
+    const code = (err as { code?: string })?.code ?? "UNKNOWN";
+    console.error("[/api/health] DB error:", code, err);
     return NextResponse.json(
       {
         ok: false,
         dbConfigured: true,
         dbConnected: false,
+        code,
         error: "Database connection failed",
       },
       { status: 503 }

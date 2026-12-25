@@ -408,6 +408,7 @@ export async function POST(req: NextRequest) {
     }
 
     await conn.commit();
+    (globalThis as { __dabaruSharedStateCache?: unknown }).__dabaruSharedStateCache = undefined;
 
     // Fetch fresh summary to return atomically
     const [sessionRows] = await pool.query<RowDataPacket[]>(

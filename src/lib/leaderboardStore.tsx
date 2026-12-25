@@ -537,15 +537,19 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
     });
   }, [fetchServerState, sendHeartbeat]);
 
-  // Periodic live refresh & heartbeat while tab is open
+  // Periodic live refresh & heartbeat while tab is open (skip when hidden to conserve DB quota)
   useEffect(() => {
     if (!hydrated || !sessionId) return;
     const pollId = window.setInterval(() => {
-      fetchServerState();
-    }, 15_000);
+      if (document.visibilityState !== "hidden") {
+        fetchServerState();
+      }
+    }, 30_000);
     const hbId = window.setInterval(() => {
-      sendHeartbeat();
-    }, 25_000);
+      if (document.visibilityState !== "hidden") {
+        sendHeartbeat();
+      }
+    }, 40_000);
     return () => {
       window.clearInterval(pollId);
       window.clearInterval(hbId);
