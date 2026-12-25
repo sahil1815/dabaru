@@ -106,25 +106,25 @@ export function ChallengeFriendModal({
         e.preventDefault();
         onCancel();
       }}
-      className="w-[min(420px,calc(100vw-1.25rem))] rounded-2xl bg-[#262421] text-white border border-[#423F39] shadow-[0_28px_72px_rgba(0,0,0,0.82)] overflow-hidden"
+      className="w-[min(420px,calc(100vw-1.25rem))] rounded-2xl bg-[#191B1F] text-white border border-white/[0.08] shadow-[0_28px_72px_rgba(0,0,0,0.82)] overflow-hidden"
     >
-      <div className="px-5 pt-5 pb-3.5 bg-[#201E1B] border-b border-[#3B3935] flex items-center justify-between gap-2">
+      <div className="px-5 pt-5 pb-3.5 bg-[#131518] border-b border-white/[0.08] flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-lg bg-[#81B64C]/20 border border-[#81B64C]/50 flex items-center justify-center">
-            <Link2 className="w-4 h-4 text-[#81B64C]" />
+          <div className="w-8 h-8 rounded-lg bg-[#22C55E]/15 border border-[#22C55E]/40 flex items-center justify-center">
+            <Link2 className="w-4 h-4 text-[#22C55E]" />
           </div>
           <div>
-            <h1 id="challenge-modal-title" className="text-base font-extrabold text-white leading-tight">
+            <h1 id="challenge-modal-title" className="text-base font-bold text-white leading-tight">
               Challenge a Friend (1v1)
             </h1>
-            <p className="text-[11px] text-[#BABABA]">Send the link on Messenger or WhatsApp</p>
+            <p className="text-[11px] text-[#9096A2]">Send the link on Messenger or WhatsApp</p>
           </div>
         </div>
         <button
           type="button"
           onClick={onCancel}
           aria-label="Cancel challenge"
-          className="p-1.5 rounded-md text-[#BABABA] hover:text-white hover:bg-[#383531] cursor-pointer"
+          className="p-1.5 rounded-lg text-[#9096A2] hover:text-white hover:bg-[#22252B] cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
@@ -147,20 +147,18 @@ export function ChallengeFriendModal({
                     onCreateRoom(id);
                   }
                 }}
-                className={`py-2 px-2.5 rounded-lg border text-xs font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+                className={`py-2 px-2.5 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
                   active
-                    ? cfg.category === "rapid"
-                      ? "bg-[#60A5FA]/18 border-[#60A5FA] text-white"
-                      : "bg-[#81B64C]/22 border-[#81B64C] text-white"
-                    : "bg-[#201E1B] border-[#3A3833] text-[#BABABA] hover:text-white"
+                    ? "bg-[#22C55E]/15 border-[#22C55E] text-white"
+                    : "bg-[#22252B] border-white/[0.08] text-[#9096A2] hover:text-white"
                 } disabled:opacity-50`}
               >
                 {cfg.category === "bullet" ? (
                   <Zap className={`w-3.5 h-3.5 shrink-0 ${active ? "text-[#F5B731]" : ""}`} />
                 ) : cfg.category === "rapid" ? (
-                  <Timer className={`w-3.5 h-3.5 shrink-0 ${active ? "text-[#60A5FA]" : ""}`} />
+                  <Timer className={`w-3.5 h-3.5 shrink-0 ${active ? "text-[#4ADE80]" : ""}`} />
                 ) : (
-                  <Clock className={`w-3.5 h-3.5 shrink-0 ${active ? "text-[#81B64C]" : ""}`} />
+                  <Clock className={`w-3.5 h-3.5 shrink-0 ${active ? "text-[#22C55E]" : ""}`} />
                 )}
                 <span>{cfg.label}</span>
                 <span className="font-semibold text-[11px] opacity-80">{cfg.modeName}</span>
@@ -171,15 +169,15 @@ export function ChallengeFriendModal({
 
         {/* Link Box & Status */}
         {creating ? (
-          <div className="rounded-xl bg-[#201E1B] border border-[#3A3833] p-5 flex flex-col items-center justify-center gap-2 text-center">
-            <Loader2 className="w-6 h-6 text-[#81B64C] animate-spin" />
-            <span className="text-xs font-semibold text-[#D4D2CC]">
+          <div className="rounded-xl bg-[#131518] border border-white/[0.08] p-5 flex flex-col items-center justify-center gap-2 text-center">
+            <Loader2 className="w-6 h-6 text-[#22C55E] animate-spin" />
+            <span className="text-xs font-semibold text-[#D1D5DB]">
               Creating live room in database...
             </span>
           </div>
         ) : error ? (
-          <div className="rounded-xl bg-[#4A2020]/60 border border-[#803737] p-4 text-center flex flex-col gap-2">
-            <p className="text-xs font-semibold text-[#FFD0D0]">{error}</p>
+          <div className="rounded-xl bg-[#EF4444]/12 border border-[#EF4444]/30 p-4 text-center flex flex-col gap-2">
+            <p className="text-xs font-semibold text-[#FCA5A5]">{error}</p>
             <button
               type="button"
               onClick={() => onCreateRoom(timeControl)}
@@ -191,7 +189,7 @@ export function ChallengeFriendModal({
         ) : roomId ? (
           <>
             <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between text-[11px] font-semibold text-[#BABABA]">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-[#9096A2]">
                 <span>Invite Link</span>
                 <span className="font-mono text-[#F5B731] font-bold">Room: {roomId}</span>
               </div>
@@ -202,15 +200,15 @@ export function ChallengeFriendModal({
                   value={inviteUrl}
                   onFocus={(e) => e.currentTarget.select()}
                   aria-label="Challenge invite link"
-                  className="flex-1 px-3 py-2.5 rounded-lg bg-[#1A1815] border border-[#3F3D38] text-xs font-mono text-[#EAE8E3] focus:outline-none focus:border-[#81B64C]"
+                  className="flex-1 px-3 py-2.5 rounded-lg bg-[#111215] border border-white/[0.08] text-xs font-mono text-[#F5F6F8] focus:outline-none focus:border-[#22C55E]"
                 />
                 <button
                   type="button"
                   onClick={handleCopy}
                   className={`shrink-0 px-3 py-2.5 rounded-lg font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-colors ${
                     copied
-                      ? "bg-[#45753C] text-white"
-                      : "bg-[#81B64C] hover:bg-[#95BB4A] text-white"
+                      ? "bg-[#16A34A] text-white"
+                      : "bg-[#22C55E] hover:bg-[#2DD469] text-[#062010]"
                   }`}
                 >
                   {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
@@ -220,12 +218,12 @@ export function ChallengeFriendModal({
             </div>
 
             {/* Live Waiting Indicator */}
-            <div className="rounded-xl bg-[#201E1B] border border-[#3A3833] px-3.5 py-3 flex items-center justify-center gap-2.5">
+            <div className="rounded-xl bg-[#131518] border border-white/[0.08] px-3.5 py-3 flex items-center justify-center gap-2.5">
               <span className="relative flex h-2.5 w-2.5 shrink-0">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#81B64C] opacity-75" />
-                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#81B64C]" />
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#22C55E] opacity-75" />
+                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#22C55E]" />
               </span>
-              <span className="text-xs font-semibold text-[#E5E3DE]">
+              <span className="text-xs font-semibold text-[#E5E7EB]">
                 Waiting for your friend to open the link...
               </span>
             </div>
@@ -234,14 +232,14 @@ export function ChallengeFriendModal({
               <button
                 type="button"
                 onClick={handleShare}
-                className="btn-chess-primary py-2.5 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+                className="btn-chess-primary py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Share2 className="w-3.5 h-3.5" /> Share Link
               </button>
               <button
                 type="button"
                 onClick={onCancel}
-                className="btn-chess-secondary py-2.5 rounded-lg text-xs font-bold cursor-pointer"
+                className="btn-chess-secondary py-2.5 rounded-xl text-xs font-semibold cursor-pointer"
               >
                 Cancel Room
               </button>

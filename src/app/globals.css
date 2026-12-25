@@ -5,14 +5,14 @@
   --font-bangla: var(--font-bangla), var(--font-jakarta), sans-serif;
   --font-mono: var(--font-mono), ui-monospace, SFMono-Regular, monospace;
 
-  --color-chess-bg: #302E2B;
-  --color-chess-surface: #262421;
-  --color-chess-elevated: #383531;
-  --color-chess-border: #3F3D38;
-  --color-chess-muted: #BABABA;
-  --color-chess-green: #81B64C;
-  --color-chess-green-hover: #95BB4A;
-  --color-chess-green-lip: #45753C;
+  --color-chess-bg: #111215;
+  --color-chess-surface: #191B1F;
+  --color-chess-elevated: #22252B;
+  --color-chess-border: rgba(255, 255, 255, 0.08);
+  --color-chess-muted: #9096A2;
+  --color-chess-green: #22C55E;
+  --color-chess-green-hover: #2DD469;
+  --color-chess-green-lip: #16A34A;
   --color-board-light: #EEEED2;
   --color-board-dark: #769656;
   --color-board-hl-light: #F6F669;
@@ -22,21 +22,21 @@
 
 :root {
   color-scheme: dark;
-  --bg-main: #302E2B;
-  --bg-panel: #262421;
-  --bg-elevated: #383531;
-  --border-subtle: #3F3D38;
-  --accent-green: #81B64C;
-  --accent-green-hover: #95BB4A;
-  --accent-green-lip: #45753C;
-  --text-primary: #FFFFFF;
-  --text-muted: #BABABA;
+  --bg-main: #111215;
+  --bg-panel: #191B1F;
+  --bg-elevated: #22252B;
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --accent-green: #22C55E;
+  --accent-green-hover: #2DD469;
+  --accent-green-lip: #16A34A;
+  --text-primary: #F5F6F8;
+  --text-muted: #9096A2;
 }
 
 html,
 body {
-  background-color: #302E2B;
-  color: #FFFFFF;
+  background-color: #111215;
+  color: #F5F6F8;
   font-family: var(--font-sans);
   overscroll-behavior-y: contain;
 }
@@ -45,19 +45,19 @@ body {
   font-family: var(--font-bangla), var(--font-sans);
 }
 
-/* Chess.com signature 3D button */
+/* Grandmaster Minimal flat-elevated primary & secondary buttons */
 .btn-chess-primary {
-  background-color: #81B64C;
-  color: #FFFFFF;
-  box-shadow: 0 4px 0 0 #45753C;
-  transition: background-color 120ms ease, transform 80ms ease, box-shadow 80ms ease;
+  background-color: #22C55E;
+  color: #062010;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.22) inset, 0 6px 20px rgba(34, 197, 94, 0.2);
+  transition: background-color 140ms ease, transform 80ms ease, box-shadow 140ms ease;
 }
 .btn-chess-primary:hover:not(:disabled) {
-  background-color: #95BB4A;
+  background-color: #2DD469;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.28) inset, 0 8px 24px rgba(34, 197, 94, 0.28);
 }
 .btn-chess-primary:active:not(:disabled) {
-  transform: translateY(2px);
-  box-shadow: 0 2px 0 0 #45753C;
+  transform: translateY(1px);
 }
 .btn-chess-primary:disabled {
   opacity: 0.55;
@@ -65,17 +65,18 @@ body {
 }
 
 .btn-chess-secondary {
-  background-color: #383531;
-  color: #FFFFFF;
-  box-shadow: 0 3px 0 0 #201E1B;
-  transition: background-color 120ms ease, transform 80ms ease, box-shadow 80ms ease;
+  background-color: #22252B;
+  color: #F5F6F8;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: none;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 80ms ease;
 }
 .btn-chess-secondary:hover:not(:disabled) {
-  background-color: #45423D;
+  background-color: #2A2E36;
+  border-color: rgba(255, 255, 255, 0.14);
 }
 .btn-chess-secondary:active:not(:disabled) {
   transform: translateY(1px);
-  box-shadow: 0 2px 0 0 #201E1B;
 }
 
 /* Native <dialog> scroll containment (Modern Web Guidance) */
@@ -92,8 +93,8 @@ dialog:modal[open] {
   animation: modal-enter 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 dialog::backdrop {
-  background-color: rgba(15, 14, 12, 0.78);
-  backdrop-filter: blur(4px);
+  background-color: rgba(8, 9, 12, 0.78);
+  backdrop-filter: blur(6px);
   overflow: hidden;
   overscroll-behavior: contain;
 }
@@ -209,10 +210,10 @@ dialog[open]::backdrop {
 
 @keyframes winner-glow-pulse {
   0%, 100% {
-    box-shadow: 0 0 0 0 rgba(129, 182, 76, 0.55);
+    box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.55);
   }
   50% {
-    box-shadow: 0 0 0 10px rgba(129, 182, 76, 0);
+    box-shadow: 0 0 0 10px rgba(34, 197, 94, 0);
   }
 }
 
@@ -311,12 +312,12 @@ dialog[open]::backdrop {
   height: 6px;
 }
 .dabaru-scroll::-webkit-scrollbar-track {
-  background: #201E1B;
+  background: #131518;
 }
 .dabaru-scroll::-webkit-scrollbar-thumb {
-  background: #48453F;
+  background: #2C303A;
   border-radius: 999px;
 }
 .dabaru-scroll::-webkit-scrollbar-thumb:hover {
-  background: #5E5A53;
+  background: #3D4250;
 }

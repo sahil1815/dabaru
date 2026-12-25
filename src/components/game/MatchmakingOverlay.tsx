@@ -24,40 +24,40 @@ export function MatchmakingOverlay({
   onCancel,
 }: MatchmakingOverlayProps) {
   return (
-    <div className="absolute inset-0 z-30 rounded-[4px] bg-[#1D1B18]/92 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center">
+    <div className="absolute inset-0 z-30 rounded-none sm:rounded-[6px] bg-[#111215]/92 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center">
       {/* Radar rings */}
       <div className="relative w-24 h-24 flex items-center justify-center mb-5">
-        <span className="absolute inset-0 rounded-full border-2 border-[#81B64C]/40 animate-ping" />
-        <span className="absolute inset-2 rounded-full border-2 border-[#F5B731]/50 animate-pulse" />
-        <div className="relative w-16 h-16 rounded-full bg-[#262421] border-2 border-[#81B64C] flex flex-col items-center justify-center shadow-[0_0_24px_rgba(129,182,76,0.35)]">
-          <Radio className="w-6 h-6 text-[#81B64C]" />
+        <span className="absolute inset-0 rounded-full border-2 border-[#22C55E]/35 animate-ping" />
+        <span className="absolute inset-2 rounded-full border-2 border-[#F5B731]/40 animate-pulse" />
+        <div className="relative w-16 h-16 rounded-full bg-[#191B1F] border-2 border-[#22C55E] flex flex-col items-center justify-center shadow-[0_0_24px_rgba(34,197,94,0.3)]">
+          <Radio className="w-6 h-6 text-[#22C55E]" />
           <span className="font-mono text-[10px] font-bold text-[#F5B731] mt-0.5">
             {elapsedSec}s
           </span>
         </div>
       </div>
 
-      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#81B64C]/18 text-[#A6D66E] text-[11px] font-bold uppercase tracking-wider mb-2">
+      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#22C55E]/15 text-[#4ADE80] text-[11px] font-bold uppercase tracking-wider mb-2">
         {TIME_CONTROLS[timeControl].category === "bullet" ? (
           <Zap className="w-3 h-3 text-[#F5B731]" />
         ) : TIME_CONTROLS[timeControl].category === "rapid" ? (
-          <Timer className="w-3 h-3 text-[#60A5FA]" />
+          <Timer className="w-3 h-3 text-[#4ADE80]" />
         ) : (
-          <Clock className="w-3 h-3 text-[#81B64C]" />
+          <Clock className="w-3 h-3 text-[#22C55E]" />
         )}
         {timeControl} {TIME_CONTROLS[timeControl].modeName} Queue
       </div>
 
-      <h2 className="text-lg sm:text-xl font-extrabold text-white">
+      <h2 className="text-lg sm:text-xl font-bold text-white">
         Defending <span className="text-[#F5B731]">{zillaName}</span>{" "}
-        <span className="font-bangla text-base text-[#BABABA]">({zillaBnName})</span>
+        <span className="font-bangla text-base text-[#9096A2]">({zillaBnName})</span>
       </h2>
-      <p className="text-xs sm:text-sm text-[#BABABA] mt-1.5 max-w-[280px]">
+      <p className="text-xs sm:text-sm text-[#9096A2] mt-1.5 max-w-[280px]">
         {statusMessage}
       </p>
 
-      <div className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#D4D2CC] bg-[#262421] px-3 py-1.5 rounded-full border border-[#3F3D38]">
-        <Users className="w-3.5 h-3.5 text-[#81B64C]" />
+      <div className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#D1D5DB] bg-[#191B1F] px-3 py-1.5 rounded-full border border-white/[0.08]">
+        <Users className="w-3.5 h-3.5 text-[#22C55E]" />
         <span className="font-mono">{onlineCount}</span> players online across 64 Zillas
       </div>
 

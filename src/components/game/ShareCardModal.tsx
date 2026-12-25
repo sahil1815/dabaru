@@ -69,7 +69,7 @@ export function ShareCardModal({
       const dataUrl = await toPng(node, {
         cacheBust: true,
         pixelRatio: 2,
-        backgroundColor: "#201E1B",
+        backgroundColor: "#111215",
       });
       const link = document.createElement("a");
       link.download = `dabaru-${playerZilla.id}-${format}-${Date.now()}.png`;
@@ -89,22 +89,22 @@ export function ShareCardModal({
       ref={dialogRef}
       aria-labelledby="share-card-title"
       onCancel={onClose}
-      className="w-[min(560px,calc(100vw-1rem))] rounded-xl bg-[#262421] text-white border border-[#3F3D38] shadow-[0_24px_64px_rgba(0,0,0,0.75)] overflow-hidden"
+      className="w-[min(560px,calc(100vw-1rem))] rounded-2xl bg-[#191B1F] text-white border border-white/[0.08] shadow-[0_24px_64px_rgba(0,0,0,0.75)] overflow-hidden"
     >
       <div className="flex flex-col max-h-[calc(100dvh-2rem)]">
         {/* Top bar */}
-        <div className="px-4 py-3 border-b border-[#3F3D38] bg-[#201E1B] flex items-center justify-between gap-2">
+        <div className="px-4 py-3 border-b border-white/[0.08] bg-[#131518] flex items-center justify-between gap-2">
           <div>
-            <h1 id="share-card-title" className="text-base font-extrabold text-white">
+            <h1 id="share-card-title" className="text-base font-bold text-white">
               Share Your Zilla Victory Card
             </h1>
-            <p className="text-[11px] text-[#BABABA]">Ready for Facebook Feed &amp; Messenger Story</p>
+            <p className="text-[11px] text-[#9096A2]">Ready for Facebook Feed &amp; Messenger Story</p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close share card modal"
-            className="p-1.5 rounded-md text-[#BABABA] hover:text-white hover:bg-[#383531] cursor-pointer"
+            className="p-1.5 rounded-lg text-[#9096A2] hover:text-white hover:bg-[#22252B] cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -115,10 +115,10 @@ export function ShareCardModal({
           <button
             type="button"
             onClick={() => setFormat("square")}
-            className={`px-3.5 py-1.5 rounded-md text-xs font-bold border transition-colors cursor-pointer ${
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
               format === "square"
-                ? "bg-[#81B64C]/22 border-[#81B64C] text-white"
-                : "bg-[#201E1B] border-[#3F3D38] text-[#BABABA] hover:text-white"
+                ? "bg-[#22C55E]/15 border-[#22C55E] text-white"
+                : "bg-[#22252B] border-white/[0.08] text-[#9096A2] hover:text-white"
             }`}
           >
             1:1 Facebook Post
@@ -126,10 +126,10 @@ export function ShareCardModal({
           <button
             type="button"
             onClick={() => setFormat("story")}
-            className={`px-3.5 py-1.5 rounded-md text-xs font-bold border transition-colors cursor-pointer ${
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
               format === "story"
-                ? "bg-[#81B64C]/22 border-[#81B64C] text-white"
-                : "bg-[#201E1B] border-[#3F3D38] text-[#BABABA] hover:text-white"
+                ? "bg-[#22C55E]/15 border-[#22C55E] text-white"
+                : "bg-[#22252B] border-white/[0.08] text-[#9096A2] hover:text-white"
             }`}
           >
             9:16 Story
@@ -140,32 +140,32 @@ export function ShareCardModal({
         <div className="p-4 overflow-y-auto dabaru-scroll flex justify-center">
           <div
             ref={cardRef}
-            className={`relative overflow-hidden rounded-xl border border-[#494640] text-white flex flex-col justify-between ${
+            className={`relative overflow-hidden rounded-xl border border-white/[0.1] text-white flex flex-col justify-between ${
               format === "square"
                 ? "w-[360px] h-[360px] sm:w-[400px] sm:h-[400px] p-4"
                 : "w-[270px] h-[480px] sm:w-[292px] sm:h-[520px] p-4"
             }`}
             style={{
               background:
-                "radial-gradient(circle at top right, rgba(129,182,76,0.28) 0%, #262421 48%, #1C1A17 100%)",
+                "radial-gradient(circle at top right, rgba(34,197,94,0.22) 0%, #191B1F 50%, #111215 100%)",
             }}
           >
             {/* Brand header */}
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-md bg-[#81B64C] flex items-center justify-center shadow-[0_2px_0_#45753C]">
-                  <Swords className="w-4 h-4 text-white" />
+                <div className="w-7 h-7 rounded-lg bg-[#22C55E] text-[#062010] flex items-center justify-center">
+                  <Swords className="w-4 h-4" />
                 </div>
                 <div>
                   <div className="font-extrabold text-sm leading-none tracking-tight">
                     DABARU <span className="font-bangla text-[#F5B731] font-bold">দাবারু</span>
                   </div>
-                  <div className="font-bangla text-[9px] text-[#BABABA] leading-tight mt-0.5">
+                  <div className="font-bangla text-[9px] text-[#9096A2] leading-tight mt-0.5">
                     ৬৪ ঘর, ৬৪ জেলা
                   </div>
                 </div>
               </div>
-              <span className="px-2 py-0.5 rounded bg-[#302E2B] border border-[#4A4741] font-mono text-[10px] font-bold text-[#F5B731]">
+              <span className="px-2 py-0.5 rounded bg-[#22252B] border border-white/[0.1] font-mono text-[10px] font-bold text-[#F5B731]">
                 {timeControl}
               </span>
             </div>
@@ -175,21 +175,21 @@ export function ShareCardModal({
               <div
                 className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold tracking-widest uppercase mb-1 ${
                   isWin
-                    ? "bg-[#81B64C] text-white"
+                    ? "bg-[#22C55E] text-[#062010]"
                     : isDraw
-                      ? "bg-[#F5B731] text-[#1C1A17]"
-                      : "bg-[#E02828] text-white"
+                      ? "bg-[#F5B731] text-[#111215]"
+                      : "bg-[#EF4444] text-white"
                 }`}
               >
                 <Trophy className="w-3 h-3" /> {verdict} · {reasonLabel}
               </div>
               <div className="text-lg sm:text-xl font-black tracking-tight leading-tight">
-                <span className={impact.zillaDelta >= 0 ? "text-[#9AE05E]" : "text-[#FF8585]"}>
+                <span className={impact.zillaDelta >= 0 ? "text-[#4ADE80]" : "text-[#FCA5A5]"}>
                   {zillaDeltaText}
                 </span>{" "}
                 for <span className="text-[#F5B731]">{playerZilla.name}</span>
               </div>
-              <div className="text-[11px] text-[#D4D2CC] mt-0.5">
+              <div className="text-[11px] text-[#D1D5DB] mt-0.5">
                 {playerName} vs {opponentName} ({opponentZillaName})
               </div>
             </div>
@@ -200,16 +200,16 @@ export function ShareCardModal({
                 <div className="aspect-square w-full shadow-lg">
                   <StaticMiniBoard fen={finalFen} orientation={playerColor} lastMove={lastMove} />
                 </div>
-                <div className="flex flex-col items-center justify-center bg-[#1C1A17]/75 rounded-lg border border-[#3F3D38] p-2 h-full">
+                <div className="flex flex-col items-center justify-center bg-[#111215]/80 rounded-lg border border-white/[0.08] p-2 h-full">
                   <MiniBangladeshMap highlightZillaId={playerZilla.id} className="w-full max-h-[145px]" />
                   <div className="mt-1 text-center">
                     <div className="text-[10px] font-bold text-[#F5B731]">
                       Rank #{impact.newRank}
                       {impact.rankDelta > 0 && (
-                        <span className="text-[#9AE05E] ml-1">▲{impact.rankDelta}</span>
+                        <span className="text-[#4ADE80] ml-1">▲{impact.rankDelta}</span>
                       )}
                     </div>
-                    <div className="font-mono text-[10px] text-[#BABABA]">
+                    <div className="font-mono text-[10px] text-[#9096A2]">
                       {impact.newZillaElo} Zilla ELO
                     </div>
                   </div>
@@ -220,17 +220,17 @@ export function ShareCardModal({
                 <div className="w-[186px] h-[186px] shadow-xl">
                   <StaticMiniBoard fen={finalFen} orientation={playerColor} lastMove={lastMove} />
                 </div>
-                <div className="flex items-center justify-center gap-3 w-full bg-[#1C1A17]/80 rounded-lg border border-[#3F3D38] px-3 py-2">
+                <div className="flex items-center justify-center gap-3 w-full bg-[#111215]/80 rounded-lg border border-white/[0.08] px-3 py-2">
                   <MiniBangladeshMap highlightZillaId={playerZilla.id} className="w-16 h-20 shrink-0" />
                   <div className="text-left">
-                    <div className="text-[10px] uppercase tracking-wider text-[#BABABA]">
+                    <div className="text-[10px] uppercase tracking-wider text-[#9096A2]">
                       64-Zilla Standing
                     </div>
                     <div className="text-base font-black text-[#F5B731] leading-tight">
                       #{impact.newRank} {playerZilla.name}
                     </div>
-                    <div className="font-bangla text-xs text-[#D4D2CC]">{playerZilla.bnName}</div>
-                    <div className="font-mono text-[11px] font-bold text-[#9AE05E]">
+                    <div className="font-bangla text-xs text-[#D1D5DB]">{playerZilla.bnName}</div>
+                    <div className="font-mono text-[11px] font-bold text-[#4ADE80]">
                       {impact.newZillaElo} ELO{" "}
                       {impact.rankDelta > 0 ? `(▲${impact.rankDelta})` : ""}
                     </div>
@@ -241,8 +241,8 @@ export function ShareCardModal({
 
             {/* Footer CTA */}
             <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/10">
-              <div className="flex items-center gap-1 text-[10px] font-bold text-[#E5E3DE]">
-                <Shield className="w-3.5 h-3.5 text-[#81B64C]" />
+              <div className="flex items-center gap-1 text-[10px] font-bold text-[#E5E7EB]">
+                <Shield className="w-3.5 h-3.5 text-[#22C55E]" />
                 Defend Your Zilla on Dabaru
               </div>
               <div className="font-bangla text-[10px] font-bold text-[#F5B731]">
@@ -253,16 +253,16 @@ export function ShareCardModal({
         </div>
 
         {errorMsg && (
-          <p className="px-4 pb-2 text-center text-xs text-[#FF8585]">{errorMsg}</p>
+          <p className="px-4 pb-2 text-center text-xs text-[#FCA5A5]">{errorMsg}</p>
         )}
 
         {/* Download CTA */}
-        <div className="p-4 bg-[#201E1B] border-t border-[#3F3D38] flex items-center gap-2">
+        <div className="p-4 bg-[#131518] border-t border-white/[0.08] flex items-center gap-2">
           <button
             type="button"
             disabled={downloading}
             onClick={handleDownload}
-            className="btn-chess-primary flex-1 py-2.5 rounded-lg font-extrabold text-sm flex items-center justify-center gap-2 cursor-pointer"
+            className="btn-chess-primary flex-1 py-2.5 rounded-xl font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
           >
             {downloaded ? (
               <>
@@ -277,7 +277,7 @@ export function ShareCardModal({
           <button
             type="button"
             onClick={onClose}
-            className="btn-chess-secondary px-4 py-2.5 rounded-lg text-sm font-bold cursor-pointer"
+            className="btn-chess-secondary px-4 py-2.5 rounded-xl text-sm font-semibold cursor-pointer"
           >
             Done
           </button>

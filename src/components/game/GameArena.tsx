@@ -3,8 +3,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Chess, type Color, type PieceSymbol, type Square } from "chess.js";
 import {
-  ChevronRight,
-  Clock,
   Flag,
   Flame,
   Link2,
@@ -13,20 +11,15 @@ import {
   RotateCw,
   Share2,
   Swords,
-  Timer,
   Trophy,
   UserCheck,
   UserPlus,
-  Users,
   Volume2,
   VolumeX,
-  Zap,
   Check,
-  MapPin,
 } from "lucide-react";
 import { ChessBoard, type KingOutcomeBadges, type MoveMeta } from "@/components/board/ChessBoard";
-import { BangladeshMap, MiniBangladeshMap } from "@/components/map/BangladeshMap";
-import { LiveDramaTicker } from "@/components/map/LiveDramaTicker";
+import { BangladeshMap } from "@/components/map/BangladeshMap";
 import { ZillaLeaderboard } from "@/components/map/ZillaLeaderboard";
 import { AuthModal } from "@/components/auth/AuthModal";
 import { ZillaSelectorModal } from "@/components/onboarding/ZillaSelectorModal";
@@ -90,7 +83,7 @@ export function GameArena() {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authInitialTab, setAuthInitialTab] = useState<"signup" | "login">("signup");
   const [muted, setMuted] = useState(false);
-  const [sideTab, setSideTab] = useState<"game" | "map" | "leaderboard">("map");
+  const [desktopView, setDesktopView] = useState<"play" | "map" | "leaderboard">("play");
   const [mobileTab, setMobileTab] = useState<"arena" | "map" | "leaderboard">("arena");
   const [copiedChallenge, setCopiedChallenge] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -655,7 +648,7 @@ export function GameArena() {
       setAbortCountdownSec(15);
       setPlayerReaction(null);
       setOpponentReaction(null);
-      setSideTab("game");
+      setDesktopView("play");
       setMobileTab("arena");
       setPhase("playing");
 
@@ -1434,61 +1427,95 @@ export function GameArena() {
   };
 
   const isPlaying = phase === "playing";
+  const showClocks = phase === "playing" || phase === "ended";
   const boardMaxWidthClass = isPlaying
-    ? "max-w-[min(100vw,640px)] lg:max-w-[min(640px,calc(100dvh-190px))]"
-    : "max-w-[min(100vw,610px)] lg:max-w-[min(610px,calc(100dvh-230px))]";
+    ? "max-w-[min(100vw,640px)] lg:max-w-[min(600px,calc(100dvh-210px))]"
+    : "max-w-[min(100vw,560px)] lg:max-w-[min(560px,calc(100dvh-130px))]";
+
+  const renderTimeControlGrid = () => (
+    <div className="grid grid-cols-4 gap-1.5">
+      {TIME_CONTROL_IDS.map((id) => {
+        const cfg = TIME_CONTROLS[id];
+        const active = queueTc === id;
+        return (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setQueueTc(id)}
+            className={`py-2.5 px-1.5 rounded-lg border text-center transition-colors cursor-pointer ${
+              active
+                ? "bg-[#22C55E]/14 border-[#22C55E] text-white"
+                : "bg-[#22252B] border-white/[0.08] text-[#9096A2] hover:text-white hover:border-white/[0.15]"
+            }`}
+          >
+            <div className="font-mono text-xs font-bold leading-none">{cfg.label}</div>
+            <div className="text-[10px] font-medium mt-1 opacity-80 leading-none">
+              {cfg.modeName}
+            </div>
+          </button>
+        );
+      })}
+    </div>
+  );
 
   return (
-    <div className="min-h-dvh flex flex-col bg-[#302E2B] text-white">
-      {/* Clean Slim Sticky Top Header */}
-      <header className="sticky top-0 z-30 bg-[#262421] border-b border-[#3A3833] h-11 sm:h-12 px-3 sm:px-4 flex items-center justify-between gap-2">
-        {/* Brand */}
-        <div className="flex items-center gap-2 min-w-0">
-          <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-md bg-[#81B64C] flex items-center justify-center shadow-[0_2px_0_#45753C] shrink-0">
-            <Swords className="w-4 h-4 text-white" />
+    <div className="min-h-dvh flex flex-col bg-[#111215] text-[#F5F6F8]">
+      {/* Slim Calm Sticky Header (Brand | 3 Desktop Tabs | Single Profile Chip + Account + Sound) */}
+      <header className="sticky top-0 z-30 bg-[#191B1F]/95 backdrop-blur border-b border-white/[0.08] h-12 sm:h-14 px-3 sm:px-6 flex items-center justify-between gap-3">
+        {/* Brand (click returns to Play view) */}
+        <button
+          type="button"
+          onClick={() => {
+            setDesktopView("play");
+            setMobileTab("arena");
+          }}
+          className="flex items-center gap-2 min-w-0 cursor-pointer shrink-0"
+        >
+          <div className="w-7 h-7 rounded-lg bg-[#22C55E] text-[#062010] flex items-center justify-center shrink-0">
+            <Swords className="w-4 h-4" />
           </div>
           <div className="flex items-baseline gap-1.5 leading-none min-w-0">
-            <span className="font-black text-base tracking-tight text-white">
+            <span className="font-bold text-sm sm:text-base tracking-tight text-white">
               Dabaru
             </span>
-            <span className="font-bangla text-xs font-bold text-[#F5B731]">
+            <span className="font-bangla text-xs font-medium text-[#9096A2]">
               দাবারু
             </span>
           </div>
-        </div>
+        </button>
 
-        {/* Right Controls */}
+        {/* Center: Desktop 3-Tab Navigation */}
+        <nav aria-label="Primary navigation" className="hidden lg:flex items-center gap-1">
+          {[
+            { id: "play" as const, label: "Play" },
+            { id: "map" as const, label: "64-Zilla Map" },
+            { id: "leaderboard" as const, label: "Top 64" },
+          ].map((item) => {
+            const active = desktopView === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setDesktopView(item.id)}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  active
+                    ? "bg-[#22C55E]/14 text-[#4ADE80]"
+                    : "text-[#9096A2] hover:text-white hover:bg-white/[0.04]"
+                }`}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Right: Compact 3-Control Cluster */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          {/* Today's Zilla contribution — hidden during active play for calm focus */}
-          {!isPlaying && (
-            <div className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#201E1B] border border-[#3A3833] text-[11px]">
-              <Trophy className="w-3 h-3 text-[#F5B731]" />
-              <span className="font-mono font-bold text-[#81B64C]">
-                {profile.todayZillaElo >= 0 ? `+${profile.todayZillaElo}` : profile.todayZillaElo}
-              </span>
-              <span className="text-[#BABABA]">{playerZilla.name} today</span>
-            </div>
-          )}
-
-          {/* Online counter + Live DB indicator */}
-          <div
-            className="hidden sm:flex items-center gap-1.5 px-2 py-1 rounded-md bg-[#201E1B] border border-[#3A3833] text-[11px] text-[#D4D2CC]"
-            title={dbConnected ? `Connected to live MySQL (${totalMatches} matches played)` : "Local mode"}
-          >
-            <span className={`w-1.5 h-1.5 rounded-full ${dbConnected ? "bg-[#81B64C]" : "bg-[#F5B731]"}`} />
-            <span className="font-mono font-bold">{onlineCount}</span>
-            {dbConnected && !isPlaying && (
-              <span className="text-[9px] font-bold uppercase tracking-wider text-[#81B64C] pl-1 border-l border-[#3A3833]">
-                Live
-              </span>
-            )}
-          </div>
-
-          {/* Zilla Profile Trigger */}
+          {/* Unified Profile / Zilla Pill */}
           <button
             type="button"
             onClick={() => setSelectorOpen(true)}
-            className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-[#302E2B] hover:bg-[#3B3935] border border-[#3A3833] hover:border-[#F5B731]/60 transition-colors cursor-pointer"
+            className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#22252B] hover:bg-[#2A2E36] border border-white/[0.08] transition-colors cursor-pointer"
             title={
               !profile.onboarded
                 ? "Choose Your Home Zilla"
@@ -1497,12 +1524,15 @@ export function GameArena() {
                   : "Profile & Settings (1 free Zilla change left)"
             }
           >
-            <MapPin className="w-3.5 h-3.5 text-[#F5B731] shrink-0" />
-            <span className="text-xs font-bold text-white max-w-[78px] sm:max-w-[110px] truncate">
+            <span className="w-2 h-2 rounded-full bg-[#F5B731] shrink-0" />
+            <span className="text-xs font-semibold text-white max-w-[84px] sm:max-w-[110px] truncate">
               {playerZilla.name}
             </span>
-            <span className="font-mono text-[10px] font-bold text-[#F5B731]">
+            <span className="font-mono text-[11px] font-bold text-[#F5B731]">
               #{playerZilla.rank}
+            </span>
+            <span className="hidden sm:inline font-mono text-xs text-[#9096A2] pl-1.5 border-l border-white/[0.1]">
+              {profile.personalElo}
             </span>
             {profile.winStreak >= 2 && (
               <span className="inline-flex items-center text-[#F5B731] text-[10px] font-bold">
@@ -1512,17 +1542,17 @@ export function GameArena() {
             )}
           </button>
 
-          {/* Optional Account Button (Sign In / Saved Account badge) */}
+          {/* Subtle Account Trigger */}
           <button
             type="button"
             onClick={() => {
               setAuthInitialTab(profile.isRegistered ? "login" : "signup");
               setAuthModalOpen(true);
             }}
-            className={`flex items-center gap-1 px-2 py-1 rounded-md border text-xs font-bold transition-colors cursor-pointer ${
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
               profile.isRegistered
-                ? "bg-[#81B64C]/18 border-[#81B64C]/55 text-[#9AE05E] hover:bg-[#81B64C]/28"
-                : "bg-[#302E2B] hover:bg-[#3B3935] border-[#3A3833] text-[#D4D2CC] hover:text-white"
+                ? "bg-[#22C55E]/12 border-[#22C55E]/30 text-[#4ADE80] hover:bg-[#22C55E]/20"
+                : "border-transparent text-[#9096A2] hover:text-white hover:bg-white/[0.06]"
             }`}
             title={profile.isRegistered ? "Manage your saved account" : "Optional: Save your progress with a free account"}
           >
@@ -1533,99 +1563,185 @@ export function GameArena() {
               </>
             ) : (
               <>
-                <UserPlus className="w-3.5 h-3.5 text-[#81B64C] shrink-0" />
-                <span className="hidden sm:inline">Save</span>
+                <UserPlus className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">Sign in</span>
               </>
             )}
           </button>
 
-          {/* Mute toggle */}
+          {/* Ghost Mute Toggle */}
           <button
             type="button"
             onClick={handleToggleMute}
             aria-label={muted ? "Unmute game sounds" : "Mute game sounds"}
-            className="p-1.5 rounded-md bg-[#302E2B] hover:bg-[#3B3935] border border-[#3A3833] text-[#BABABA] hover:text-white transition-colors cursor-pointer"
+            className="p-1.5 rounded-lg text-[#9096A2] hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
           >
-            {muted ? <VolumeX className="w-4 h-4 text-[#E05A5A]" /> : <Volume2 className="w-4 h-4" />}
+            {muted ? <VolumeX className="w-4 h-4 text-[#EF4444]" /> : <Volume2 className="w-4 h-4" />}
           </button>
         </div>
       </header>
 
-      {/* Live Drama Ticker — shown outside active gameplay so the board stays calm & large */}
-      {!isPlaying && <LiveDramaTicker />}
-
       {/* Toast notification */}
       {toast && (
-        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-[#81B64C] text-white font-bold text-xs shadow-xl border border-[#45753C] flex items-center gap-1.5">
-          <Check className="w-3.5 h-3.5" /> {toast}
+        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-[#191B1F] text-white font-semibold text-xs shadow-2xl border border-[#22C55E]/50 flex items-center gap-1.5">
+          <Check className="w-3.5 h-3.5 text-[#22C55E]" /> {toast}
         </div>
       )}
 
-      {/* Main Responsive Focus-First Arena (Desktop: 2-Column Hero Board + Right Tabbed Panel; Mobile: Clean Tabbed Full-Width Board) */}
+      {/* Main Content Stage */}
       <main
-        className={`flex-1 w-full max-w-[1180px] mx-auto px-0 sm:px-4 pt-1 ${
-          isPlaying ? "pb-16" : "pb-3"
-        } lg:py-4 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] xl:grid-cols-[minmax(0,1fr)_380px] gap-3 lg:gap-6 items-start`}
+        className={`flex-1 w-full pt-2 sm:pt-3 ${
+          isPlaying ? "pb-[max(1rem,env(safe-area-inset-bottom))]" : "pb-20"
+        } lg:py-6 flex flex-col`}
       >
-        {/* MAIN STAGE: Chessboard + Clocks + Compact Action Bar */}
-        <section
-          className={`flex-col w-full mx-auto ${boardMaxWidthClass} ${
-            mobileTab === "arena" ? "flex" : "hidden lg:flex"
-          } ${isPlaying ? "min-h-[calc(100dvh-116px)] justify-center lg:min-h-0 lg:justify-start" : ""}`}
+        {/* DEDICATED DESKTOP MAP VIEW */}
+        {desktopView === "map" && (
+          <div className="hidden lg:grid grid-cols-[minmax(0,1fr)_380px] gap-6 items-start w-full max-w-[1140px] mx-auto px-6">
+            <div className="rounded-2xl bg-[#191B1F] border border-white/[0.08] p-5 flex flex-col gap-4">
+              <div>
+                <h2 className="text-lg font-bold tracking-tight text-white">64-Zilla Live Map</h2>
+                <p className="text-xs text-[#9096A2] mt-0.5">
+                  Click any district to inspect live ELO standings
+                </p>
+              </div>
+              <BangladeshMap />
+            </div>
+            <div className="rounded-2xl bg-[#191B1F] border border-white/[0.08] p-4 flex flex-col gap-3">
+              <div className="flex items-center justify-between px-0.5">
+                <h3 className="text-sm font-bold text-white">District Standings</h3>
+                <span className="text-[11px] font-mono text-[#9096A2]">64 Zillas</span>
+              </div>
+              <ZillaLeaderboard maxHeightClass="max-h-[520px]" />
+            </div>
+          </div>
+        )}
+
+        {/* DEDICATED DESKTOP TOP 64 VIEW */}
+        {desktopView === "leaderboard" && (
+          <div className="hidden lg:block w-full max-w-[780px] mx-auto px-6">
+            <div className="rounded-2xl bg-[#191B1F] border border-white/[0.08] p-5 flex flex-col gap-4">
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <h2 className="text-lg font-bold tracking-tight text-white">64-Zilla Leaderboard</h2>
+                  <p className="text-xs text-[#9096A2] mt-0.5">
+                    Every match updates Bangladesh&rsquo;s district rankings
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDesktopView("play");
+                    if (phase === "idle") startMatchmaking(queueTc);
+                  }}
+                  className="btn-chess-primary px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 cursor-pointer"
+                >
+                  <Swords className="w-3.5 h-3.5" />
+                  Play for {playerZilla.name}
+                </button>
+              </div>
+              <ZillaLeaderboard maxHeightClass="max-h-[580px]" />
+            </div>
+          </div>
+        )}
+
+        {/* ARENA / PLAY VIEW (Desktop: desktopView === "play"; Mobile: mobileTab === "arena") */}
+        <div
+          className={`grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] xl:grid-cols-[minmax(0,1fr)_380px] gap-4 lg:gap-8 items-center w-full max-w-[1100px] mx-auto px-0 sm:px-4 lg:px-6 ${
+            desktopView === "play" ? "lg:grid" : "lg:hidden"
+          } ${mobileTab === "arena" ? "grid" : "hidden"}`}
         >
-          {/* Top Player Clock Bar (Opponent) */}
-          <PlayerClockBar {...getSideProps("top")} />
+          {/* LEFT COLUMN: Unobstructed Chessboard Stage */}
+          <section
+            className={`flex flex-col w-full mx-auto ${boardMaxWidthClass} ${
+              isPlaying ? "min-h-[calc(100dvh-72px)] justify-center lg:min-h-0 lg:justify-start" : ""
+            }`}
+          >
+            {/* Top Player Clock Bar (Opponent) — ONLY during active match or review */}
+            {showClocks && <PlayerClockBar {...getSideProps("top")} />}
 
-          {/* Chessboard Container (Edge-to-edge on mobile for maximum board size!) */}
-          <div className="relative w-full">
-            <ChessBoard
-              fen={displayFen}
-              orientation={orientation}
-              playerColor={playerColor}
-              lastMove={displayLastMove}
-              lastMoveMeta={displayLastMove}
-              moveSeq={isAtLivePly ? moveSeq : viewPly}
-              kingBadges={isAtLivePly ? kingBadges : null}
-              interactive={canMoveNow}
-              canPremove={phase === "playing" && isAtLivePly && chessRef.current.turn() !== playerColor}
-              premove={premove}
-              onSetPremove={updatePremove}
-              onMove={handlePlayerMove}
-            />
+            {/* Chessboard Container (breathing padding in mobile idle, edge-to-edge in-game) */}
+            <div className={`relative w-full ${isPlaying || phase === "ended" ? "px-0" : "px-3 sm:px-0"}`}>
+              <div className="relative w-full">
+                <ChessBoard
+                  fen={displayFen}
+                  orientation={orientation}
+                  playerColor={playerColor}
+                  lastMove={displayLastMove}
+                  lastMoveMeta={displayLastMove}
+                  moveSeq={isAtLivePly ? moveSeq : viewPly}
+                  kingBadges={isAtLivePly ? kingBadges : null}
+                  interactive={canMoveNow}
+                  canPremove={phase === "playing" && isAtLivePly && chessRef.current.turn() !== playerColor}
+                  premove={premove}
+                  onSetPremove={updatePremove}
+                  onMove={handlePlayerMove}
+                />
 
-            {/* Matchmaking Queue Overlay */}
-            {phase === "searching" && (
-              <MatchmakingOverlay
-                zillaName={playerZilla.name}
-                zillaBnName={playerZilla.bnName}
-                timeControl={queueTc}
-                onlineCount={onlineCount}
-                statusMessage={queueStatus}
-                elapsedSec={queueElapsedSec}
-                onCancel={cancelMatchmaking}
-              />
+                {/* Matchmaking Queue Overlay */}
+                {phase === "searching" && (
+                  <MatchmakingOverlay
+                    zillaName={playerZilla.name}
+                    zillaBnName={playerZilla.bnName}
+                    timeControl={queueTc}
+                    onlineCount={onlineCount}
+                    statusMessage={queueStatus}
+                    elapsedSec={queueElapsedSec}
+                    onCancel={cancelMatchmaking}
+                  />
+                )}
+              </div>
+            </div>
+
+            {/* Bottom Player Clock Bar (You) — ONLY during active match or review */}
+            {showClocks && <PlayerClockBar {...getSideProps("bottom")} />}
+
+            {/* Move-1/2 auto-abort countdown pill */}
+            {isPlaying && movesSan.length < 2 && abortCountdownSec !== null && (
+              <div className="mx-3 sm:mx-0 mt-1 flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-[#F5B731]/12 border border-[#F5B731]/30 text-[11px] font-semibold text-[#F5D07A]">
+                <span>
+                  {chessRef.current.turn() === playerColor
+                    ? "Make your first move"
+                    : "Waiting for opponent's first move"}
+                </span>
+                <span className="font-mono font-bold text-[#F5B731] tabular-nums">
+                  Auto-abort {abortCountdownSec}s
+                </span>
+              </div>
             )}
 
-            {/* Idle Quick-Start Overlay */}
+            {/* Review-mode banner (only when stepping backward through moves) */}
+            {isPlaying && !isAtLivePly && (
+              <button
+                type="button"
+                onClick={() => setViewPly(movesSan.length)}
+                className="mx-3 sm:mx-0 mt-1 py-1.5 px-3 rounded-lg bg-[#F5B731]/15 border border-[#F5B731]/40 text-[#F5B731] text-xs font-semibold cursor-pointer"
+              >
+                Viewing move {viewPly} — tap to jump live
+              </button>
+            )}
+
+            {/* MOBILE LOBBY CARD (below unobstructed board) */}
             {phase === "idle" && (
-              <div className="absolute inset-0 z-20 rounded-none sm:rounded-[6px] bg-[#1E1C19]/70 backdrop-blur-[2px] flex flex-col items-center justify-center p-4 text-center">
+              <div className="mx-3 sm:mx-0 mt-3 rounded-2xl bg-[#191B1F] border border-white/[0.08] p-4 space-y-3.5 lg:hidden">
                 {pendingChallenge ? (
-                  <div className="bg-[#262421]/95 border border-[#81B64C]/70 rounded-xl p-5 shadow-[0_18px_48px_rgba(0,0,0,0.65)] w-full max-w-[320px]">
-                    <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#81B64C]/20 text-[#9AE05E] text-[10px] font-extrabold uppercase tracking-wider mb-2">
+                  <div className="space-y-3 text-center">
+                    <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#22C55E]/15 text-[#4ADE80] text-[10px] font-bold uppercase tracking-wider">
                       <Link2 className="w-3 h-3" /> 1v1 Challenge Invite
                     </div>
-                    <h2 className="text-lg font-black text-white leading-tight">
-                      {pendingChallenge.hostName} challenged you!
-                    </h2>
-                    <p className="text-xs text-[#BABABA] mt-1">
-                      {pendingChallenge.hostZillaName} ({pendingChallenge.hostElo}) · {pendingChallenge.timeControl}
-                    </p>
+                    <div>
+                      <h2 className="text-base font-bold text-white leading-tight">
+                        {pendingChallenge.hostName} challenged you!
+                      </h2>
+                      <p className="text-xs text-[#9096A2] mt-1">
+                        {pendingChallenge.hostZillaName} ({pendingChallenge.hostElo}) · {pendingChallenge.timeControl}
+                      </p>
+                    </div>
                     <button
                       type="button"
                       onClick={() => acceptFriendChallenge(pendingChallenge.roomId)}
-                      className="btn-chess-primary w-full py-3 rounded-lg font-extrabold text-base flex items-center justify-center gap-2 mt-4 cursor-pointer"
+                      className="btn-chess-primary w-full py-3 rounded-xl font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
                     >
-                      <Swords className="w-5 h-5" />
+                      <Swords className="w-4 h-4" />
                       Accept Challenge
                     </button>
                     <button
@@ -1634,477 +1750,127 @@ export function GameArena() {
                         setPendingChallenge(null);
                         clearChallengeFromUrl();
                       }}
-                      className="mt-2.5 w-full py-2 rounded-lg bg-[#302E2B] hover:bg-[#3A3834] border border-[#3F3D38] text-xs font-bold text-[#BABABA] cursor-pointer"
+                      className="btn-chess-secondary w-full py-2.5 rounded-xl text-xs font-semibold text-[#9096A2] cursor-pointer"
                     >
                       Dismiss
                     </button>
                   </div>
                 ) : (
-                <div className="bg-[#262421]/95 border border-[#46433D] rounded-xl p-5 shadow-[0_18px_48px_rgba(0,0,0,0.65)] w-full max-w-[324px]">
-                  {challengeNotice && (
-                    <div className="mb-3 px-2.5 py-1.5 rounded-md bg-[#4A2020]/70 border border-[#803737] text-[11px] font-semibold text-[#FFD0D0]">
-                      {challengeNotice}
-                    </div>
-                  )}
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#F5B731]/15 text-[#F5B731] text-[10px] font-extrabold uppercase tracking-wider mb-2">
-                    <Trophy className="w-3 h-3" /> {playerZilla.name} #{playerZilla.rank}
-                  </div>
-                  <h2 className="text-xl sm:text-2xl font-black text-white leading-tight">
-                    Defend Your Zilla
-                  </h2>
-                  <p className="font-bangla text-xs text-[#BABABA] mt-1">
-                    ৬৪ ঘর, ৬৪ জেলা
-                  </p>
-
-                  {/* 2×2 Time control grid */}
-                  <div className="grid grid-cols-2 gap-2 mt-3.5">
-                    {TIME_CONTROL_IDS.map((id) => {
-                      const cfg = TIME_CONTROLS[id];
-                      const active = queueTc === id;
-                      const iconClass =
-                        cfg.category === "bullet"
-                          ? active
-                            ? "text-[#F5B731]"
-                            : ""
-                          : cfg.category === "rapid"
-                            ? active
-                              ? "text-[#60A5FA]"
-                              : ""
-                            : active
-                              ? "text-[#81B64C]"
-                              : "";
-                      return (
-                        <button
-                          key={id}
-                          type="button"
-                          onClick={() => setQueueTc(id)}
-                          className={`py-2 px-2.5 rounded-lg border text-xs font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
-                            active
-                              ? cfg.category === "rapid"
-                                ? "bg-[#60A5FA]/18 border-[#60A5FA] text-white"
-                                : "bg-[#81B64C]/22 border-[#81B64C] text-white"
-                              : "bg-[#201E1B] border-[#3F3D38] text-[#BABABA] hover:text-white"
-                          }`}
-                        >
-                          {cfg.category === "bullet" ? (
-                            <Zap className={`w-3.5 h-3.5 shrink-0 ${iconClass}`} />
-                          ) : cfg.category === "rapid" ? (
-                            <Timer className={`w-3.5 h-3.5 shrink-0 ${iconClass}`} />
-                          ) : (
-                            <Clock className={`w-3.5 h-3.5 shrink-0 ${iconClass}`} />
-                          )}
-                          <span>{cfg.label}</span>
-                          <span className="font-semibold text-[11px] opacity-80">{cfg.modeName}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => startMatchmaking(queueTc)}
-                    className="btn-chess-primary w-full py-3 rounded-lg font-extrabold text-base flex items-center justify-center gap-2 mt-3 cursor-pointer"
-                  >
-                    <Swords className="w-5 h-5" />
-                    Play for {playerZilla.name}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleCopyChallenge}
-                    className="mt-2.5 w-full py-2 rounded-lg bg-[#302E2B] hover:bg-[#3A3834] border border-[#3F3D38] text-xs font-bold text-[#D4D2CC] flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                  >
-                    {copiedChallenge ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 text-[#81B64C]" /> Link Copied!
-                      </>
-                    ) : (
-                      <>
-                        <Link2 className="w-3.5 h-3.5 text-[#81B64C]" /> Challenge a Friend
-                      </>
+                  <>
+                    {challengeNotice && (
+                      <div className="px-3 py-2 rounded-lg bg-[#EF4444]/14 border border-[#EF4444]/30 text-[11px] font-medium text-[#FCA5A5]">
+                        {challengeNotice}
+                      </div>
                     )}
-                  </button>
-
-                  <div className="mt-3 text-[11px] text-[#9B9892] flex items-center justify-center gap-1">
-                    <Users className="w-3 h-3 text-[#81B64C]" />
-                    <span className="font-mono text-[#D4D2CC] font-semibold">{onlineCount}</span> online
-                  </div>
-                </div>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* Bottom Player Clock Bar (You) */}
-          <PlayerClockBar {...getSideProps("bottom")} />
-
-          {/* Move-1/2 auto-abort countdown pill */}
-          {isPlaying && movesSan.length < 2 && abortCountdownSec !== null && (
-            <div className="mx-2.5 sm:mx-0 mt-1 flex items-center justify-between gap-2 px-3 py-1 rounded-md bg-[#F5B731]/14 border border-[#F5B731]/40 text-[11px] font-semibold text-[#F5D07A]">
-              <span>
-                {chessRef.current.turn() === playerColor
-                  ? "Make your first move"
-                  : "Waiting for opponent's first move"}
-              </span>
-              <span className="font-mono font-bold text-[#F5B731] tabular-nums">
-                Auto-abort {abortCountdownSec}s
-              </span>
-            </div>
-          )}
-
-          {/* Review-mode banner (only when stepping backward through moves) */}
-          {isPlaying && !isAtLivePly && (
-            <button
-              type="button"
-              onClick={() => setViewPly(movesSan.length)}
-              className="mx-2.5 sm:mx-0 mt-1 py-1.5 px-3 rounded-md bg-[#F5B731]/20 border border-[#F5B731]/50 text-[#F5B731] text-xs font-bold cursor-pointer"
-            >
-              Viewing move {viewPly} — tap to jump live
-            </button>
-          )}
-
-          {/* Mobile compact controls (single-row move strip + single-row action bar with React popover) */}
-          <div className="px-2.5 sm:px-0 mt-1 flex flex-col gap-2 lg:hidden">
-            {(isPlaying || phase === "ended") && (
-              <MoveHistory
-                movesSan={movesSan}
-                viewPly={viewPly}
-                onSelectPly={setViewPly}
-                compact
-              />
-            )}
-
-            {isPlaying && (
-              <>
-                <div className="flex items-center gap-2">
-                  <ReactionBar onSend={handleSendReaction} variant="popover" />
-                  <button
-                    type="button"
-                    onClick={() => setOrientation((o) => (o === "w" ? "b" : "w"))}
-                    className="flex-1 py-2.5 px-3 rounded-lg bg-[#262421] hover:bg-[#34322E] border border-[#3B3935] text-xs font-bold text-[#E5E3DE] flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <RotateCw className="w-3.5 h-3.5" /> Flip
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleResign}
-                    className={`flex-1 py-2.5 px-3 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                      movesSan.length < 2
-                        ? "bg-[#3B3321] hover:bg-[#4A3F28] border-[#6E5C32] text-[#F5D07A]"
-                        : confirmResign
-                          ? "bg-[#9E2B2B] hover:bg-[#B23333] border-[#E05A5A] text-white animate-pulse"
-                          : "bg-[#4A2020] hover:bg-[#612929] border-[#723333] text-[#FFD0D0]"
-                    }`}
-                  >
-                    <Flag className="w-3.5 h-3.5" />
-                    {movesSan.length < 2 ? "Abort" : confirmResign ? "Confirm?" : "Resign"}
-                  </button>
-                </div>
-
-                {/* Calm match rivalry strip */}
-                <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-[#262421]/75 border border-[#3A3833]/70 text-[11px] text-[#BABABA]">
-                  <span className="truncate font-medium">
-                    <span className="text-[#F5B731] font-bold">{playerZilla.name} #{playerZilla.rank}</span>
-                    {opponentZillaRanked ? (
-                      <>
-                        <span className="mx-1 text-[#66635E]">vs</span>
-                        <span className="text-[#E5E3DE] font-semibold">
-                          {opponentZillaRanked.name} #{opponentZillaRanked.rank}
-                        </span>
-                      </>
-                    ) : opponent?.isAI ? (
-                      <>
-                        <span className="mx-1 text-[#66635E]">vs</span>
-                        <span className="text-[#E5E3DE] font-semibold">AI Bot</span>
-                      </>
-                    ) : null}
-                  </span>
-                  <span className="shrink-0 font-mono text-[10px] text-[#81B64C]">
-                    {TIME_CONTROLS[activeTc].label}
-                    {engineBadge && opponent?.isAI ? ` · ${engineBadge}` : ""}
-                  </span>
-                </div>
-              </>
-            )}
-
-            {phase === "ended" && (
-              <div className="flex flex-col gap-2">
-                {!matchImpact && (
-                  <div className="rounded-lg bg-[#262421] border border-[#F5B731]/45 px-3 py-2 text-center">
-                    <div className="text-xs font-extrabold text-[#F5B731]">
-                      {endReason || "Game Aborted"}
-                    </div>
-                    <div className="text-[11px] text-[#BABABA]">No ELO change</div>
-                  </div>
-                )}
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => startMatchmaking(activeTc)}
-                    className="btn-chess-primary flex-1 py-2.5 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <Swords className="w-4 h-4" /> Play Next Rival
-                  </button>
-                  {matchImpact && (
+                    {renderTimeControlGrid()}
                     <button
                       type="button"
-                      onClick={() => setShareOpen(true)}
-                      className="btn-chess-secondary px-4 py-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                      onClick={() => startMatchmaking(queueTc)}
+                      className="btn-chess-primary w-full py-3.5 rounded-xl font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
                     >
-                      <Share2 className="w-3.5 h-3.5 text-[#F5B731]" /> Share
+                      <Swords className="w-4 h-4" />
+                      Play {queueTc} for {playerZilla.name}
                     </button>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* Mobile Lobby / Post-Game "Zilla Pulse" showcase (fills tall phone screens cleanly without clutter) */}
-            {!isPlaying && (
-              <div className="flex flex-col gap-2.5 pt-1.5 pb-1">
-                {/* Card 1: Your Zilla Mini-Map & Live Stats */}
-                <button
-                  type="button"
-                  onClick={() => setMobileTab("map")}
-                  className="w-full text-left rounded-xl bg-[#262421] border border-[#3A3833] hover:border-[#F5B731]/50 px-3 py-2.5 flex items-center gap-3 transition-colors cursor-pointer"
-                >
-                  <div className="w-11 h-14 shrink-0 rounded-lg bg-[#1E1C19] border border-[#3A3833] p-1 flex items-center justify-center">
-                    <MiniBangladeshMap highlightZillaId={playerZilla.id} className="w-full h-full" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-extrabold text-sm text-white truncate">
-                        {playerZilla.name}
-                      </span>
-                      <span className="font-bangla text-[11px] text-[#9B9892] truncate">
-                        {playerZilla.bnName}
-                      </span>
-                      <span className="ml-auto font-mono text-[11px] font-bold text-[#F5B731] shrink-0">
-                        #{playerZilla.rank}
+                    <div className="flex items-center justify-between text-xs pt-0.5">
+                      <button
+                        type="button"
+                        onClick={handleCopyChallenge}
+                        className="font-semibold text-[#F5F6F8] hover:text-[#4ADE80] transition-colors cursor-pointer"
+                      >
+                        {copiedChallenge ? "Link Copied!" : "Challenge a Friend →"}
+                      </button>
+                      <span
+                        className="inline-flex items-center gap-1.5 text-[11px] text-[#9096A2]"
+                        title={dbConnected ? `Connected to live MySQL (${totalMatches} matches played)` : "Local mode"}
+                      >
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E]" />
+                        <span className="font-mono">{onlineCount}</span> online
                       </span>
                     </div>
-                    <div className="grid grid-cols-3 gap-2 mt-1.5 pt-1.5 border-t border-[#3A3833]/70">
-                      <div>
-                        <div className="text-[9px] uppercase tracking-wider text-[#8E8B86]">Zilla ELO</div>
-                        <div className="font-mono text-xs font-bold text-[#81B64C]">{playerZilla.elo}</div>
-                      </div>
-                      <div>
-                        <div className="text-[9px] uppercase tracking-wider text-[#8E8B86]">Record</div>
-                        <div className="font-mono text-xs font-bold text-white">
-                          {profile.wins}-{profile.losses}
-                        </div>
-                      </div>
-                      <div>
-                        <div className="text-[9px] uppercase tracking-wider text-[#8E8B86]">Today</div>
-                        <div
-                          className={`font-mono text-xs font-bold ${
-                            profile.todayZillaElo > 0
-                              ? "text-[#81B64C]"
-                              : profile.todayZillaElo < 0
-                                ? "text-[#E05A5A]"
-                                : "text-[#BABABA]"
-                          }`}
-                        >
-                          {profile.todayZillaElo >= 0 ? `+${profile.todayZillaElo}` : profile.todayZillaElo}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                  <ChevronRight className="w-4 h-4 text-[#787570] shrink-0" />
-                </button>
-
-                {/* Card 2: Compact Live Top 3 Zillas Podium */}
-                <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-3">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#D4D2CC]">
-                      <Trophy className="w-3.5 h-3.5 text-[#F5B731]" />
-                      Top 3 Zillas
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setMobileTab("leaderboard")}
-                      className="text-[11px] font-bold text-[#81B64C] hover:underline cursor-pointer"
-                    >
-                      All 64 →
-                    </button>
-                  </div>
-                  <div className="grid grid-cols-3 gap-2">
-                    {topThreeZillas.map((z, idx) => {
-                      const accent =
-                        idx === 0
-                          ? "border-[#F5B731]/55 bg-[#F5B731]/10 text-[#F5B731]"
-                          : idx === 1
-                            ? "border-[#C4C4C8]/40 bg-[#C4C4C8]/8 text-[#E4E4E7]"
-                            : "border-[#CD7F32]/45 bg-[#CD7F32]/10 text-[#E6A366]";
-                      return (
-                        <button
-                          key={z.id}
-                          type="button"
-                          onClick={() => setMobileTab("leaderboard")}
-                          className={`rounded-lg border px-2 py-2 text-center transition-transform active:scale-95 cursor-pointer ${accent}`}
-                        >
-                          <div className="font-mono text-[10px] font-extrabold leading-none">
-                            #{idx + 1}
-                          </div>
-                          <div className="text-[11px] font-bold text-white truncate mt-1">
-                            {z.name}
-                          </div>
-                          <div className="font-mono text-[11px] font-bold text-[#81B64C] mt-0.5">
-                            {z.elo}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        </section>
-
-        {/* SINGLE SLEEK RIGHT SIDEBAR (Desktop 3-Tab Panel; Mobile renders only active Map / Top 64 tab) */}
-        <aside
-          className={`w-full px-2.5 sm:px-0 lg:px-0 flex-col ${
-            mobileTab === "arena" ? "hidden lg:flex" : "flex"
-          }`}
-        >
-          <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-3.5 flex flex-col gap-3">
-            {/* Desktop 3-Tab Switcher (Game | Map | Top 64) */}
-            <div className="hidden lg:grid grid-cols-3 rounded-lg bg-[#1D1B18] border border-[#3A3833] p-0.5">
-              {[
-                { id: "game" as const, label: "Game", icon: Swords },
-                { id: "map" as const, label: "Map", icon: MapIcon },
-                { id: "leaderboard" as const, label: "Top 64", icon: Trophy },
-              ].map((t) => {
-                const active = sideTab === t.id;
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => setSideTab(t.id)}
-                    className={`py-1.5 rounded-md text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                      active ? "bg-[#81B64C] text-white" : "text-[#BABABA] hover:text-white"
-                    }`}
-                  >
-                    <t.icon className="w-3.5 h-3.5" />
-                    {t.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* DESKTOP GAME TAB */}
-            {sideTab === "game" && (
-              <div className="hidden lg:flex flex-col gap-3">
-                {/* Compact single-row campaign stats */}
-                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#201E1B] border border-[#3A3833]">
-                  <div className="min-w-0">
-                    <div className="font-bold text-xs text-white truncate">{profile.nickname}</div>
-                    <div className="font-mono text-[10px] text-[#9B9892]">
-                      {profile.wins}W-{profile.losses}L · {playerZilla.name} #{playerZilla.rank}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    {profile.winStreak >= 2 && (
-                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#F5B731]/15 text-[#F5B731] text-[10px] font-bold">
-                        <Flame className="w-3 h-3 fill-[#F5B731]" />
-                        {profile.winStreak}
-                      </span>
-                    )}
-                    <span className="font-mono font-black text-base text-[#81B64C]">
-                      {profile.personalElo}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Move History */}
-                <div className="flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[#BABABA] px-0.5">
-                    <span>Moves ({movesSan.length})</span>
-                    {engineBadge && opponent?.isAI && (
-                      <span className="text-[10px] font-mono text-[#81B64C] normal-case">
-                        {engineBadge}
-                      </span>
-                    )}
-                  </div>
-                  <MoveHistory movesSan={movesSan} viewPly={viewPly} onSelectPly={setViewPly} />
-                </div>
-
-                {/* Inline Banglish Quick Reactions inside Game sidebar */}
-                {isPlaying && (
-                  <div className="flex flex-col gap-1.5">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#9B9892] px-0.5">
-                      Quick React
-                    </div>
-                    <ReactionBar onSend={handleSendReaction} variant="inline" />
-                  </div>
+                  </>
                 )}
+              </div>
+            )}
 
-                {/* Game Action Buttons */}
-                {isPlaying && (
-                  <div className="grid grid-cols-2 gap-2 pt-1">
+            {/* MOBILE IN-GAME & POST-GAME CONTROLS */}
+            <div className="px-3 sm:px-0 mt-1.5 flex flex-col gap-2 lg:hidden">
+              {(isPlaying || phase === "ended") && (
+                <MoveHistory
+                  movesSan={movesSan}
+                  viewPly={viewPly}
+                  onSelectPly={setViewPly}
+                  compact
+                />
+              )}
+
+              {isPlaying && (
+                <>
+                  <div className="flex items-center gap-2">
+                    <ReactionBar onSend={handleSendReaction} variant="popover" />
                     <button
                       type="button"
                       onClick={() => setOrientation((o) => (o === "w" ? "b" : "w"))}
-                      className="btn-chess-secondary py-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                      className="flex-1 py-2.5 px-3 rounded-lg bg-[#22252B] hover:bg-[#2A2E36] border border-white/[0.08] text-xs font-semibold text-[#F5F6F8] flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                     >
                       <RotateCw className="w-3.5 h-3.5" /> Flip
                     </button>
                     <button
                       type="button"
                       onClick={handleResign}
-                      className={`py-2.5 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                      className={`flex-1 py-2.5 px-3 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
                         movesSan.length < 2
-                          ? "bg-[#3B3321] hover:bg-[#4A3F28] border-[#6E5C32] text-[#F5D07A]"
+                          ? "bg-[#F5B731]/14 hover:bg-[#F5B731]/22 border-[#F5B731]/35 text-[#F5D07A]"
                           : confirmResign
-                            ? "bg-[#9E2B2B] hover:bg-[#B23333] border-[#E05A5A] text-white animate-pulse"
-                            : "bg-[#4A2020] hover:bg-[#612929] border-[#723333] text-[#FFD0D0]"
+                            ? "bg-[#EF4444]/30 hover:bg-[#EF4444]/40 border-[#EF4444] text-white animate-pulse"
+                            : "bg-[#EF4444]/12 hover:bg-[#EF4444]/20 border-[#EF4444]/28 text-[#FCA5A5]"
                       }`}
                     >
                       <Flag className="w-3.5 h-3.5" />
                       {movesSan.length < 2 ? "Abort" : confirmResign ? "Confirm?" : "Resign"}
                     </button>
                   </div>
-                )}
 
-                {phase === "idle" && (
-                  <div className="grid grid-cols-2 gap-2 pt-1">
-                    {TIME_CONTROL_IDS.map((id) => {
-                      const cfg = TIME_CONTROLS[id];
-                      return (
-                        <button
-                          key={id}
-                          type="button"
-                          onClick={() => startMatchmaking(id)}
-                          className="btn-chess-primary py-2.5 px-2 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
-                        >
-                          {cfg.category === "bullet" ? (
-                            <Zap className="w-3.5 h-3.5 shrink-0" />
-                          ) : cfg.category === "rapid" ? (
-                            <Timer className="w-3.5 h-3.5 shrink-0" />
-                          ) : (
-                            <Clock className="w-3.5 h-3.5 shrink-0" />
-                          )}
-                          Play {id}
-                        </button>
-                      );
-                    })}
+                  {/* Calm 1-line rivalry status strip */}
+                  <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-[#191B1F] border border-white/[0.06] text-[11px] text-[#9096A2]">
+                    <span className="truncate font-medium">
+                      <span className="text-[#F5B731] font-semibold">{playerZilla.name} #{playerZilla.rank}</span>
+                      {opponentZillaRanked ? (
+                        <>
+                          <span className="mx-1 text-[#6B7280]">vs</span>
+                          <span className="text-[#F5F6F8] font-semibold">
+                            {opponentZillaRanked.name} #{opponentZillaRanked.rank}
+                          </span>
+                        </>
+                      ) : opponent?.isAI ? (
+                        <>
+                          <span className="mx-1 text-[#6B7280]">vs</span>
+                          <span className="text-[#F5F6F8] font-semibold">AI Bot</span>
+                        </>
+                      ) : null}
+                    </span>
+                    <span className="shrink-0 font-mono text-[10px] text-[#4ADE80]">
+                      {TIME_CONTROLS[activeTc].label}
+                      {engineBadge && opponent?.isAI ? ` · ${engineBadge}` : ""}
+                    </span>
                   </div>
-                )}
+                </>
+              )}
 
-                {phase === "ended" && (
-                  <div className="flex flex-col gap-2 pt-1">
-                    {!matchImpact && (
-                      <div className="rounded-lg bg-[#201E1B] border border-[#F5B731]/45 px-3 py-2 text-center">
-                        <div className="text-xs font-extrabold text-[#F5B731]">
-                          {endReason || "Game Aborted"}
-                        </div>
-                        <div className="text-[11px] text-[#BABABA]">No ELO change</div>
+              {phase === "ended" && (
+                <div className="flex flex-col gap-2">
+                  {!matchImpact && (
+                    <div className="rounded-lg bg-[#191B1F] border border-[#F5B731]/30 px-3 py-2 text-center">
+                      <div className="text-xs font-bold text-[#F5B731]">
+                        {endReason || "Game Aborted"}
                       </div>
-                    )}
+                      <div className="text-[11px] text-[#9096A2]">No ELO change</div>
+                    </div>
+                  )}
+                  <div className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={() => startMatchmaking(activeTc)}
-                      className="btn-chess-primary w-full py-2.5 rounded-lg text-sm font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+                      className="btn-chess-primary flex-1 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <Swords className="w-4 h-4" /> Play Next Rival
                     </button>
@@ -2112,53 +1878,323 @@ export function GameArena() {
                       <button
                         type="button"
                         onClick={() => setShareOpen(true)}
-                        className="btn-chess-secondary w-full py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                        className="btn-chess-secondary px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
                       >
-                        <Share2 className="w-3.5 h-3.5 text-[#F5B731]" /> Share Card
+                        <Share2 className="w-3.5 h-3.5 text-[#F5B731]" /> Share
                       </button>
                     )}
                   </div>
-                )}
-              </div>
-            )}
-
-            {/* MAP TAB (Desktop sideTab === "map" OR Mobile mobileTab === "map") */}
-            <div className={`${sideTab === "map" ? "lg:block" : "lg:hidden"} ${mobileTab === "map" ? "block" : "hidden"}`}>
-              <BangladeshMap />
+                </div>
+              )}
             </div>
+          </section>
 
-            {/* LEADERBOARD TAB (Desktop sideTab === "leaderboard" OR Mobile mobileTab === "leaderboard") */}
-            <div className={`${sideTab === "leaderboard" ? "lg:block" : "lg:hidden"} ${mobileTab === "leaderboard" ? "block" : "hidden"}`}>
-              <ZillaLeaderboard maxHeightClass="max-h-[460px]" />
+          {/* RIGHT COLUMN: Single Sleek Desktop Panel */}
+          <aside className="hidden lg:flex flex-col w-full">
+            <div className="rounded-2xl bg-[#191B1F] border border-white/[0.08] p-5 flex flex-col gap-5">
+              {phase === "idle" || phase === "searching" ? (
+                pendingChallenge ? (
+                  <div className="flex flex-col gap-4">
+                    <div className="inline-flex items-center gap-1.5 self-start px-2.5 py-0.5 rounded-full bg-[#22C55E]/15 text-[#4ADE80] text-[10px] font-bold uppercase tracking-wider">
+                      <Link2 className="w-3 h-3" /> 1v1 Challenge Invite
+                    </div>
+                    <div>
+                      <h2 className="text-xl font-bold tracking-tight text-white leading-tight">
+                        {pendingChallenge.hostName} challenged you!
+                      </h2>
+                      <p className="text-xs text-[#9096A2] mt-1">
+                        {pendingChallenge.hostZillaName} ({pendingChallenge.hostElo}) · {pendingChallenge.timeControl}
+                      </p>
+                    </div>
+                    <div className="flex flex-col gap-2">
+                      <button
+                        type="button"
+                        onClick={() => acceptFriendChallenge(pendingChallenge.roomId)}
+                        className="btn-chess-primary w-full py-3 rounded-xl font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        <Swords className="w-4 h-4" />
+                        Accept Challenge
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPendingChallenge(null);
+                          clearChallengeFromUrl();
+                        }}
+                        className="btn-chess-secondary w-full py-2.5 rounded-xl text-xs font-semibold text-[#9096A2] cursor-pointer"
+                      >
+                        Dismiss
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-[#F5B731]">
+                          Defending {playerZilla.name} · #{playerZilla.rank}
+                        </span>
+                        <span
+                          className="inline-flex items-center gap-1.5 text-xs text-[#9096A2]"
+                          title={dbConnected ? `Connected to live MySQL (${totalMatches} matches played)` : "Local mode"}
+                        >
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E]" />
+                          <span className="font-mono">{onlineCount}</span> online
+                        </span>
+                      </div>
+                      <h1 className="text-xl font-bold tracking-tight text-white mt-1.5">
+                        Play 64-Zilla Chess
+                      </h1>
+                      <p className="font-bangla text-xs text-[#9096A2] mt-1">
+                        ৬৪ ঘর, ৬৪ জেলা — every match moves your district.
+                      </p>
+                    </div>
+
+                    {challengeNotice && (
+                      <div className="px-3 py-2 rounded-lg bg-[#EF4444]/14 border border-[#EF4444]/30 text-[11px] font-medium text-[#FCA5A5]">
+                        {challengeNotice}
+                      </div>
+                    )}
+
+                    <div className="space-y-2">
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-[#9096A2]">
+                        Time Control
+                      </div>
+                      {renderTimeControlGrid()}
+                    </div>
+
+                    <div className="flex flex-col gap-2.5">
+                      <button
+                        type="button"
+                        disabled={phase === "searching"}
+                        onClick={() => startMatchmaking(queueTc)}
+                        className="btn-chess-primary w-full py-3.5 rounded-xl font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        <Swords className="w-4 h-4" />
+                        {phase === "searching"
+                          ? "Finding Rival..."
+                          : `Play ${queueTc} for ${playerZilla.name}`}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={phase === "searching"}
+                        onClick={handleCopyChallenge}
+                        className="btn-chess-secondary w-full py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        {copiedChallenge ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-[#22C55E]" /> Invite Link Copied!
+                          </>
+                        ) : (
+                          <>
+                            <Link2 className="w-3.5 h-3.5 text-[#9096A2]" /> Challenge a Friend (1v1 Link)
+                          </>
+                        )}
+                      </button>
+                    </div>
+
+                    {/* Quiet Top 3 Zillas Preview */}
+                    <div className="pt-4 border-t border-white/[0.08] space-y-2">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-semibold text-[#9096A2]">Top Zillas</span>
+                        <button
+                          type="button"
+                          onClick={() => setDesktopView("map")}
+                          className="font-semibold text-[#4ADE80] hover:underline cursor-pointer"
+                        >
+                          View Map →
+                        </button>
+                      </div>
+                      <div className="space-y-1">
+                        {topThreeZillas.map((z, idx) => {
+                          const isHome = z.id === playerZilla.id;
+                          return (
+                            <div
+                              key={z.id}
+                              className={`flex items-center justify-between py-1.5 px-2.5 rounded-lg text-xs ${
+                                isHome ? "bg-[#F5B731]/10" : ""
+                              }`}
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span
+                                  className={`font-mono font-bold w-5 shrink-0 ${
+                                    idx === 0 ? "text-[#F5B731]" : "text-[#9096A2]"
+                                  }`}
+                                >
+                                  #{z.rank}
+                                </span>
+                                <span className="font-semibold text-white truncate">{z.name}</span>
+                                <span className="font-bangla text-[11px] text-[#9096A2] truncate">
+                                  {z.bnName}
+                                </span>
+                              </div>
+                              <span className="font-mono font-bold text-[#4ADE80] shrink-0">
+                                {z.elo}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </>
+                )
+              ) : (
+                /* ACTIVE MATCH / POST-GAME PANEL */
+                <div className="flex flex-col gap-4">
+                  <div className="flex items-center justify-between gap-2 pb-3 border-b border-white/[0.08]">
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-white truncate">
+                        {playerZilla.name} #{playerZilla.rank}
+                        <span className="mx-1.5 text-[#6B7280] font-normal">vs</span>
+                        {opponentZillaRanked
+                          ? `${opponentZillaRanked.name} #${opponentZillaRanked.rank}`
+                          : opponent?.isAI
+                            ? "AI Bot"
+                            : "Rival"}
+                      </div>
+                      <div className="text-[11px] text-[#9096A2] mt-0.5 flex items-center gap-1.5">
+                        <span>{TIME_CONTROLS[activeTc].label} {TIME_CONTROLS[activeTc].modeName}</span>
+                        {engineBadge && opponent?.isAI && (
+                          <span className="font-mono text-[#4ADE80]">· {engineBadge}</span>
+                        )}
+                      </div>
+                    </div>
+                    {profile.winStreak >= 2 && (
+                      <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-[#F5B731]/14 text-[#F5B731] text-[10px] font-bold shrink-0">
+                        <Flame className="w-3 h-3 fill-[#F5B731]" />
+                        {profile.winStreak}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Move History */}
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#9096A2] px-0.5">
+                      <span>Moves ({movesSan.length})</span>
+                      <span className="font-mono text-[#F5F6F8] normal-case">
+                        {profile.personalElo} ELO
+                      </span>
+                    </div>
+                    <MoveHistory movesSan={movesSan} viewPly={viewPly} onSelectPly={setViewPly} />
+                  </div>
+
+                  {/* Inline Quick Reactions */}
+                  {isPlaying && (
+                    <div className="flex flex-col gap-1.5">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-[#9096A2] px-0.5">
+                        Quick React
+                      </div>
+                      <ReactionBar onSend={handleSendReaction} variant="inline" />
+                    </div>
+                  )}
+
+                  {/* In-Game Actions */}
+                  {isPlaying && (
+                    <div className="grid grid-cols-2 gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setOrientation((o) => (o === "w" ? "b" : "w"))}
+                        className="btn-chess-secondary py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <RotateCw className="w-3.5 h-3.5" /> Flip Board
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleResign}
+                        className={`py-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                          movesSan.length < 2
+                            ? "bg-[#F5B731]/14 hover:bg-[#F5B731]/22 border-[#F5B731]/35 text-[#F5D07A]"
+                            : confirmResign
+                              ? "bg-[#EF4444]/30 hover:bg-[#EF4444]/40 border-[#EF4444] text-white animate-pulse"
+                              : "bg-[#EF4444]/12 hover:bg-[#EF4444]/20 border-[#EF4444]/28 text-[#FCA5A5]"
+                        }`}
+                      >
+                        <Flag className="w-3.5 h-3.5" />
+                        {movesSan.length < 2 ? "Abort" : confirmResign ? "Confirm?" : "Resign"}
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Post-Game Actions */}
+                  {phase === "ended" && (
+                    <div className="flex flex-col gap-2 pt-1">
+                      {!matchImpact && (
+                        <div className="rounded-lg bg-[#131518] border border-[#F5B731]/30 px-3 py-2 text-center">
+                          <div className="text-xs font-bold text-[#F5B731]">
+                            {endReason || "Game Aborted"}
+                          </div>
+                          <div className="text-[11px] text-[#9096A2]">No ELO change</div>
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => startMatchmaking(activeTc)}
+                        className="btn-chess-primary w-full py-3 rounded-xl text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Swords className="w-4 h-4" /> Play Next Rival
+                      </button>
+                      {matchImpact && (
+                        <button
+                          type="button"
+                          onClick={() => setShareOpen(true)}
+                          className="btn-chess-secondary w-full py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <Share2 className="w-3.5 h-3.5 text-[#F5B731]" /> Share Card
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setPhase("idle")}
+                        className="py-1.5 text-xs font-medium text-[#9096A2] hover:text-white transition-colors cursor-pointer"
+                      >
+                        Back to Lobby
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </aside>
+        </div>
+
+        {/* MOBILE MAP & LEADERBOARD TABS */}
+        {mobileTab !== "arena" && (
+          <div className="lg:hidden px-3 pt-1 w-full">
+            <div className="rounded-2xl bg-[#191B1F] border border-white/[0.08] p-3.5">
+              {mobileTab === "map" ? (
+                <BangladeshMap />
+              ) : (
+                <ZillaLeaderboard maxHeightClass="max-h-[calc(100dvh-210px)]" />
+              )}
             </div>
           </div>
-        </aside>
+        )}
       </main>
 
-      {/* Subtle Creator Credit & Contact Footer (hidden during active play to keep the board distraction-free) */}
+      {/* Subtle Footer (hidden during active play) */}
       {!isPlaying && (
-        <footer className="bg-[#262421]/90 border-t border-[#3A3833] px-4 pt-3 pb-[calc(4.25rem+env(safe-area-inset-bottom))] lg:py-3 text-[11px] text-[#9B9892]">
-          <div className="max-w-[1180px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
+        <footer className="bg-[#111215] border-t border-white/[0.06] px-4 pt-3 pb-[calc(4.5rem+env(safe-area-inset-bottom))] lg:py-3.5 text-[11px] text-[#6B7280]">
+          <div className="max-w-[1140px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
             <div className="text-center sm:text-left">
-              Built by <span className="font-bold text-[#E5E3DE]">Sanzid Sahil</span> · Dabaru{" "}
-              <span className="font-bangla text-[#F5B731]/90">দাবারু</span>
+              Built by <span className="font-semibold text-[#9096A2]">Sanzid Sahil</span> · Dabaru{" "}
+              <span className="font-bangla text-[#9096A2]">দাবারু</span>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5">
               <a
                 href="mailto:sanzid.sahil.999@gmail.com"
-                className="inline-flex items-center gap-1.5 hover:text-white transition-colors"
+                className="inline-flex items-center gap-1.5 text-[#9096A2] hover:text-white transition-colors"
               >
-                <Mail className="w-3.5 h-3.5 text-[#81B64C] shrink-0" />
+                <Mail className="w-3.5 h-3.5 text-[#6B7280] shrink-0" />
                 <span>sanzid.sahil.999@gmail.com</span>
               </a>
               <a
                 href="https://www.facebook.com/sanzidalam.sahil"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 hover:text-white transition-colors"
+                className="inline-flex items-center gap-1.5 text-[#9096A2] hover:text-white transition-colors"
               >
                 <svg
-                  className="w-3.5 h-3.5 fill-current text-[#60A5FA] shrink-0"
+                  className="w-3.5 h-3.5 fill-current text-[#6B7280] shrink-0"
                   viewBox="0 0 24 24"
                   aria-hidden="true"
                 >
@@ -2170,10 +2206,10 @@ export function GameArena() {
                 href="https://www.linkedin.com/in/md-sanzid-alam-sahil-a95508355/"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 hover:text-white transition-colors"
+                className="inline-flex items-center gap-1.5 text-[#9096A2] hover:text-white transition-colors"
               >
                 <svg
-                  className="w-3.5 h-3.5 fill-current text-[#60A5FA] shrink-0"
+                  className="w-3.5 h-3.5 fill-current text-[#6B7280] shrink-0"
                   viewBox="0 0 24 24"
                   aria-hidden="true"
                 >
@@ -2186,32 +2222,34 @@ export function GameArena() {
         </footer>
       )}
 
-      {/* Clean Sticky Mobile Bottom Tab Bar (Arena | Map | Top 64) */}
-      <nav
-        aria-label="Mobile navigation"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[#262421]/96 backdrop-blur border-t border-[#3A3833] grid grid-cols-3 h-14 pb-[env(safe-area-inset-bottom)]"
-      >
-        {[
-          { id: "arena" as const, label: "Arena", icon: Swords },
-          { id: "map" as const, label: "Map", icon: MapIcon },
-          { id: "leaderboard" as const, label: "Top 64", icon: Trophy },
-        ].map((tab) => {
-          const active = mobileTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setMobileTab(tab.id)}
-              className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold transition-colors cursor-pointer ${
-                active ? "text-[#81B64C]" : "text-[#9B9892] hover:text-white"
-              }`}
-            >
-              <tab.icon className="w-4 h-4" />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </nav>
+      {/* Clean Sticky Mobile Bottom Tab Bar — HIDDEN while in-game */}
+      {!isPlaying && (
+        <nav
+          aria-label="Mobile navigation"
+          className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[#191B1F]/95 backdrop-blur border-t border-white/[0.08] grid grid-cols-3 h-14 pb-[env(safe-area-inset-bottom)]"
+        >
+          {[
+            { id: "arena" as const, label: "Play", icon: Swords },
+            { id: "map" as const, label: "Map", icon: MapIcon },
+            { id: "leaderboard" as const, label: "Top 64", icon: Trophy },
+          ].map((tab) => {
+            const active = mobileTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setMobileTab(tab.id)}
+                className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors cursor-pointer ${
+                  active ? "text-[#22C55E]" : "text-[#9096A2] hover:text-white"
+                }`}
+              >
+                <tab.icon className="w-4 h-4" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      )}
 
       {/* Modals */}
       <ZillaSelectorModal

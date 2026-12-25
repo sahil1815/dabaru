@@ -60,7 +60,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
-  themeColor: "#302E2B",
+  themeColor: "#111215",
 };
 
 export default function RootLayout({
@@ -73,7 +73,7 @@ export default function RootLayout({
       lang="en"
       className={`${jakarta.variable} ${hindSiliguri.variable} ${jetbrains.variable}`}
     >
-      <body className="bg-[#302E2B] text-white antialiased selection:bg-[#81B64C]/40 selection:text-white min-h-dvh overflow-x-hidden">
+      <body className="bg-[#111215] text-[#F5F6F8] antialiased selection:bg-[#22C55E]/30 selection:text-white min-h-dvh overflow-x-hidden">
         {children}
       </body>
     </html>

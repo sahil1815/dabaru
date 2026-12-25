@@ -65,7 +65,7 @@ export function PlayerClockBar({
             position === "top" ? "top-full mt-1" : "bottom-full mb-1"
           }`}
         >
-          <div className="font-bangla px-3 py-1.5 rounded-full bg-white text-[#1E1C19] text-xs font-extrabold shadow-[0_6px_18px_rgba(0,0,0,0.45)] border-2 border-[#81B64C] whitespace-nowrap">
+          <div className="font-bangla px-3 py-1.5 rounded-full bg-white text-[#111215] text-xs font-extrabold shadow-[0_6px_18px_rgba(0,0,0,0.45)] border-2 border-[#22C55E] whitespace-nowrap">
             {reaction.chip.label}
           </div>
         </div>
@@ -73,19 +73,19 @@ export function PlayerClockBar({
 
       {/* Left: Avatar + Nameplate + Material strip */}
       <div className="flex items-center gap-2 min-w-0 flex-1">
-        {/* Chess.com-style square avatar with Zilla badge (or neutral AI Bot icon) */}
+        {/* Square avatar with Zilla badge (or neutral AI Bot icon) */}
         <div
-          className={`relative shrink-0 w-9 h-9 rounded-md flex items-center justify-center font-extrabold text-[11px] tracking-tight border ${
+          className={`relative shrink-0 w-9 h-9 rounded-lg flex items-center justify-center font-extrabold text-[11px] tracking-tight border ${
             position === "bottom"
-              ? "bg-[#F5B731]/20 border-[#F5B731]/60 text-[#F5B731]"
+              ? "bg-[#F5B731]/14 border-[#F5B731]/35 text-[#F5B731]"
               : isAI
-                ? "bg-[#2C2A27] border-[#4B4943] text-[#81B64C]"
-                : "bg-[#383531] border-[#524F49] text-[#E5E3DE]"
+                ? "bg-[#22252B] border-white/[0.08] text-[#22C55E]"
+                : "bg-[#22252B] border-white/[0.08] text-[#E5E7EB]"
           }`}
           title={isAI ? "AI Opponent (no human available)" : zillaName}
         >
           {isAI ? (
-            <Bot className="w-4 h-4 text-[#81B64C]" />
+            <Bot className="w-4 h-4 text-[#22C55E]" />
           ) : (
             <span>{zillaCode}</span>
           )}
@@ -96,7 +96,7 @@ export function PlayerClockBar({
             <span className="font-bold text-sm text-white truncate leading-tight">
               {nickname}
             </span>
-            <span className="font-mono text-xs text-[#BABABA] shrink-0">
+            <span className="font-mono text-xs text-[#9096A2] shrink-0">
               ({elo})
             </span>
             {streak >= 2 && (
@@ -111,16 +111,16 @@ export function PlayerClockBar({
           </div>
 
           <div className="flex items-center gap-1.5 min-h-[16px] mt-0.5">
-            <span className="text-[10px] font-semibold text-[#9B9892] truncate">
+            <span className="text-[10px] font-semibold text-[#9096A2] truncate">
               {zillaName}
             </span>
 
             {isThinking && (
-              <span className="inline-flex items-center gap-1 text-[10px] text-[#81B64C] font-semibold">
+              <span className="inline-flex items-center gap-1 text-[10px] text-[#22C55E] font-semibold">
                 <span className="flex gap-0.5">
-                  <span className="w-1 h-1 rounded-full bg-[#81B64C] animate-bounce [animation-delay:-0.2s]" />
-                  <span className="w-1 h-1 rounded-full bg-[#81B64C] animate-bounce [animation-delay:-0.1s]" />
-                  <span className="w-1 h-1 rounded-full bg-[#81B64C] animate-bounce" />
+                  <span className="w-1 h-1 rounded-full bg-[#22C55E] animate-bounce [animation-delay:-0.2s]" />
+                  <span className="w-1 h-1 rounded-full bg-[#22C55E] animate-bounce [animation-delay:-0.1s]" />
+                  <span className="w-1 h-1 rounded-full bg-[#22C55E] animate-bounce" />
                 </span>
               </span>
             )}
@@ -136,7 +136,7 @@ export function PlayerClockBar({
               </div>
             )}
             {materialAdvantage > 0 && (
-              <span className="font-mono text-[10px] font-bold text-[#D4D2CC] bg-[#383531] px-1 rounded leading-tight">
+              <span className="font-mono text-[10px] font-bold text-[#D1D5DB] bg-[#22252B] px-1 rounded leading-tight">
                 +{materialAdvantage}
               </span>
             )}
@@ -144,16 +144,16 @@ export function PlayerClockBar({
         </div>
       </div>
 
-      {/* Right: Chess.com-style digital clock */}
+      {/* Right: Digital clock */}
       <div
-        className={`shrink-0 min-w-[92px] sm:min-w-[106px] px-3 py-1.5 rounded-md font-mono font-bold text-xl sm:text-2xl tabular-nums leading-none flex items-center justify-end gap-1.5 transition-colors ${
+        className={`shrink-0 min-w-[92px] sm:min-w-[106px] px-3 py-1.5 rounded-lg font-mono font-bold text-xl sm:text-2xl tabular-nums leading-none flex items-center justify-end gap-1.5 transition-colors ${
           isLowTime && isActiveTurn
-            ? "bg-[#E02828] text-white clock-danger"
+            ? "bg-[#EF4444] text-white clock-danger"
             : isActiveTurn
-              ? "bg-white text-[#1E1C19] shadow-[0_2px_10px_rgba(0,0,0,0.3)]"
+              ? "bg-white text-[#111215] shadow-[0_2px_12px_rgba(0,0,0,0.35)]"
               : isLowTime
-                ? "bg-[#5A1F1F] text-[#FFB0B0]"
-                : "bg-[#262421] text-[#9B9892] border border-[#3B3935]"
+                ? "bg-[#EF4444]/20 text-[#FCA5A5] border border-[#EF4444]/30"
+                : "bg-[#191B1F] text-[#9096A2] border border-white/[0.08]"
         }`}
         aria-label={`${nickname} clock ${formatChessClock(clockMs)}`}
       >

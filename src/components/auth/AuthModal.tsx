@@ -188,23 +188,23 @@ export function AuthModal({ open, initialTab = "signup", onClose }: AuthModalPro
       ref={dialogRef}
       aria-labelledby="auth-modal-title"
       onCancel={() => onClose(false)}
-      className="w-[min(420px,calc(100vw-1.25rem))] rounded-2xl bg-[#262421] text-white border border-[#423F39] shadow-[0_28px_72px_rgba(0,0,0,0.82)] overflow-hidden"
+      className="w-[min(420px,calc(100vw-1.25rem))] rounded-2xl bg-[#191B1F] text-white border border-white/[0.08] shadow-[0_28px_72px_rgba(0,0,0,0.82)] overflow-hidden"
     >
       {/* Header */}
-      <div className="px-5 pt-5 pb-3.5 bg-[#201E1B] border-b border-[#3B3935] flex items-center justify-between gap-2">
+      <div className="px-5 pt-5 pb-3.5 bg-[#131518] border-b border-white/[0.08] flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-lg bg-[#81B64C]/20 border border-[#81B64C]/50 flex items-center justify-center">
+          <div className="w-8 h-8 rounded-lg bg-[#22C55E]/15 border border-[#22C55E]/40 flex items-center justify-center">
             {profile.isRegistered ? (
-              <ShieldCheck className="w-4 h-4 text-[#81B64C]" />
+              <ShieldCheck className="w-4 h-4 text-[#22C55E]" />
             ) : (
-              <UserPlus className="w-4 h-4 text-[#81B64C]" />
+              <UserPlus className="w-4 h-4 text-[#22C55E]" />
             )}
           </div>
           <div>
-            <h1 id="auth-modal-title" className="text-base font-extrabold text-white leading-tight">
+            <h1 id="auth-modal-title" className="text-base font-bold text-white leading-tight">
               {profile.isRegistered ? "Your Saved Account" : "Save Your Progress"}
             </h1>
-            <p className="text-[11px] text-[#BABABA]">
+            <p className="text-[11px] text-[#9096A2]">
               {profile.isRegistered
                 ? "Protected & synced across all your devices"
                 : "Optional — keep your rating & unique username forever"}
@@ -215,7 +215,7 @@ export function AuthModal({ open, initialTab = "signup", onClose }: AuthModalPro
           type="button"
           onClick={() => onClose(false)}
           aria-label="Close account modal"
-          className="p-1.5 rounded-md text-[#BABABA] hover:text-white hover:bg-[#383531] cursor-pointer"
+          className="p-1.5 rounded-lg text-[#9096A2] hover:text-white hover:bg-[#22252B] cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
@@ -224,39 +224,39 @@ export function AuthModal({ open, initialTab = "signup", onClose }: AuthModalPro
       {/* Already signed-in view */}
       {profile.isRegistered ? (
         <div className="p-5 flex flex-col gap-4">
-          <div className="rounded-xl bg-[#201E1B] border border-[#3B3935] p-4 flex flex-col gap-2">
+          <div className="rounded-xl bg-[#131518] border border-white/[0.08] p-4 flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <UserCheck className="w-5 h-5 text-[#81B64C] shrink-0" />
-                <span className="font-extrabold text-lg text-white truncate">
+                <UserCheck className="w-5 h-5 text-[#22C55E] shrink-0" />
+                <span className="font-bold text-lg text-white truncate">
                   {profile.nickname}
                 </span>
               </div>
-              <span className="font-mono text-base font-black text-[#81B64C]">
+              <span className="font-mono text-base font-black text-[#4ADE80]">
                 {profile.personalElo}
               </span>
             </div>
             {profile.email && (
-              <div className="text-xs text-[#BABABA] truncate">{profile.email}</div>
+              <div className="text-xs text-[#9096A2] truncate">{profile.email}</div>
             )}
-            <div className="grid grid-cols-3 gap-2 mt-2 pt-2.5 border-t border-[#3B3935] text-center">
+            <div className="grid grid-cols-3 gap-2 mt-2 pt-2.5 border-t border-white/[0.06] text-center">
               <div>
-                <div className="text-[10px] text-[#8E8B86] uppercase flex items-center justify-center gap-0.5">
+                <div className="text-[10px] text-[#9096A2] uppercase flex items-center justify-center gap-0.5">
                   Zilla {(profile.zillaChangesUsed ?? 0) >= 1 && <Lock className="w-2.5 h-2.5 text-[#F5B731]" />}
                 </div>
                 <div className="text-xs font-bold text-[#F5B731] truncate">{district.name}</div>
-                <div className="text-[9px] text-[#9B9892]">
+                <div className="text-[9px] text-[#9096A2]">
                   {(profile.zillaChangesUsed ?? 0) >= 1 ? "Locked" : "1 change left"}
                 </div>
               </div>
               <div>
-                <div className="text-[10px] text-[#8E8B86] uppercase">Record</div>
+                <div className="text-[10px] text-[#9096A2] uppercase">Record</div>
                 <div className="font-mono text-xs font-bold text-white">
                   {profile.wins}W-{profile.losses}L
                 </div>
               </div>
               <div>
-                <div className="text-[10px] text-[#8E8B86] uppercase">Best Streak</div>
+                <div className="text-[10px] text-[#9096A2] uppercase">Best Streak</div>
                 <div className="font-mono text-xs font-bold text-[#F5B731]">
                   {profile.bestStreak}
                 </div>
@@ -268,7 +268,7 @@ export function AuthModal({ open, initialTab = "signup", onClose }: AuthModalPro
             type="button"
             disabled={submitting}
             onClick={handleLogout}
-            className="w-full py-2.5 rounded-xl bg-[#4A2020] hover:bg-[#612929] border border-[#723333] text-xs font-bold text-[#FFD0D0] flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+            className="w-full py-2.5 rounded-xl bg-[#EF4444]/12 hover:bg-[#EF4444]/20 border border-[#EF4444]/28 text-xs font-bold text-[#FCA5A5] flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
           >
             <LogOut className="w-4 h-4" /> Sign Out
           </button>
@@ -276,7 +276,7 @@ export function AuthModal({ open, initialTab = "signup", onClose }: AuthModalPro
       ) : (
         <form onSubmit={handleSubmit} className="p-5 flex flex-col gap-3.5">
           {/* Tab Switcher */}
-          <div className="grid grid-cols-2 rounded-lg bg-[#1D1B18] border border-[#3A3833] p-0.5">
+          <div className="grid grid-cols-2 rounded-lg bg-[#111215] border border-white/[0.08] p-0.5">
             <button
               type="button"
               onClick={() => {
@@ -285,7 +285,7 @@ export function AuthModal({ open, initialTab = "signup", onClose }: AuthModalPro
                 setSuggestion(null);
               }}
               className={`py-2 rounded-md text-xs font-bold cursor-pointer transition-colors ${
-                tab === "signup" ? "bg-[#81B64C] text-white" : "text-[#BABABA] hover:text-white"
+                tab === "signup" ? "bg-[#22C55E] text-[#062010]" : "text-[#9096A2] hover:text-white"
               }`}
             >
               Create Account
@@ -298,7 +298,7 @@ export function AuthModal({ open, initialTab = "signup", onClose }: AuthModalPro
                 setSuggestion(null);
               }}
               className={`py-2 rounded-md text-xs font-bold cursor-pointer transition-colors ${
-                tab === "login" ? "bg-[#81B64C] text-white" : "text-[#BABABA] hover:text-white"
+                tab === "login" ? "bg-[#22C55E] text-[#062010]" : "text-[#9096A2] hover:text-white"
               }`}
             >
               Sign In
@@ -307,14 +307,14 @@ export function AuthModal({ open, initialTab = "signup", onClose }: AuthModalPro
 
           {tab === "signup" ? (
             <>
-              <div className="rounded-lg bg-[#81B64C]/12 border border-[#81B64C]/35 px-3 py-2 text-[11px] text-[#CBE6A8]">
+              <div className="rounded-lg bg-[#22C55E]/12 border border-[#22C55E]/30 px-3 py-2 text-[11px] text-[#BBF7D0]">
                 Totally optional — upgrading keeps your current <strong>{profile.personalElo} ELO</strong> and <strong>{profile.wins}W-{profile.losses}L</strong> record safe forever!
               </div>
 
               {/* Unique Username */}
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label htmlFor="auth-username" className="text-[11px] font-bold uppercase tracking-wider text-[#BABABA]">
+                  <label htmlFor="auth-username" className="text-[11px] font-bold uppercase tracking-wider text-[#9096A2]">
                     Unique Username
                   </label>
                   <button
@@ -337,20 +337,20 @@ export function AuthModal({ open, initialTab = "signup", onClose }: AuthModalPro
                     setFormError(null);
                   }}
                   placeholder="e.g. DhakaTiger99"
-                  className="w-full px-3 py-2.5 rounded-lg bg-[#1A1815] border border-[#3F3D38] text-sm text-white placeholder:text-[#6E6B66] focus:outline-none focus:border-[#81B64C]"
+                  className="w-full px-3 py-2.5 rounded-lg bg-[#111215] border border-white/[0.08] text-sm text-white placeholder:text-[#6B7280] focus:outline-none focus:border-[#22C55E]"
                 />
                 {username.trim().length >= 3 && (
                   <div className="mt-1 flex items-center justify-between gap-2 text-[11px]">
                     {usernameStatus.checking ? (
-                      <span className="inline-flex items-center gap-1 text-[#9B9892]">
+                      <span className="inline-flex items-center gap-1 text-[#9096A2]">
                         <Loader2 className="w-3 h-3 animate-spin" /> Checking...
                       </span>
                     ) : usernameStatus.available ? (
-                      <span className="inline-flex items-center gap-1 text-[#81B64C] font-semibold">
+                      <span className="inline-flex items-center gap-1 text-[#4ADE80] font-semibold">
                         <CheckCircle2 className="w-3 h-3" /> Username available!
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 text-[#FF8585] font-semibold">
+                      <span className="inline-flex items-center gap-1 text-[#F87171] font-semibold">
                         <AlertCircle className="w-3 h-3" /> {usernameStatus.error || "Taken"}
                       </span>
                     )}
@@ -369,11 +369,11 @@ export function AuthModal({ open, initialTab = "signup", onClose }: AuthModalPro
 
               {/* Home Zilla (1 free change allowed, then permanently locked) */}
               {profile.onboarded ? (
-                <div className="rounded-lg bg-[#201E1B] border border-[#F5B731]/40 px-3 py-2 flex items-center gap-2 text-xs">
+                <div className="rounded-lg bg-[#131518] border border-[#F5B731]/30 px-3 py-2 flex items-center gap-2 text-xs">
                   <Lock className="w-3.5 h-3.5 text-[#F5B731] shrink-0" />
-                  <span className="text-[#D4D2CC]">
+                  <span className="text-[#D1D5DB]">
                     Home Zilla: <strong className="text-[#F5B731]">{district.name}</strong>{" "}
-                    <span className="font-bangla text-[#BABABA]">({district.bnName})</span> —{" "}
+                    <span className="font-bangla text-[#9096A2]">({district.bnName})</span> —{" "}
                     {(profile.zillaChangesUsed ?? 0) >= 1
                       ? "permanently locked"
                       : "1 free change left in settings"}
@@ -381,7 +381,7 @@ export function AuthModal({ open, initialTab = "signup", onClose }: AuthModalPro
                 </div>
               ) : (
                 <div>
-                  <label htmlFor="auth-zilla" className="block text-[11px] font-bold uppercase tracking-wider text-[#BABABA] mb-1">
+                  <label htmlFor="auth-zilla" className="block text-[11px] font-bold uppercase tracking-wider text-[#9096A2] mb-1">
                     Home Zilla <span className="text-[#F5B731] normal-case font-semibold">(1 free change later)</span>
                   </label>
                   <div className="relative">
@@ -390,7 +390,7 @@ export function AuthModal({ open, initialTab = "signup", onClose }: AuthModalPro
                       id="auth-zilla"
                       value={selectedZillaId}
                       onChange={(e) => setSelectedZillaId(e.target.value)}
-                      className="w-full pl-9 pr-3 py-2.5 rounded-lg bg-[#1A1815] border border-[#3F3D38] text-sm text-white focus:outline-none focus:border-[#81B64C]"
+                      className="w-full pl-9 pr-3 py-2.5 rounded-lg bg-[#111215] border border-white/[0.08] text-sm text-white focus:outline-none focus:border-[#22C55E]"
                     >
                       {sortedDistricts.map((d) => (
                         <option key={d.id} value={d.id}>
@@ -399,7 +399,7 @@ export function AuthModal({ open, initialTab = "signup", onClose }: AuthModalPro
                       ))}
                     </select>
                   </div>
-                  <p className="mt-1 text-[10px] text-[#9B9892]">
+                  <p className="mt-1 text-[10px] text-[#9096A2]">
                     You only get 1 free change later in case of a mistake, then it locks forever.
                   </p>
                 </div>
@@ -407,8 +407,8 @@ export function AuthModal({ open, initialTab = "signup", onClose }: AuthModalPro
 
               {/* Optional Email */}
               <div>
-                <label htmlFor="auth-email" className="block text-[11px] font-bold uppercase tracking-wider text-[#BABABA] mb-1">
-                  Email <span className="text-[#787570] normal-case font-normal">(optional)</span>
+                <label htmlFor="auth-email" className="block text-[11px] font-bold uppercase tracking-wider text-[#9096A2] mb-1">
+                  Email <span className="text-[#6B7280] normal-case font-normal">(optional)</span>
                 </label>
                 <input
                   id="auth-email"
@@ -416,13 +416,13 @@ export function AuthModal({ open, initialTab = "signup", onClose }: AuthModalPro
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="you@example.com"
-                  className="w-full px-3 py-2.5 rounded-lg bg-[#1A1815] border border-[#3F3D38] text-sm text-white placeholder:text-[#6E6B66] focus:outline-none focus:border-[#81B64C]"
+                  className="w-full px-3 py-2.5 rounded-lg bg-[#111215] border border-white/[0.08] text-sm text-white placeholder:text-[#6B7280] focus:outline-none focus:border-[#22C55E]"
                 />
               </div>
             </>
           ) : (
             <div>
-              <label htmlFor="auth-identifier" className="block text-[11px] font-bold uppercase tracking-wider text-[#BABABA] mb-1">
+              <label htmlFor="auth-identifier" className="block text-[11px] font-bold uppercase tracking-wider text-[#9096A2] mb-1">
                 Username or Email
               </label>
               <input
@@ -432,14 +432,14 @@ export function AuthModal({ open, initialTab = "signup", onClose }: AuthModalPro
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
                 placeholder="DhakaTiger99 or you@example.com"
-                className="w-full px-3 py-2.5 rounded-lg bg-[#1A1815] border border-[#3F3D38] text-sm text-white placeholder:text-[#6E6B66] focus:outline-none focus:border-[#81B64C]"
+                className="w-full px-3 py-2.5 rounded-lg bg-[#111215] border border-white/[0.08] text-sm text-white placeholder:text-[#6B7280] focus:outline-none focus:border-[#22C55E]"
               />
             </div>
           )}
 
           {/* Password */}
           <div>
-            <label htmlFor="auth-password" className="block text-[11px] font-bold uppercase tracking-wider text-[#BABABA] mb-1">
+            <label htmlFor="auth-password" className="block text-[11px] font-bold uppercase tracking-wider text-[#9096A2] mb-1">
               Password
             </label>
             <div className="relative">
@@ -451,13 +451,13 @@ export function AuthModal({ open, initialTab = "signup", onClose }: AuthModalPro
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder={tab === "signup" ? "Minimum 6 characters" : "Enter your password"}
-                className="w-full pl-3 pr-10 py-2.5 rounded-lg bg-[#1A1815] border border-[#3F3D38] text-sm text-white placeholder:text-[#6E6B66] focus:outline-none focus:border-[#81B64C]"
+                className="w-full pl-3 pr-10 py-2.5 rounded-lg bg-[#111215] border border-white/[0.08] text-sm text-white placeholder:text-[#6B7280] focus:outline-none focus:border-[#22C55E]"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((v) => !v)}
                 aria-label={showPassword ? "Hide password" : "Show password"}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#8E8B86] hover:text-white cursor-pointer"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#9096A2] hover:text-white cursor-pointer"
               >
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
@@ -465,7 +465,7 @@ export function AuthModal({ open, initialTab = "signup", onClose }: AuthModalPro
           </div>
 
           {formError && (
-            <div className="rounded-lg bg-[#4A2020]/70 border border-[#803737] px-3 py-2 text-xs font-semibold text-[#FFD0D0] flex items-center justify-between gap-2">
+            <div className="rounded-lg bg-[#EF4444]/12 border border-[#EF4444]/30 px-3 py-2 text-xs font-semibold text-[#FCA5A5] flex items-center justify-between gap-2">
               <span>{formError}</span>
               {suggestion && (
                 <button
@@ -486,7 +486,7 @@ export function AuthModal({ open, initialTab = "signup", onClose }: AuthModalPro
           <button
             type="submit"
             disabled={submitting || (tab === "signup" && username.trim().length >= 3 && !usernameStatus.checking && !usernameStatus.available)}
-            className="btn-chess-primary w-full py-3 rounded-xl font-extrabold text-sm flex items-center justify-center gap-2 cursor-pointer mt-1"
+            className="btn-chess-primary w-full py-3 rounded-xl font-bold text-sm flex items-center justify-center gap-2 cursor-pointer mt-1"
           >
             {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
             {tab === "signup" ? "Create Free Account" : "Sign In"}
@@ -495,7 +495,7 @@ export function AuthModal({ open, initialTab = "signup", onClose }: AuthModalPro
           <button
             type="button"
             onClick={() => onClose(false)}
-            className="py-1 text-[11px] font-semibold text-[#9B9892] hover:text-white cursor-pointer"
+            className="py-1 text-[11px] font-medium text-[#9096A2] hover:text-white cursor-pointer"
           >
             Continue playing without an account
           </button>

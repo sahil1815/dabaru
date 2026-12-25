@@ -53,20 +53,20 @@ export function ZillaLeaderboard({
       {/* Search + Jump to My Zilla */}
       <div className="flex items-center gap-2">
         <div className="relative flex-1">
-          <Search className="w-3.5 h-3.5 text-[#BABABA] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-3.5 h-3.5 text-[#9096A2] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search 64 Zillas (বাংলা / English)..."
             aria-label="Search Bangladesh districts"
-            className="w-full pl-8 pr-3 py-1.5 rounded-md bg-[#201E1B] border border-[#3F3D38] text-xs text-white placeholder:text-[#8E8B86] focus:outline-none focus:border-[#81B64C]"
+            className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#131518] border border-white/[0.08] text-xs text-white placeholder:text-[#6B7280] focus:outline-none focus:border-[#22C55E]"
           />
         </div>
         <button
           type="button"
           onClick={jumpToHome}
-          className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[#F5B731]/15 hover:bg-[#F5B731]/25 text-[#F5B731] border border-[#F5B731]/30 text-[11px] font-bold transition-colors cursor-pointer"
+          className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F5B731]/14 hover:bg-[#F5B731]/22 text-[#F5B731] border border-[#F5B731]/30 text-[11px] font-bold transition-colors cursor-pointer"
         >
           <MapPin className="w-3 h-3" />
           #{homeZilla.rank}
@@ -78,10 +78,10 @@ export function ZillaLeaderboard({
         <button
           type="button"
           onClick={() => setDivision("All")}
-          className={`shrink-0 px-2 py-0.5 rounded text-[11px] font-semibold transition-colors cursor-pointer ${
+          className={`shrink-0 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
             division === "All"
-              ? "bg-[#81B64C] text-white"
-              : "bg-[#201E1B] text-[#BABABA] hover:text-white"
+              ? "bg-[#22C55E] text-[#062010]"
+              : "bg-[#22252B] text-[#9096A2] hover:text-white"
           }`}
         >
           All (64)
@@ -91,10 +91,10 @@ export function ZillaLeaderboard({
             key={div}
             type="button"
             onClick={() => setDivision(div)}
-            className={`shrink-0 px-2 py-0.5 rounded text-[11px] font-semibold transition-colors cursor-pointer ${
+            className={`shrink-0 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
               division === div
-                ? "bg-[#81B64C] text-white"
-                : "bg-[#201E1B] text-[#BABABA] hover:text-white"
+                ? "bg-[#22C55E] text-[#062010]"
+                : "bg-[#22252B] text-[#9096A2] hover:text-white"
             }`}
           >
             {div}
@@ -103,9 +103,9 @@ export function ZillaLeaderboard({
       </div>
 
       {/* Standings Table */}
-      <div className={`rounded-lg border border-[#3F3D38] bg-[#201E1B] overflow-y-auto dabaru-scroll ${maxHeightClass}`}>
+      <div className={`rounded-xl border border-white/[0.08] bg-[#131518] overflow-y-auto dabaru-scroll ${maxHeightClass}`}>
         <table className="w-full text-left border-collapse text-xs">
-          <thead className="sticky top-0 z-10 bg-[#262421] border-b border-[#3F3D38] text-[10px] uppercase tracking-wider text-[#BABABA]">
+          <thead className="sticky top-0 z-10 bg-[#191B1F] border-b border-white/[0.08] text-[10px] uppercase tracking-wider text-[#9096A2]">
             <tr>
               <th className="py-2 pl-2.5 pr-1 font-semibold w-12">Rank</th>
               <th className="py-2 px-1.5 font-semibold">Zilla</th>
@@ -116,7 +116,7 @@ export function ZillaLeaderboard({
           <tbody>
             {filtered.length === 0 ? (
               <tr>
-                <td colSpan={4} className="py-6 text-center text-[#BABABA]">
+                <td colSpan={4} className="py-6 text-center text-[#9096A2]">
                   No district matches &ldquo;{query}&rdquo;
                 </td>
               </tr>
@@ -131,10 +131,10 @@ export function ZillaLeaderboard({
                       setSelectedMapZillaId(z.id);
                       onPickZilla?.(z.id);
                     }}
-                    className={`border-b border-[#302E2B]/80 last:border-b-0 cursor-pointer transition-colors ${
+                    className={`border-b border-white/[0.05] last:border-b-0 cursor-pointer transition-colors ${
                       isHome
-                        ? "bg-[#F5B731]/12 hover:bg-[#F5B731]/20"
-                        : "hover:bg-[#302E2B]/70"
+                        ? "bg-[#F5B731]/10 hover:bg-[#F5B731]/16"
+                        : "hover:bg-white/[0.03]"
                     }`}
                   >
                     <td className="py-2 pl-2.5 pr-1 whitespace-nowrap">
@@ -147,20 +147,20 @@ export function ZillaLeaderboard({
                                 ? "text-[#D4D4D8]"
                                 : z.rank === 3
                                   ? "text-[#CD7F32]"
-                                  : "text-[#BABABA]"
+                                  : "text-[#9096A2]"
                           }`}
                         >
                           {z.rank <= 3 && <Trophy className="w-3 h-3" />}
                           {z.rank}
                         </span>
                         {z.rankDelta > 0 && (
-                          <span className="text-[10px] font-bold text-[#81B64C] inline-flex items-center">
+                          <span className="text-[10px] font-bold text-[#4ADE80] inline-flex items-center">
                             <ArrowUp className="w-2.5 h-2.5" />
                             {z.rankDelta}
                           </span>
                         )}
                         {z.rankDelta < 0 && (
-                          <span className="text-[10px] font-bold text-[#E05A5A] inline-flex items-center">
+                          <span className="text-[10px] font-bold text-[#F87171] inline-flex items-center">
                             <ArrowDown className="w-2.5 h-2.5" />
                             {Math.abs(z.rankDelta)}
                           </span>
@@ -172,15 +172,15 @@ export function ZillaLeaderboard({
                         <span className={`font-semibold truncate ${isHome ? "text-[#F5B731]" : "text-white"}`}>
                           {z.name}
                         </span>
-                        <span className="font-bangla text-[10px] text-[#9A9791] hidden sm:inline shrink-0">
+                        <span className="font-bangla text-[10px] text-[#9096A2] hidden sm:inline shrink-0">
                           {z.bnName}
                         </span>
                       </div>
                     </td>
-                    <td className="py-2 px-1.5 text-right font-mono font-bold text-[#81B64C] tabular-nums">
+                    <td className="py-2 px-1.5 text-right font-mono font-bold text-[#4ADE80] tabular-nums">
                       {z.elo}
                     </td>
-                    <td className="py-2 pr-2.5 pl-1 text-right font-mono text-[#BABABA] tabular-nums">
+                    <td className="py-2 pr-2.5 pl-1 text-right font-mono text-[#9096A2] tabular-nums">
                       {z.totalGames > 0 ? `${z.winRate.toFixed(0)}%` : "—"}
                     </td>
                   </tr>

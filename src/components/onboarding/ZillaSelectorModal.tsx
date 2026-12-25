@@ -8,7 +8,6 @@ import {
   Dices,
   Loader2,
   Lock,
-  MapPin,
   Pencil,
   Search,
   Shield,
@@ -214,43 +213,43 @@ export function ZillaSelectorModal({
         if (!canClose) e.preventDefault();
         else onClose();
       }}
-      className="w-[min(520px,calc(100vw-1.25rem))] rounded-xl bg-[#262421] text-white shadow-[0_24px_64px_rgba(0,0,0,0.72)] border border-[#3F3D38] overflow-hidden"
+      className="w-[min(480px,calc(100vw-1.25rem))] rounded-2xl bg-[#191B1F] text-white shadow-[0_24px_64px_rgba(0,0,0,0.75)] border border-white/[0.08] overflow-hidden"
     >
       <form onSubmit={handleSubmit} className="flex flex-col max-h-[calc(100dvh-2rem)]">
         {/* Header */}
-        <div className="px-5 pt-5 pb-3 border-b border-[#3F3D38] flex items-start justify-between gap-3 bg-[#201E1B]">
+        <div className="px-5 pt-5 pb-3.5 border-b border-white/[0.08] flex items-start justify-between gap-3 bg-[#131518]">
           <div>
-            <div className="inline-flex items-center gap-1.5 text-[#81B64C] text-[11px] font-bold uppercase tracking-wider mb-1">
+            <div className="inline-flex items-center gap-1.5 text-[#4ADE80] text-[11px] font-semibold mb-1">
               {isPermanentlyLocked ? (
                 <>
-                  <Lock className="w-3.5 h-3.5 text-[#F5B731]" /> Locked Home Zilla
+                  <Lock className="w-3.5 h-3.5 text-[#F5B731]" /> <span className="text-[#F5B731]">Locked Home Zilla</span>
                 </>
               ) : canChangeZillaOnce ? (
                 <>
-                  <Pencil className="w-3.5 h-3.5 text-[#F5B731]" /> 1 Free Zilla Change Left
+                  <Pencil className="w-3.5 h-3.5 text-[#F5B731]" /> <span className="text-[#F5B731]">1 Free Zilla Change Left</span>
                 </>
               ) : (
                 <>
-                  <Shield className="w-3.5 h-3.5" /> Zero-Login Instant Play
+                  <Shield className="w-3.5 h-3.5" /> Step 1 of 1 · Instant Play
                 </>
               )}
             </div>
-            <h1 id="zilla-modal-title" className="text-xl font-extrabold tracking-tight text-white">
+            <h1 id="zilla-modal-title" className="text-xl font-bold tracking-tight text-white">
               {isOnboarded ? (
                 <>Your Profile &amp; Settings</>
               ) : (
                 <>
-                  Choose Your Zilla <span className="font-bangla text-[#F5B731]">· ৬৪ জেলা</span>
+                  Pick your home Zilla
                 </>
               )}
             </h1>
-            <p className="text-xs text-[#BABABA] mt-0.5">
+            <p className="text-xs text-[#9096A2] mt-0.5">
               {isPermanentlyLocked ? (
                 "Home Zilla is permanently locked (1/1 change used)"
               ) : canChangeZillaOnce ? (
                 "You can change your district 1 time if picked by mistake"
               ) : (
-                <span className="font-bangla">৬৪ ঘর, ৬৪ জেলা — তোমার জেলার মান বাঁচাও!</span>
+                <span className="font-bangla">৬৪ ঘর, ৬৪ জেলা — takes 3 seconds.</span>
               )}
             </p>
           </div>
@@ -259,7 +258,7 @@ export function ZillaSelectorModal({
               type="button"
               onClick={onClose}
               aria-label="Close selector"
-              className="p-1.5 rounded-md text-[#BABABA] hover:text-white hover:bg-[#383531] transition-colors cursor-pointer"
+              className="p-1.5 rounded-lg text-[#9096A2] hover:text-white hover:bg-[#22252B] transition-colors cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
@@ -268,14 +267,14 @@ export function ZillaSelectorModal({
 
         {/* Friend Challenge Banner when arriving via ?challenge=CODE */}
         {challengeBanner && (
-          <div className="mx-4 mt-3 px-3.5 py-2.5 rounded-lg bg-[#81B64C]/18 border border-[#81B64C]/60 text-xs flex items-center justify-between gap-2">
+          <div className="mx-4 mt-3 px-3.5 py-2.5 rounded-xl bg-[#22C55E]/14 border border-[#22C55E]/40 text-xs flex items-center justify-between gap-2">
             <div>
-              <span className="font-extrabold text-[#9AE05E]">
+              <span className="font-bold text-[#4ADE80]">
                 1v1 Challenge from {challengeBanner.hostName}
               </span>
-              <span className="text-[#D4D2CC]"> ({challengeBanner.hostZillaName})</span>
+              <span className="text-[#D1D5DB]"> ({challengeBanner.hostZillaName})</span>
             </div>
-            <span className="shrink-0 px-2 py-0.5 rounded bg-[#201E1B] font-mono text-[10px] font-bold text-[#F5B731]">
+            <span className="shrink-0 px-2 py-0.5 rounded bg-[#131518] font-mono text-[10px] font-bold text-[#F5B731]">
               {challengeBanner.timeControl}
             </span>
           </div>
@@ -286,46 +285,46 @@ export function ZillaSelectorModal({
           {/* Current Home Zilla card for already-onboarded users */}
           {isOnboarded && (
             <div
-              className={`rounded-xl bg-[#201E1B] border p-4 flex flex-col gap-2.5 ${
-                isPermanentlyLocked ? "border-[#F5B731]/40" : "border-[#81B64C]/45"
+              className={`rounded-xl bg-[#131518] border p-4 flex flex-col gap-2.5 ${
+                isPermanentlyLocked ? "border-[#F5B731]/30" : "border-white/[0.08]"
               }`}
             >
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-10 h-10 rounded-lg bg-[#F5B731]/18 border border-[#F5B731]/55 flex items-center justify-center shrink-0">
-                    <span className="font-black text-xs text-[#F5B731]">{currentDistrict.code}</span>
+                  <div className="w-10 h-10 rounded-lg bg-[#F5B731]/14 border border-[#F5B731]/35 flex items-center justify-center shrink-0">
+                    <span className="font-bold text-xs text-[#F5B731]">{currentDistrict.code}</span>
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
-                      <span className="text-base font-extrabold text-white truncate">
+                      <span className="text-base font-bold text-white truncate">
                         {currentDistrict.name}
                       </span>
-                      <span className="font-bangla text-sm font-bold text-[#F5B731]">
+                      <span className="font-bangla text-sm font-medium text-[#F5B731]">
                         {currentDistrict.bnName}
                       </span>
                     </div>
                     {currentRankInfo && (
-                      <div className="font-mono text-xs text-[#BABABA]">
+                      <div className="font-mono text-xs text-[#9096A2]">
                         Rank #{currentRankInfo.rank} ·{" "}
-                        <span className="text-[#81B64C] font-bold">{currentRankInfo.elo} ELO</span>
+                        <span className="text-[#4ADE80] font-bold">{currentRankInfo.elo} ELO</span>
                       </div>
                     )}
                   </div>
                 </div>
 
                 {isPermanentlyLocked ? (
-                  <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F5B731]/15 border border-[#F5B731]/45 text-[10px] font-extrabold uppercase tracking-wider text-[#F5B731]">
-                    <Lock className="w-3 h-3" /> Permanently Locked (1/1 used)
+                  <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F5B731]/14 border border-[#F5B731]/30 text-[10px] font-bold uppercase tracking-wider text-[#F5B731]">
+                    <Lock className="w-3 h-3" /> Locked (1/1 used)
                   </span>
                 ) : (
-                  <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#81B64C]/18 border border-[#81B64C]/50 text-[10px] font-extrabold uppercase tracking-wider text-[#9AE05E]">
+                  <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#22C55E]/14 border border-[#22C55E]/35 text-[10px] font-bold uppercase tracking-wider text-[#4ADE80]">
                     1 Free Change Left
                   </span>
                 )}
               </div>
 
-              <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#32302C] flex-wrap">
-                <p className="text-[11px] text-[#A8A59E] leading-snug flex-1 min-w-[180px]">
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.06] flex-wrap">
+                <p className="text-[11px] text-[#9096A2] leading-snug flex-1 min-w-[180px]">
                   {isPermanentlyLocked
                     ? "You have already used your 1-time Zilla change. Your district cannot be changed again."
                     : "Picked the wrong district by mistake? You get 1 free change before it locks forever."}
@@ -340,7 +339,7 @@ export function ZillaSelectorModal({
                         return next;
                       });
                     }}
-                    className="shrink-0 px-3 py-1.5 rounded-lg border border-[#F5B731]/55 bg-[#F5B731]/12 hover:bg-[#F5B731]/22 text-[11px] font-bold text-[#F5B731] transition cursor-pointer inline-flex items-center gap-1"
+                    className="shrink-0 px-3 py-1.5 rounded-lg border border-[#F5B731]/40 bg-[#F5B731]/12 hover:bg-[#F5B731]/20 text-[11px] font-semibold text-[#F5B731] transition cursor-pointer inline-flex items-center gap-1"
                   >
                     <Pencil className="w-3 h-3" />
                     {editingZilla ? "Keep Current Zilla" : "Change Zilla (1 left)"}
@@ -353,25 +352,20 @@ export function ZillaSelectorModal({
           {/* Picker (shown on first visit, OR when using the 1-time free change) */}
           {showZillaPicker && (
             <>
-              <div className="rounded-lg bg-[#F5B731]/12 border border-[#F5B731]/40 px-3 py-2 flex items-start gap-2 text-[11px] text-[#F7DC94]">
-                <Lock className="w-3.5 h-3.5 text-[#F5B731] shrink-0 mt-0.5" />
-                <span>
-                  {canChangeZillaOnce ? (
-                    <>
-                      <strong>Final 1-time change:</strong> once you save a new district, your Zilla will be{" "}
-                      <strong>permanently locked forever</strong>.
-                    </>
-                  ) : (
-                    <>
-                      Choose carefully — after joining, you only get <strong>1 free Zilla change</strong> in case of a mistake, then it is <strong>permanently locked</strong>.
-                    </>
-                  )}
-                </span>
-              </div>
+              {/* Only show the final-change warning when actually exercising the 1-time change */}
+              {canChangeZillaOnce && editingZilla && (
+                <div className="rounded-xl bg-[#F5B731]/10 border border-[#F5B731]/30 px-3 py-2 flex items-start gap-2 text-[11px] text-[#F7DC94]">
+                  <Lock className="w-3.5 h-3.5 text-[#F5B731] shrink-0 mt-0.5" />
+                  <span>
+                    <strong>Final 1-time change:</strong> once you save a new district, your Zilla will be{" "}
+                    <strong>permanently locked forever</strong>.
+                  </span>
+                </div>
+              )}
 
               {/* Quick-pick popular districts */}
               <div>
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-[#BABABA] mb-1.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-[#9096A2] mb-1.5">
                   Popular Districts
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -383,10 +377,10 @@ export function ZillaSelectorModal({
                         key={id}
                         type="button"
                         onClick={() => selectZillaAndScroll(id)}
-                        className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer border ${
+                        className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer border ${
                           active
-                            ? "bg-[#F5B731] text-[#1A1815] border-[#F5B731]"
-                            : "bg-[#302E2B] text-[#E5E3DE] border-[#3F3D38] hover:border-[#81B64C]"
+                            ? "bg-[#22C55E] text-[#062010] border-[#22C55E]"
+                            : "bg-[#22252B] text-[#E5E7EB] border-white/[0.08] hover:border-white/[0.16]"
                         }`}
                       >
                         {d.name}
@@ -399,7 +393,7 @@ export function ZillaSelectorModal({
               {/* Searchable 64-Zilla Grid */}
               <div>
                 <div className="relative mb-2">
-                  <Search className="w-4 h-4 text-[#BABABA] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Search className="w-4 h-4 text-[#9096A2] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="search"
                     autoFocus={!isOnboarded}
@@ -407,13 +401,13 @@ export function ZillaSelectorModal({
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="Search any of 64 Zillas (e.g. Noakhali, কুমিল্লা, Jessore)..."
                     aria-label="Search Bangladesh Zilla"
-                    className="w-full pl-9 pr-3 py-2 rounded-lg bg-[#201E1B] border border-[#3F3D38] text-sm text-white placeholder:text-[#888580] focus:outline-none focus:border-[#81B64C]"
+                    className="w-full pl-9 pr-3 py-2 rounded-xl bg-[#131518] border border-white/[0.08] text-sm text-white placeholder:text-[#6B7280] focus:outline-none focus:border-[#22C55E]"
                   />
                 </div>
 
                 <div
                   ref={gridRef}
-                  className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-[168px] overflow-y-auto dabaru-scroll p-1 bg-[#201E1B] rounded-lg border border-[#3F3D38]"
+                  className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-[168px] overflow-y-auto dabaru-scroll p-1.5 bg-[#131518] rounded-xl border border-white/[0.08]"
                 >
                   {filteredDistricts.map((d) => {
                     const active = selectedZillaId === d.id;
@@ -429,28 +423,28 @@ export function ZillaSelectorModal({
                             setNickname(generateDefaultHandle(d.name));
                           }
                         }}
-                        className={`text-left px-2.5 py-2 rounded-md border transition-colors cursor-pointer ${
+                        className={`text-left px-2.5 py-2 rounded-lg border transition-colors cursor-pointer ${
                           active
-                            ? "bg-[#81B64C]/22 border-[#81B64C] text-white"
-                            : "bg-[#262421] border-transparent hover:border-[#4A4741] text-[#E5E3DE]"
+                            ? "bg-[#22C55E]/15 border-[#22C55E] text-white"
+                            : "bg-[#191B1F] border-transparent hover:border-white/[0.12] text-[#E5E7EB]"
                         }`}
                       >
                         <div className="flex items-center justify-between gap-1">
-                          <span className="text-xs font-bold truncate">{d.name}</span>
+                          <span className="text-xs font-semibold truncate">{d.name}</span>
                           {info && (
                             <span className="text-[10px] font-mono text-[#F5B731] shrink-0">
                               #{info.rank}
                             </span>
                           )}
                         </div>
-                        <div className="font-bangla text-[10px] text-[#BABABA] truncate">
+                        <div className="font-bangla text-[10px] text-[#9096A2] truncate">
                           {d.bnName}
                         </div>
                       </button>
                     );
                   })}
                   {filteredDistricts.length === 0 && (
-                    <div className="col-span-full py-4 text-center text-xs text-[#BABABA]">
+                    <div className="col-span-full py-4 text-center text-xs text-[#9096A2]">
                       No district found for &ldquo;{search}&rdquo;
                     </div>
                   )}
@@ -463,9 +457,9 @@ export function ZillaSelectorModal({
           <div>
             <label
               htmlFor="dabaru-nick"
-              className="block text-[11px] font-semibold uppercase tracking-wider text-[#BABABA] mb-1.5"
+              className="block text-[11px] font-semibold uppercase tracking-wider text-[#9096A2] mb-1.5"
             >
-              {profile.isRegistered ? "Username (Locked)" : "Player Handle (Optional)"}
+              {profile.isRegistered ? "Username (Locked)" : "Player Handle"}
             </label>
             <div className="flex items-center gap-2">
               <input
@@ -476,35 +470,35 @@ export function ZillaSelectorModal({
                 value={nickname}
                 onChange={(e) => setNickname(e.target.value)}
                 placeholder={`${selectedDistrict.name.replace(/\s+/g, "")}Knight99`}
-                className="flex-1 px-3 py-2 rounded-lg bg-[#201E1B] border border-[#3F3D38] text-sm text-white placeholder:text-[#787570] focus:outline-none focus:border-[#81B64C] disabled:opacity-65 disabled:cursor-not-allowed"
+                className="flex-1 px-3 py-2.5 rounded-xl bg-[#131518] border border-white/[0.08] text-sm text-white placeholder:text-[#6B7280] focus:outline-none focus:border-[#22C55E] disabled:opacity-65 disabled:cursor-not-allowed"
               />
               {!profile.isRegistered && (
                 <button
                   type="button"
                   onClick={handleRandomName}
                   title="Generate random chess handle"
-                  className="btn-chess-secondary px-3 py-2 rounded-lg flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
+                  className="btn-chess-secondary px-3 py-2.5 rounded-xl flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
                 >
                   <Dices className="w-4 h-4 text-[#F5B731]" />
-                  <span className="hidden sm:inline">Random</span>
+                  <span className="hidden sm:inline">Shuffle</span>
                 </button>
               )}
             </div>
             {profile.isRegistered && (
-              <p className="mt-1 text-[11px] text-[#9B9892]">Registered username is locked.</p>
+              <p className="mt-1 text-[11px] text-[#9096A2]">Registered username is locked.</p>
             )}
             {!profile.isRegistered && nickname.trim().length > 0 && (
               <div className="mt-1 flex items-center justify-between gap-2 text-[11px]">
                 {nickCheck.checking ? (
-                  <span className="inline-flex items-center gap-1 text-[#9B9892]">
+                  <span className="inline-flex items-center gap-1 text-[#9096A2]">
                     <Loader2 className="w-3 h-3 animate-spin" /> Checking availability...
                   </span>
                 ) : nickCheck.available ? (
-                  <span className="inline-flex items-center gap-1 text-[#81B64C] font-semibold">
+                  <span className="inline-flex items-center gap-1 text-[#4ADE80] font-semibold">
                     <CheckCircle2 className="w-3 h-3" /> Unique username available!
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 text-[#FF8585] font-semibold">
+                  <span className="inline-flex items-center gap-1 text-[#F87171] font-semibold">
                     <AlertCircle className="w-3 h-3" /> {nickCheck.error || "Already taken"}
                   </span>
                 )}
@@ -523,50 +517,50 @@ export function ZillaSelectorModal({
               </div>
             )}
             {submitError && (
-              <p className="mt-1 text-[11px] font-semibold text-[#FF8585]">{submitError}</p>
+              <p className="mt-1 text-[11px] font-semibold text-[#F87171]">{submitError}</p>
             )}
           </div>
 
-          {/* Time Control selector */}
-          <div>
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-[#BABABA] mb-1.5">
-              Default Time Control
+          {/* Time Control selector — shown in Settings (after onboarding) to keep first visit ultra-fast */}
+          {isOnboarded && (
+            <div>
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-[#9096A2] mb-1.5">
+                Default Time Control
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {TIME_CONTROL_IDS.map((id) => {
+                  const cfg = TIME_CONTROLS[id];
+                  const active = tc === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setTc(id)}
+                      className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg border font-bold text-sm whitespace-nowrap transition-all cursor-pointer ${
+                        active
+                          ? "bg-[#22C55E]/15 border-[#22C55E] text-white"
+                          : "bg-[#22252B] border-white/[0.08] text-[#9096A2] hover:text-white"
+                      }`}
+                    >
+                      {cfg.category === "bullet" ? (
+                        <Zap className={`w-4 h-4 shrink-0 ${active ? "text-[#F5B731]" : ""}`} />
+                      ) : cfg.category === "rapid" ? (
+                        <Timer className={`w-4 h-4 shrink-0 ${active ? "text-[#4ADE80]" : ""}`} />
+                      ) : (
+                        <Clock className={`w-4 h-4 shrink-0 ${active ? "text-[#22C55E]" : ""}`} />
+                      )}
+                      <span>{cfg.label}</span>
+                      <span className="text-xs font-normal opacity-80">{cfg.modeName}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              {TIME_CONTROL_IDS.map((id) => {
-                const cfg = TIME_CONTROLS[id];
-                const active = tc === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => setTc(id)}
-                    className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg border font-bold text-sm whitespace-nowrap transition-all cursor-pointer ${
-                      active
-                        ? cfg.category === "rapid"
-                          ? "bg-[#60A5FA]/18 border-[#60A5FA] text-white"
-                          : "bg-[#81B64C]/20 border-[#81B64C] text-white"
-                        : "bg-[#201E1B] border-[#3F3D38] text-[#BABABA] hover:text-white"
-                    }`}
-                  >
-                    {cfg.category === "bullet" ? (
-                      <Zap className={`w-4 h-4 shrink-0 ${active ? "text-[#F5B731]" : ""}`} />
-                    ) : cfg.category === "rapid" ? (
-                      <Timer className={`w-4 h-4 shrink-0 ${active ? "text-[#60A5FA]" : ""}`} />
-                    ) : (
-                      <Clock className={`w-4 h-4 shrink-0 ${active ? "text-[#81B64C]" : ""}`} />
-                    )}
-                    <span>{cfg.label}</span>
-                    <span className="text-xs font-normal opacity-85">{cfg.modeName}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          )}
         </div>
 
         {/* Footer CTA */}
-        <div className="px-5 py-4 bg-[#201E1B] border-t border-[#3F3D38] flex flex-col gap-2">
+        <div className="px-5 py-4 bg-[#131518] border-t border-white/[0.08] flex flex-col gap-2">
           <button
             type="submit"
             disabled={
@@ -576,26 +570,30 @@ export function ZillaSelectorModal({
                 !nickCheck.checking &&
                 !nickCheck.available)
             }
-            className="btn-chess-primary w-full py-3 rounded-lg font-extrabold text-base flex items-center justify-center gap-2 cursor-pointer"
+            className="btn-chess-primary w-full py-3 rounded-xl font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
           >
             {saving ? (
               <Loader2 className="w-5 h-5 animate-spin" />
             ) : isOnboarded ? (
-              <CheckCircle2 className="w-5 h-5" />
+              <CheckCircle2 className="w-4 h-4" />
             ) : (
-              <Swords className="w-5 h-5" />
+              <Swords className="w-4 h-4" />
             )}
             <span className="flex items-center gap-1.5">
-              {!isOnboarded && <MapPin className="w-4 h-4 text-[#FFF5CC]" />}
               {challengeBanner
                 ? `Join ${challengeBanner.hostName} (${challengeBanner.timeControl})`
                 : !isOnboarded
-                  ? `Play for ${selectedDistrict.name}`
+                  ? `Start Playing for ${selectedDistrict.name}`
                   : isChangingToDifferentZilla
                     ? `Confirm 1-Time Change to ${selectedDistrict.name}`
                     : "Save Settings"}
             </span>
           </button>
+          {!isOnboarded && (
+            <p className="text-[11px] text-center text-[#9096A2]">
+              No signup required · 1 free Zilla change anytime
+            </p>
+          )}
           {!profile.isRegistered && onOpenAuth && (
             <button
               type="button"
@@ -603,7 +601,7 @@ export function ZillaSelectorModal({
                 onClose();
                 onOpenAuth();
               }}
-              className="text-[11px] font-semibold text-[#BABABA] hover:text-[#81B64C] transition-colors cursor-pointer"
+              className="text-[11px] font-medium text-[#9096A2] hover:text-[#4ADE80] transition-colors cursor-pointer"
             >
               Already have a saved account? Sign in
             </button>

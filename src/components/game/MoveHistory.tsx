@@ -106,14 +106,14 @@ export function MoveHistory({
   if (compact) {
     if (movesSan.length === 0) return null;
     return (
-      <div className="flex items-center gap-1 rounded-lg bg-[#262421] border border-[#3B3935] overflow-hidden h-10 shadow-inner">
+      <div className="flex items-center gap-1 rounded-lg bg-[#131518] border border-white/[0.08] overflow-hidden h-10">
         <div
           ref={scrollRef}
           className="flex-1 flex items-center gap-1.5 overflow-x-auto dabaru-scroll px-2.5 h-full text-xs"
         >
           {rows.map((r) => (
             <div key={r.num} className="inline-flex items-center gap-1 shrink-0">
-              <span className="font-mono text-[11px] text-[#7D7A74] font-semibold">{r.num}.</span>
+              <span className="font-mono text-[11px] text-[#6B7280] font-semibold">{r.num}.</span>
               <button
                 key={`m-${r.wPly}`}
                 type="button"
@@ -123,8 +123,8 @@ export function MoveHistory({
                   r.wPly === latestPly ? "move-chip-enter" : ""
                 } ${
                   viewPly === r.wPly
-                    ? "bg-[#81B64C] shadow-[0_1px_0_#45753C]"
-                    : "hover:bg-[#383531]"
+                    ? "bg-[#22C55E]/22 ring-1 ring-[#22C55E]/50"
+                    : "hover:bg-[#22252B]"
                 }`}
               >
                 <FigurineSan san={r.wSan} color="w" isActive={viewPly === r.wPly} />
@@ -139,8 +139,8 @@ export function MoveHistory({
                     r.bPly === latestPly ? "move-chip-enter" : ""
                   } ${
                     viewPly === r.bPly
-                      ? "bg-[#81B64C] shadow-[0_1px_0_#45753C]"
-                      : "hover:bg-[#383531]"
+                      ? "bg-[#22C55E]/22 ring-1 ring-[#22C55E]/50"
+                      : "hover:bg-[#22252B]"
                   }`}
                 >
                   <FigurineSan san={r.bSan} color="b" isActive={viewPly === r.bPly} />
@@ -150,13 +150,13 @@ export function MoveHistory({
           ))}
         </div>
 
-        <div className="shrink-0 flex items-center border-l border-[#3B3935] bg-[#201E1B] h-full">
+        <div className="shrink-0 flex items-center border-l border-white/[0.08] bg-[#111215] h-full">
           <button
             type="button"
             disabled={viewPly <= 0}
             onClick={() => onSelectPly(Math.max(0, viewPly - 1))}
             aria-label="Previous move"
-            className="w-8 h-full flex items-center justify-center text-[#BABABA] hover:text-white disabled:opacity-30 cursor-pointer"
+            className="w-8 h-full flex items-center justify-center text-[#9096A2] hover:text-white disabled:opacity-30 cursor-pointer"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
@@ -165,7 +165,7 @@ export function MoveHistory({
             disabled={viewPly >= movesSan.length}
             onClick={() => onSelectPly(Math.min(movesSan.length, viewPly + 1))}
             aria-label="Next move"
-            className="w-8 h-full flex items-center justify-center text-[#BABABA] hover:text-white disabled:opacity-30 cursor-pointer border-l border-[#3B3935]"
+            className="w-8 h-full flex items-center justify-center text-[#9096A2] hover:text-white disabled:opacity-30 cursor-pointer border-l border-white/[0.08]"
           >
             <ChevronRight className="w-4 h-4" />
           </button>
@@ -175,13 +175,13 @@ export function MoveHistory({
   }
 
   return (
-    <div className="flex flex-col rounded-lg bg-[#201E1B] border border-[#3B3935] overflow-hidden">
+    <div className="flex flex-col rounded-xl bg-[#131518] border border-white/[0.08] overflow-hidden">
       <div
         ref={scrollRef}
-        className="h-[270px] overflow-y-auto dabaru-scroll text-[13px]"
+        className="h-[250px] overflow-y-auto dabaru-scroll text-[13px]"
       >
         {movesSan.length === 0 ? (
-          <div className="h-full flex items-center justify-center text-[#8E8B86] font-sans text-xs px-4 text-center">
+          <div className="h-full flex items-center justify-center text-[#9096A2] font-sans text-xs px-4 text-center">
             Make your first move on the board.
           </div>
         ) : (
@@ -189,10 +189,10 @@ export function MoveHistory({
             <div
               key={r.num}
               className={`grid grid-cols-[38px_1fr_1fr] items-center px-1 py-[2px] ${
-                idx % 2 === 0 ? "bg-[#201E1B]" : "bg-[#272522]"
+                idx % 2 === 0 ? "bg-[#131518]" : "bg-[#191B1F]"
               }`}
             >
-              <span className="py-1.5 pl-2 font-mono text-[11px] font-semibold text-[#7D7A74]">
+              <span className="py-1.5 pl-2 font-mono text-[11px] font-semibold text-[#6B7280]">
                 {r.num}.
               </span>
               <button
@@ -204,8 +204,8 @@ export function MoveHistory({
                   r.wPly === latestPly ? "move-chip-enter" : ""
                 } ${
                   viewPly === r.wPly
-                    ? "bg-[#81B64C] shadow-[0_1px_0_#45753C]"
-                    : "hover:bg-[#383531]"
+                    ? "bg-[#22C55E]/22 ring-1 ring-[#22C55E]/50"
+                    : "hover:bg-[#22252B]"
                 }`}
               >
                 <FigurineSan san={r.wSan} color="w" isActive={viewPly === r.wPly} />
@@ -220,8 +220,8 @@ export function MoveHistory({
                     r.bPly === latestPly ? "move-chip-enter" : ""
                   } ${
                     viewPly === r.bPly
-                      ? "bg-[#81B64C] shadow-[0_1px_0_#45753C]"
-                      : "hover:bg-[#383531]"
+                      ? "bg-[#22C55E]/22 ring-1 ring-[#22C55E]/50"
+                      : "hover:bg-[#22252B]"
                   }`}
                 >
                   <FigurineSan san={r.bSan} color="b" isActive={viewPly === r.bPly} />
@@ -236,7 +236,7 @@ export function MoveHistory({
 
       {/* Navigation controls */}
       {movesSan.length > 0 && (
-        <div className="grid grid-cols-4 border-t border-[#3B3935] bg-[#1B1916]">
+        <div className="grid grid-cols-4 border-t border-white/[0.08] bg-[#111215]">
           {[
             { icon: ChevronFirst, label: "Start", target: 0, disabled: viewPly <= 0 },
             { icon: ChevronLeft, label: "Previous move", target: Math.max(0, viewPly - 1), disabled: viewPly <= 0 },
@@ -249,7 +249,7 @@ export function MoveHistory({
               disabled={btn.disabled}
               onClick={() => onSelectPly(btn.target)}
               aria-label={btn.label}
-              className="py-2 flex items-center justify-center text-[#BABABA] hover:text-white hover:bg-[#2C2A27] disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer"
+              className="py-2 flex items-center justify-center text-[#9096A2] hover:text-white hover:bg-[#22252B] disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer"
             >
               <btn.icon className="w-4 h-4" />
             </button>
