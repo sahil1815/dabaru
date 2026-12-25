@@ -862,6 +862,8 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
         const oppZillaBefore = isAIMatch
           ? null
           : (currentRanked.find((z) => z.id === opponentZillaId) ?? null);
+        const isSameZillaMatch =
+          !isAIMatch && Boolean(oppZillaBefore) && oppZillaBefore!.id === currentProfile.zillaId;
 
         const nextStreak = outcome === "win" ? currentProfile.winStreak + 1 : 0;
         const personalDelta = calculatePersonalEloDeltaForMatch(
@@ -874,19 +876,23 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
         const nextAiRating = isAIMatch
           ? computeNextAiRating(currentProfile.aiRating, outcome)
           : currentProfile.aiRating;
-        const zillaDelta = calculateZillaEloDelta(
-          playerZillaBefore.elo,
-          oppZillaBefore ? oppZillaBefore.elo : opponentElo,
-          outcome,
-          nextStreak
-        );
-        const oppZillaDelta = oppZillaBefore
-          ? outcome === "win"
-            ? -Math.max(4, Math.round(zillaDelta * 0.65))
-            : outcome === "loss"
-              ? Math.max(5, Math.round(Math.abs(zillaDelta) * 0.8))
-              : -zillaDelta
-          : 0;
+        const zillaDelta = isSameZillaMatch
+          ? 0
+          : calculateZillaEloDelta(
+              playerZillaBefore.elo,
+              oppZillaBefore ? oppZillaBefore.elo : opponentElo,
+              outcome,
+              nextStreak
+            );
+        const oppZillaDelta = isSameZillaMatch
+          ? 0
+          : oppZillaBefore
+            ? outcome === "win"
+              ? -Math.max(4, Math.round(zillaDelta * 0.65))
+              : outcome === "loss"
+                ? Math.max(5, Math.round(Math.abs(zillaDelta) * 0.8))
+                : -zillaDelta
+            : 0;
 
         const nextProfile: PlayerProfile = {
           ...currentProfile,
@@ -916,7 +922,7 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
           };
         }
         const pz = nextStandings[currentProfile.zillaId];
-        if (pz) {
+        if (pz && !isSameZillaMatch) {
           pz.elo = Math.max(800, pz.elo + zillaDelta);
           if (outcome === "win") pz.wins += 1;
           else if (outcome === "loss") pz.losses += 1;
@@ -945,7 +951,9 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
           }
         }
 
-        const evText = overtakenName
+        const evText = isSameZillaMatch
+          ? `🤝 Friendly ${playerZillaBefore.name} duel: ${currentProfile.nickname} vs ${opponentName}!`
+          : overtakenName
           ? `🚨 ${playerZillaBefore.name} just passed ${overtakenName} for #${playerZillaAfter.rank}!`
           : outcome === "win"
             ? oppZillaBefore

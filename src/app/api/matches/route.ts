@@ -205,6 +205,7 @@ export async function POST(req: NextRequest) {
     const pZilla = dRows.find((d) => d.id === lockedPlayerZillaId) ?? dRows[0];
     // AI opponents NEVER represent any district
     const oZilla = isAI ? null : (dRows.find((d) => d.id === authoritativeOpponentZillaId) ?? dRows[1]);
+    const isSameZillaMatch = !isAI && Boolean(oZilla) && oZilla!.id === pZilla.id;
 
     const oldRank = beforeRanks.get(pZilla.id) ?? 1;
     const prevStreak = Number(player.win_streak);
@@ -229,19 +230,23 @@ export async function POST(req: NextRequest) {
     );
     const newPersonalElo = Math.max(400, prevPersonalElo + personalDelta);
 
-    const zillaDelta = calculateZillaEloDelta(
-      Number(pZilla.elo),
-      oZilla ? Number(oZilla.elo) : effectiveOpponentElo,
-      outcome,
-      nextStreak
-    );
-    const oppZillaDelta = oZilla
-      ? outcome === "win"
-        ? -Math.max(4, Math.round(zillaDelta * 0.65))
-        : outcome === "loss"
-          ? Math.max(5, Math.round(Math.abs(zillaDelta) * 0.8))
-          : -zillaDelta
-      : 0;
+    const zillaDelta = isSameZillaMatch
+      ? 0
+      : calculateZillaEloDelta(
+          Number(pZilla.elo),
+          oZilla ? Number(oZilla.elo) : effectiveOpponentElo,
+          outcome,
+          nextStreak
+        );
+    const oppZillaDelta = isSameZillaMatch
+      ? 0
+      : oZilla
+        ? outcome === "win"
+          ? -Math.max(4, Math.round(zillaDelta * 0.65))
+          : outcome === "loss"
+            ? Math.max(5, Math.round(Math.abs(zillaDelta) * 0.8))
+            : -zillaDelta
+        : 0;
 
     const baseToday = player.today_date === today ? Number(player.today_zilla_elo) : 0;
     const nextToday = baseToday + zillaDelta;
@@ -275,84 +280,86 @@ export async function POST(req: NextRequest) {
     let afterRows: DbDistrictRow[] = dRows;
 
     if (shouldWriteSharedMatch) {
-      // Lock ONLY the 1–2 affected district rows (sorted alphabetically to avoid deadlocks)
-      const targetIds =
-        !isAI && oZilla && oZilla.id !== pZilla.id
-          ? [pZilla.id, oZilla.id].sort()
-          : [pZilla.id];
-      const inPlaceholders = targetIds.map(() => "?").join(",");
-      const [lockedRows] = await conn.query<DbDistrictRow[]>(
-        `SELECT id, elo, wins, losses, draws FROM districts WHERE id IN (${inPlaceholders}) FOR UPDATE`,
-        targetIds
-      );
-      const lockedById = new Map(lockedRows.map((r) => [String(r.id), r]));
-      const lockedP = lockedById.get(pZilla.id) ?? pZilla;
-      const lockedO = oZilla && oZilla.id !== pZilla.id ? (lockedById.get(oZilla.id) ?? oZilla) : null;
+      if (!isSameZillaMatch) {
+        // Lock ONLY the 1–2 affected district rows (sorted alphabetically to avoid deadlocks)
+        const targetIds =
+          !isAI && oZilla && oZilla.id !== pZilla.id
+            ? [pZilla.id, oZilla.id].sort()
+            : [pZilla.id];
+        const inPlaceholders = targetIds.map(() => "?").join(",");
+        const [lockedRows] = await conn.query<DbDistrictRow[]>(
+          `SELECT id, elo, wins, losses, draws FROM districts WHERE id IN (${inPlaceholders}) FOR UPDATE`,
+          targetIds
+        );
+        const lockedById = new Map(lockedRows.map((r) => [String(r.id), r]));
+        const lockedP = lockedById.get(pZilla.id) ?? pZilla;
+        const lockedO = oZilla && oZilla.id !== pZilla.id ? (lockedById.get(oZilla.id) ?? oZilla) : null;
 
-      // Apply ELO, W/L/D & prev_rank snapshot to player's Zilla
-      const pPrevRank = beforeRanks.get(pZilla.id) ?? 32;
-      const pWinInc = outcome === "win" ? 1 : 0;
-      const pLossInc = outcome === "loss" ? 1 : 0;
-      const pDrawInc = outcome === "draw" ? 1 : 0;
-      newPlayerZillaElo = Math.max(800, Number(lockedP.elo) + zillaDelta);
-      await conn.query(
-        `UPDATE districts
-         SET elo = ?, wins = wins + ?, losses = losses + ?, draws = draws + ?, prev_rank = ?
-         WHERE id = ?`,
-        [newPlayerZillaElo, pWinInc, pLossInc, pDrawInc, pPrevRank, pZilla.id]
-      );
-
-      // Apply ELO, W/L/D & prev_rank snapshot to opponent's Zilla ONLY for real human-vs-human matches
-      let newOppZillaElo: number | null = null;
-      let oWinInc = 0;
-      let oLossInc = 0;
-      let oDrawInc = 0;
-      let oPrevRank = 32;
-      if (!isAI && oZilla && lockedO && oZilla.id !== pZilla.id) {
-        oPrevRank = beforeRanks.get(oZilla.id) ?? 32;
-        oWinInc = outcome === "loss" ? 1 : 0;
-        oLossInc = outcome === "win" ? 1 : 0;
-        oDrawInc = outcome === "draw" ? 1 : 0;
-        newOppZillaElo = Math.max(800, Number(lockedO.elo) + oppZillaDelta);
+        // Apply ELO, W/L/D & prev_rank snapshot to player's Zilla
+        const pPrevRank = beforeRanks.get(pZilla.id) ?? 32;
+        const pWinInc = outcome === "win" ? 1 : 0;
+        const pLossInc = outcome === "loss" ? 1 : 0;
+        const pDrawInc = outcome === "draw" ? 1 : 0;
+        newPlayerZillaElo = Math.max(800, Number(lockedP.elo) + zillaDelta);
         await conn.query(
           `UPDATE districts
            SET elo = ?, wins = wins + ?, losses = losses + ?, draws = draws + ?, prev_rank = ?
            WHERE id = ?`,
-          [newOppZillaElo, oWinInc, oLossInc, oDrawInc, oPrevRank, oZilla.id]
+          [newPlayerZillaElo, pWinInc, pLossInc, pDrawInc, pPrevRank, pZilla.id]
         );
-      }
 
-      // Compute updated ranks in memory from the 1–2 modified rows (saves a second full-table read)
-      afterRows = dRows.map((row) => {
-        if (row.id === pZilla.id) {
-          return {
-            ...row,
-            elo: newPlayerZillaElo,
-            wins: Number(lockedP.wins) + pWinInc,
-            losses: Number(lockedP.losses) + pLossInc,
-            draws: Number(lockedP.draws) + pDrawInc,
-            prev_rank: pPrevRank,
-          };
+        // Apply ELO, W/L/D & prev_rank snapshot to opponent's Zilla ONLY for real human-vs-human matches
+        let newOppZillaElo: number | null = null;
+        let oWinInc = 0;
+        let oLossInc = 0;
+        let oDrawInc = 0;
+        let oPrevRank = 32;
+        if (!isAI && oZilla && lockedO && oZilla.id !== pZilla.id) {
+          oPrevRank = beforeRanks.get(oZilla.id) ?? 32;
+          oWinInc = outcome === "loss" ? 1 : 0;
+          oLossInc = outcome === "win" ? 1 : 0;
+          oDrawInc = outcome === "draw" ? 1 : 0;
+          newOppZillaElo = Math.max(800, Number(lockedO.elo) + oppZillaDelta);
+          await conn.query(
+            `UPDATE districts
+             SET elo = ?, wins = wins + ?, losses = losses + ?, draws = draws + ?, prev_rank = ?
+             WHERE id = ?`,
+            [newOppZillaElo, oWinInc, oLossInc, oDrawInc, oPrevRank, oZilla.id]
+          );
         }
-        if (oZilla && newOppZillaElo !== null && lockedO && row.id === oZilla.id) {
-          return {
-            ...row,
-            elo: newOppZillaElo,
-            wins: Number(lockedO.wins) + oWinInc,
-            losses: Number(lockedO.losses) + oLossInc,
-            draws: Number(lockedO.draws) + oDrawInc,
-            prev_rank: oPrevRank,
-          };
-        }
-        return row;
-      });
-      const { rankMap: afterRanks } = computeRanks(afterRows);
-      newRank = afterRanks.get(pZilla.id) ?? oldRank;
 
-      if (newRank < oldRank) {
-        const passed = beforeSorted.find((z) => (beforeRanks.get(z.id) ?? 0) === newRank);
-        if (passed && passed.id !== pZilla.id) {
-          overtakenName = passed.name;
+        // Compute updated ranks in memory from the 1–2 modified rows (saves a second full-table read)
+        afterRows = dRows.map((row) => {
+          if (row.id === pZilla.id) {
+            return {
+              ...row,
+              elo: newPlayerZillaElo,
+              wins: Number(lockedP.wins) + pWinInc,
+              losses: Number(lockedP.losses) + pLossInc,
+              draws: Number(lockedP.draws) + pDrawInc,
+              prev_rank: pPrevRank,
+            };
+          }
+          if (oZilla && newOppZillaElo !== null && lockedO && row.id === oZilla.id) {
+            return {
+              ...row,
+              elo: newOppZillaElo,
+              wins: Number(lockedO.wins) + oWinInc,
+              losses: Number(lockedO.losses) + oLossInc,
+              draws: Number(lockedO.draws) + oDrawInc,
+              prev_rank: oPrevRank,
+            };
+          }
+          return row;
+        });
+        const { rankMap: afterRanks } = computeRanks(afterRows);
+        newRank = afterRanks.get(pZilla.id) ?? oldRank;
+
+        if (newRank < oldRank) {
+          const passed = beforeSorted.find((z) => (beforeRanks.get(z.id) ?? 0) === newRank);
+          if (passed && passed.id !== pZilla.id) {
+            overtakenName = passed.name;
+          }
         }
       }
 
@@ -384,7 +391,9 @@ export async function POST(req: NextRequest) {
       // Insert real ticker event
       let tickerText: string;
       let tickerType = "match";
-      if (overtakenName) {
+      if (isSameZillaMatch) {
+        tickerText = `🤝 Friendly ${pZilla.name} duel: ${effectivePlayerName} vs ${opponentName} in ${tc}!`;
+      } else if (overtakenName) {
         tickerText = `🚨 ${pZilla.name} just passed ${overtakenName} for #${newRank} after ${effectivePlayerName}'s win!`;
         tickerType = "overtake";
       } else if (outcome === "win" && nextStreak >= 3) {
