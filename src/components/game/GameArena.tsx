@@ -58,6 +58,21 @@ interface LastMovePair extends MoveMeta {
   to: Square;
 }
 
+function stripLeadingEmoji(text: string): string {
+  return text.replace(/^[\p{Extended_Pictographic}\uFE0F\u200D\s]+/u, "").trim();
+}
+
+function formatRelativeTime(ts: number): string {
+  if (!ts) return "";
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 60) return "now";
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h`;
+  return `${Math.floor(diffHr / 24)}d`;
+}
+
 export function GameArena() {
   const {
     hydrated,
@@ -66,6 +81,7 @@ export function GameArena() {
     totalMatches,
     profile,
     rankedZillas,
+    ticker,
     onlineCount,
     lastSyncError,
     updateProfile,
@@ -76,6 +92,7 @@ export function GameArena() {
 
   const playerZilla = getRankedZilla(profile.zillaId);
   const topThreeZillas = useMemo(() => rankedZillas.slice(0, 3), [rankedZillas]);
+  const recentEvents = useMemo(() => ticker.slice(0, 3), [ticker]);
 
   // UI state
   const [phase, setPhase] = useState<GamePhase>("idle");
@@ -1430,7 +1447,7 @@ export function GameArena() {
   const showClocks = phase === "playing" || phase === "ended";
   const boardMaxWidthClass = isPlaying
     ? "max-w-[min(100vw,640px)] lg:max-w-[min(600px,calc(100dvh-210px))]"
-    : "max-w-[min(100vw,560px)] lg:max-w-[min(560px,calc(100dvh-130px))]";
+    : "max-w-[min(100vw,560px)] lg:max-w-[min(600px,calc(100dvh-132px))]";
 
   const renderTimeControlGrid = () => (
     <div className="grid grid-cols-4 gap-1.5">
@@ -1591,8 +1608,10 @@ export function GameArena() {
       {/* Main Content Stage */}
       <main
         className={`flex-1 w-full pt-2 sm:pt-3 ${
-          isPlaying ? "pb-[max(1rem,env(safe-area-inset-bottom))]" : "pb-20"
-        } lg:py-6 flex flex-col`}
+          isPlaying
+            ? "pb-[max(1rem,env(safe-area-inset-bottom))]"
+            : "min-h-[calc(100dvh-3rem)] lg:min-h-0 pb-10 bg-[radial-gradient(ellipse_75%_45%_at_50%_-5%,rgba(34,197,94,0.08)_0%,transparent_70%)]"
+        } lg:py-6 flex flex-col ${desktopView === "play" ? "lg:justify-center" : ""}`}
       >
         {/* DEDICATED DESKTOP MAP VIEW */}
         {desktopView === "map" && (
@@ -1646,7 +1665,7 @@ export function GameArena() {
 
         {/* ARENA / PLAY VIEW (Desktop: desktopView === "play"; Mobile: mobileTab === "arena") */}
         <div
-          className={`grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] xl:grid-cols-[minmax(0,1fr)_380px] gap-4 lg:gap-8 items-center w-full max-w-[1100px] mx-auto px-0 sm:px-4 lg:px-6 ${
+          className={`grid-cols-1 lg:grid-cols-[minmax(0,1fr)_400px] xl:grid-cols-[minmax(0,1fr)_420px] gap-4 lg:gap-8 items-center w-full max-w-[1160px] mx-auto px-0 sm:px-4 lg:px-6 ${
             desktopView === "play" ? "lg:grid" : "lg:hidden"
           } ${mobileTab === "arena" ? "grid" : "hidden"}`}
         >
@@ -1720,76 +1739,219 @@ export function GameArena() {
               </button>
             )}
 
-            {/* MOBILE LOBBY CARD (below unobstructed board) */}
+            {/* MOBILE LOBBY CARDS (below unobstructed board; pushes footer below the fold) */}
             {phase === "idle" && (
-              <div className="mx-3 sm:mx-0 mt-3 rounded-2xl bg-[#191B1F] border border-white/[0.08] p-4 space-y-3.5 lg:hidden">
-                {pendingChallenge ? (
-                  <div className="space-y-3 text-center">
-                    <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#22C55E]/15 text-[#4ADE80] text-[10px] font-bold uppercase tracking-wider">
-                      <Link2 className="w-3 h-3" /> 1v1 Challenge Invite
-                    </div>
-                    <div>
-                      <h2 className="text-base font-bold text-white leading-tight">
-                        {pendingChallenge.hostName} challenged you!
-                      </h2>
-                      <p className="text-xs text-[#9096A2] mt-1">
-                        {pendingChallenge.hostZillaName} ({pendingChallenge.hostElo}) · {pendingChallenge.timeControl}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => acceptFriendChallenge(pendingChallenge.roomId)}
-                      className="btn-chess-primary w-full py-3 rounded-xl font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
-                    >
-                      <Swords className="w-4 h-4" />
-                      Accept Challenge
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPendingChallenge(null);
-                        clearChallengeFromUrl();
-                      }}
-                      className="btn-chess-secondary w-full py-2.5 rounded-xl text-xs font-semibold text-[#9096A2] cursor-pointer"
-                    >
-                      Dismiss
-                    </button>
-                  </div>
-                ) : (
-                  <>
-                    {challengeNotice && (
-                      <div className="px-3 py-2 rounded-lg bg-[#EF4444]/14 border border-[#EF4444]/30 text-[11px] font-medium text-[#FCA5A5]">
-                        {challengeNotice}
+              <>
+                <div className="mx-3 sm:mx-0 mt-3 rounded-2xl bg-[#191B1F] border border-white/[0.08] p-4 space-y-3.5 lg:hidden">
+                  {pendingChallenge ? (
+                    <div className="space-y-3 text-center">
+                      <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#22C55E]/15 text-[#4ADE80] text-[10px] font-bold uppercase tracking-wider">
+                        <Link2 className="w-3 h-3" /> 1v1 Challenge Invite
                       </div>
-                    )}
-                    {renderTimeControlGrid()}
-                    <button
-                      type="button"
-                      onClick={() => startMatchmaking(queueTc)}
-                      className="btn-chess-primary w-full py-3.5 rounded-xl font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
-                    >
-                      <Swords className="w-4 h-4" />
-                      Play {queueTc} for {playerZilla.name}
-                    </button>
-                    <div className="flex items-center justify-between text-xs pt-0.5">
+                      <div>
+                        <h2 className="text-base font-bold text-white leading-tight">
+                          {pendingChallenge.hostName} challenged you!
+                        </h2>
+                        <p className="text-xs text-[#9096A2] mt-1">
+                          {pendingChallenge.hostZillaName} ({pendingChallenge.hostElo}) · {pendingChallenge.timeControl}
+                        </p>
+                      </div>
                       <button
                         type="button"
-                        onClick={handleCopyChallenge}
-                        className="font-semibold text-[#F5F6F8] hover:text-[#4ADE80] transition-colors cursor-pointer"
+                        onClick={() => acceptFriendChallenge(pendingChallenge.roomId)}
+                        className="btn-chess-primary w-full py-3 rounded-xl font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
                       >
-                        {copiedChallenge ? "Link Copied!" : "Challenge a Friend →"}
+                        <Swords className="w-4 h-4" />
+                        Accept Challenge
                       </button>
-                      <span
-                        className="inline-flex items-center gap-1.5 text-[11px] text-[#9096A2]"
-                        title={dbConnected ? `Connected to live MySQL (${totalMatches} matches played)` : "Local mode"}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPendingChallenge(null);
+                          clearChallengeFromUrl();
+                        }}
+                        className="btn-chess-secondary w-full py-2.5 rounded-xl text-xs font-semibold text-[#9096A2] cursor-pointer"
                       >
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E]" />
-                        <span className="font-mono">{onlineCount}</span> online
+                        Dismiss
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      {challengeNotice && (
+                        <div className="px-3 py-2 rounded-lg bg-[#EF4444]/14 border border-[#EF4444]/30 text-[11px] font-medium text-[#FCA5A5]">
+                          {challengeNotice}
+                        </div>
+                      )}
+                      {renderTimeControlGrid()}
+                      <button
+                        type="button"
+                        onClick={() => startMatchmaking(queueTc)}
+                        className="btn-chess-primary w-full py-3.5 rounded-xl font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        <Swords className="w-4 h-4" />
+                        Play {queueTc} for {playerZilla.name}
+                      </button>
+                      <div className="flex items-center justify-between text-xs pt-0.5">
+                        <button
+                          type="button"
+                          onClick={handleCopyChallenge}
+                          className="font-semibold text-[#F5F6F8] hover:text-[#4ADE80] transition-colors cursor-pointer"
+                        >
+                          {copiedChallenge ? "Link Copied!" : "Challenge a Friend →"}
+                        </button>
+                        <span
+                          className="inline-flex items-center gap-1.5 text-[11px] text-[#9096A2]"
+                          title={dbConnected ? `Connected to live MySQL (${totalMatches} matches played)` : "Local mode"}
+                        >
+                          <span className="relative flex h-2 w-2">
+                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#22C55E] opacity-60" />
+                            <span className="relative inline-flex rounded-full h-2 w-2 bg-[#22C55E]" />
+                          </span>
+                          <span className="font-mono">{onlineCount}</span> online
+                        </span>
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                {/* Card A: Your District & Top 3 */}
+                <div className="mx-3 sm:mx-0 mt-3 rounded-2xl bg-[#191B1F] border border-white/[0.08] p-4 space-y-3.5 lg:hidden">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-baseline gap-1.5 min-w-0">
+                      <span className="font-bold text-sm text-white truncate">{playerZilla.name}</span>
+                      <span className="font-bangla text-xs text-[#9096A2] truncate">{playerZilla.bnName}</span>
+                      <span className="font-mono text-xs font-bold text-[#F5B731] shrink-0">
+                        #{playerZilla.rank}
                       </span>
                     </div>
-                  </>
-                )}
-              </div>
+                    <button
+                      type="button"
+                      onClick={() => setMobileTab("map")}
+                      className="text-xs font-semibold text-[#4ADE80] hover:underline shrink-0 cursor-pointer"
+                    >
+                      View Map →
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 rounded-xl bg-[#131518] border border-white/[0.06] px-3 py-2.5 text-center">
+                    <div>
+                      <div className="text-[10px] uppercase tracking-wider text-[#9096A2]">Zilla ELO</div>
+                      <div className="font-mono text-sm font-bold text-[#4ADE80] mt-0.5 tabular-nums">
+                        {playerZilla.elo}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] uppercase tracking-wider text-[#9096A2]">Record</div>
+                      <div className="font-mono text-sm font-bold text-white mt-0.5 tabular-nums">
+                        {profile.wins}-{profile.losses}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] uppercase tracking-wider text-[#9096A2]">Today</div>
+                      <div
+                        className={`font-mono text-sm font-bold mt-0.5 tabular-nums ${
+                          profile.todayZillaElo > 0
+                            ? "text-[#4ADE80]"
+                            : profile.todayZillaElo < 0
+                              ? "text-[#F87171]"
+                              : "text-[#9096A2]"
+                        }`}
+                      >
+                        {profile.todayZillaElo >= 0 ? `+${profile.todayZillaElo}` : profile.todayZillaElo}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="border-t border-white/[0.08] pt-3 space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-[#9096A2]">Top 3 Zillas</span>
+                      <button
+                        type="button"
+                        onClick={() => setMobileTab("leaderboard")}
+                        className="font-semibold text-[#4ADE80] hover:underline cursor-pointer"
+                      >
+                        All 64 →
+                      </button>
+                    </div>
+                    <div className="space-y-1">
+                      {topThreeZillas.map((z, idx) => {
+                        const isHome = z.id === playerZilla.id;
+                        return (
+                          <div
+                            key={z.id}
+                            className={`flex items-center justify-between py-1.5 px-2.5 rounded-lg text-xs ${
+                              isHome ? "bg-[#F5B731]/10" : ""
+                            }`}
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span
+                                className={`font-mono font-bold w-5 shrink-0 ${
+                                  idx === 0 ? "text-[#F5B731]" : "text-[#9096A2]"
+                                }`}
+                              >
+                                #{z.rank}
+                              </span>
+                              <span className="font-semibold text-white truncate">{z.name}</span>
+                              <span className="font-bangla text-[11px] text-[#9096A2] truncate">
+                                {z.bnName}
+                              </span>
+                            </div>
+                            <span className="font-mono font-bold text-[#4ADE80] shrink-0 tabular-nums">
+                              {z.elo}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Card B: Live Activity */}
+                <div className="mx-3 sm:mx-0 mt-3 rounded-2xl bg-[#191B1F] border border-white/[0.08] p-4 space-y-2.5 lg:hidden">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-[#9096A2]">
+                      <span className="relative flex h-2 w-2">
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#22C55E] opacity-60" />
+                        <span className="relative inline-flex rounded-full h-2 w-2 bg-[#22C55E]" />
+                      </span>
+                      Live Activity
+                    </span>
+                    <span className="font-mono text-[11px] text-[#6B7280]">
+                      {totalMatches > 0 ? `${totalMatches.toLocaleString()} matches` : "64 Zillas"}
+                    </span>
+                  </div>
+                  {recentEvents.length > 0 ? (
+                    <div className="divide-y divide-white/[0.05]">
+                      {recentEvents.map((ev) => {
+                        const dotColor =
+                          ev.type === "overtake" || ev.type === "streak"
+                            ? "bg-[#F5B731]"
+                            : ev.type === "match"
+                              ? "bg-[#4ADE80]"
+                              : "bg-[#9096A2]";
+                        const rel = formatRelativeTime(ev.timestamp);
+                        return (
+                          <div key={ev.id} className="flex items-center gap-2 py-2 first:pt-0.5 last:pb-0.5">
+                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotColor}`} />
+                            <span className="font-bangla text-[11px] text-[#D1D5DB] leading-snug line-clamp-1 flex-1 min-w-0">
+                              {stripLeadingEmoji(ev.text)}
+                            </span>
+                            {rel && (
+                              <span className="font-mono text-[10px] text-[#6B7280] shrink-0">
+                                {rel}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-[#9096A2]">
+                      64 districts open — play the first match for your Zilla.
+                    </p>
+                  )}
+                </div>
+              </>
             )}
 
             {/* MOBILE IN-GAME & POST-GAME CONTROLS */}
@@ -1938,7 +2100,10 @@ export function GameArena() {
                           className="inline-flex items-center gap-1.5 text-xs text-[#9096A2]"
                           title={dbConnected ? `Connected to live MySQL (${totalMatches} matches played)` : "Local mode"}
                         >
-                          <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E]" />
+                          <span className="relative flex h-2 w-2">
+                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#22C55E] opacity-60" />
+                            <span className="relative inline-flex rounded-full h-2 w-2 bg-[#22C55E]" />
+                          </span>
                           <span className="font-mono">{onlineCount}</span> online
                         </span>
                       </div>
@@ -1948,6 +2113,36 @@ export function GameArena() {
                       <p className="font-bangla text-xs text-[#9096A2] mt-1">
                         ৬৪ ঘর, ৬৪ জেলা — every match moves your district.
                       </p>
+                    </div>
+
+                    {/* Compact 3-Column District Pulse Inset Strip */}
+                    <div className="grid grid-cols-3 gap-2 rounded-xl bg-[#131518] border border-white/[0.06] px-3 py-2.5 text-center">
+                      <div>
+                        <div className="text-[10px] uppercase tracking-wider text-[#9096A2]">Zilla ELO</div>
+                        <div className="font-mono text-sm font-bold text-[#4ADE80] mt-0.5 tabular-nums">
+                          {playerZilla.elo}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] uppercase tracking-wider text-[#9096A2]">Your ELO</div>
+                        <div className="font-mono text-sm font-bold text-white mt-0.5 tabular-nums">
+                          {profile.personalElo}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] uppercase tracking-wider text-[#9096A2]">Today</div>
+                        <div
+                          className={`font-mono text-sm font-bold mt-0.5 tabular-nums ${
+                            profile.todayZillaElo > 0
+                              ? "text-[#4ADE80]"
+                              : profile.todayZillaElo < 0
+                                ? "text-[#F87171]"
+                                : "text-[#9096A2]"
+                          }`}
+                        >
+                          {profile.todayZillaElo >= 0 ? `+${profile.todayZillaElo}` : profile.todayZillaElo}
+                        </div>
+                      </div>
                     </div>
 
                     {challengeNotice && (
@@ -2028,13 +2223,56 @@ export function GameArena() {
                                   {z.bnName}
                                 </span>
                               </div>
-                              <span className="font-mono font-bold text-[#4ADE80] shrink-0">
+                              <span className="font-mono font-bold text-[#4ADE80] shrink-0 tabular-nums">
                                 {z.elo}
                               </span>
                             </div>
                           );
                         })}
                       </div>
+                    </div>
+
+                    {/* Quiet Live Activity Feed */}
+                    <div className="pt-3.5 border-t border-white/[0.08] space-y-2">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-[#9096A2]">
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E]" />
+                          Live Activity
+                        </span>
+                        <span className="font-mono text-[11px] text-[#6B7280]">
+                          {totalMatches > 0 ? `${totalMatches.toLocaleString()} matches` : "64 Zillas"}
+                        </span>
+                      </div>
+                      {recentEvents.length > 0 ? (
+                        <div className="space-y-1.5">
+                          {recentEvents.slice(0, 2).map((ev) => {
+                            const dotColor =
+                              ev.type === "overtake" || ev.type === "streak"
+                                ? "bg-[#F5B731]"
+                                : ev.type === "match"
+                                  ? "bg-[#4ADE80]"
+                                  : "bg-[#9096A2]";
+                            const rel = formatRelativeTime(ev.timestamp);
+                            return (
+                              <div key={ev.id} className="flex items-center gap-2">
+                                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotColor}`} />
+                                <span className="font-bangla text-[11px] text-[#D1D5DB] leading-snug line-clamp-1 flex-1 min-w-0">
+                                  {stripLeadingEmoji(ev.text)}
+                                </span>
+                                {rel && (
+                                  <span className="font-mono text-[10px] text-[#6B7280] shrink-0">
+                                    {rel}
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <p className="text-[11px] text-[#9096A2]">
+                          64 districts open — play the first match for your Zilla.
+                        </p>
+                      )}
                     </div>
                   </>
                 )
@@ -2173,7 +2411,7 @@ export function GameArena() {
 
       {/* Subtle Footer (hidden during active play) */}
       {!isPlaying && (
-        <footer className="bg-[#111215] border-t border-white/[0.06] px-4 pt-3 pb-[calc(4.5rem+env(safe-area-inset-bottom))] lg:py-3.5 text-[11px] text-[#6B7280]">
+        <footer className="bg-[#111215] border-t border-white/[0.06] px-4 pt-3 pb-[calc(4.75rem+env(safe-area-inset-bottom))] lg:py-4 text-[11px] text-[#6B7280]">
           <div className="max-w-[1140px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
             <div className="text-center sm:text-left">
               Built by <span className="font-semibold text-[#9096A2]">Sanzid Sahil</span> · Dabaru{" "}
