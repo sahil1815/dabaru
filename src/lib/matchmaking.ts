@@ -383,10 +383,8 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
     this.callbacks = callbacks;
     this.stopPolling();
     const onlineCount = options.onlineCount ?? 1;
-    const hasOtherPlayersOnline = onlineCount >= 2;
-    const queueWindowMs = hasOtherPlayersOnline
-      ? 12_000
-      : 5200 + Math.floor(Math.random() * 600);
+    const seekStartedAt = Date.now();
+    const initialWindowMs = onlineCount >= 2 ? 12_000 : 5_500;
 
     return new Promise((resolve, reject) => {
       if (signal.aborted) {
@@ -397,10 +395,15 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
       let settled = false;
       let waitingRoomId: string | null = null;
       let queuePoll: number | null = null;
+      let aiFallbackTimer: number | null = null;
       const timers: number[] = [];
 
       const cleanupTimers = () => {
         timers.forEach((t) => window.clearTimeout(t));
+        if (aiFallbackTimer !== null) {
+          window.clearTimeout(aiFallbackTimer);
+          aiFallbackTimer = null;
+        }
         if (queuePoll !== null) window.clearInterval(queuePoll);
         signal.removeEventListener("abort", onAbort);
       };
@@ -410,6 +413,34 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
           this.cancelRoom(waitingRoomId, player.id);
           waitingRoomId = null;
         }
+      };
+
+      const scheduleAiFallback = (totalWindowMs: number) => {
+        if (aiFallbackTimer !== null) {
+          window.clearTimeout(aiFallbackTimer);
+          aiFallbackTimer = null;
+        }
+        const remainingMs = Math.max(500, totalWindowMs - (Date.now() - seekStartedAt));
+        aiFallbackTimer = window.setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          cleanupTimers();
+          cancelWaiting();
+          const rival = pickRivalForMatch(
+            player.zillaId,
+            options.aiRating ?? INITIAL_AI_RATING
+          );
+          this.activeRoomId = `ai-${rival.id}`;
+          this.activePlayerId = player.id;
+          resolve({
+            roomId: `ai-${rival.id}`,
+            playerColor: Math.random() < 0.52 ? "w" : "b",
+            timeControl,
+            opponent: rival,
+            isHuman: false,
+            matchMode: "ai",
+          });
+        }, remainingMs);
       };
 
       const onAbort = () => {
@@ -422,7 +453,7 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
 
       signal.addEventListener("abort", onAbort, { once: true });
 
-    const { min: minElo, max: maxElo } = getQueueEloRange(player.elo, MAX_QUEUE_ELO_DIFF);
+      const { min: minElo, max: maxElo } = getQueueEloRange(player.elo, MAX_QUEUE_ELO_DIFF);
 
       callbacks.onStatus?.(
         `Searching ${timeControl} players rated ${minElo}–${maxElo} ELO (±${MAX_QUEUE_ELO_DIFF})...`
@@ -432,36 +463,7 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
           if (!settled) callbacks.onStatus?.(`Matching closest skill rating near ${player.elo} ELO...`);
         }, 2200)
       );
-      if (hasOtherPlayersOnline) {
-        timers.push(
-          window.setTimeout(() => {
-            if (!settled) {
-              callbacks.onStatus?.(
-                `${onlineCount} online — searching for a fair match (${minElo}–${maxElo} ELO)...`
-              );
-            }
-          }, 5500)
-        );
-        timers.push(
-          window.setTimeout(() => {
-            if (!settled) {
-              callbacks.onStatus?.(
-                `No human in ${minElo}–${maxElo} ELO yet — final check...`
-              );
-            }
-          }, 9200)
-        );
-      } else {
-        timers.push(
-          window.setTimeout(() => {
-            if (!settled) {
-              callbacks.onStatus?.(
-                `No rival in ${minElo}–${maxElo} ELO — pairing calibrated AI...`
-              );
-            }
-          }, 3600)
-        );
-      }
+      scheduleAiFallback(initialWindowMs);
 
       fetch("/api/matchmaking", {
         method: "POST",
@@ -485,6 +487,9 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
                   roomId?: string;
                   playerColor?: Color;
                   opponent?: PlayerSummary;
+                  onlineCount?: number;
+                  playingCount?: number;
+                  searchingCount?: number;
                 }
               | null
           ) => {
@@ -505,6 +510,51 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
             }
             if (data.status === "waiting" && data.roomId) {
               waitingRoomId = data.roomId;
+              const liveOnline = Math.max(onlineCount, Number(data.onlineCount ?? 1));
+              const livePlaying = Number(data.playingCount ?? 0);
+              const liveSearching = Number(data.searchingCount ?? 0);
+              const targetWindowMs =
+                liveSearching >= 2 || liveOnline >= 2 || livePlaying >= 1
+                  ? 12_000
+                  : 5_500;
+              scheduleAiFallback(targetWindowMs);
+
+              const elapsedMs = Date.now() - seekStartedAt;
+              if (targetWindowMs >= 12_000) {
+                if (elapsedMs < 5_500) {
+                  timers.push(
+                    window.setTimeout(() => {
+                      if (!settled) {
+                        callbacks.onStatus?.(
+                          `${liveOnline} online — searching rival Zillas (${minElo}–${maxElo} ELO)...`
+                        );
+                      }
+                    }, 5_500 - elapsedMs)
+                  );
+                }
+                if (elapsedMs < 9_500) {
+                  timers.push(
+                    window.setTimeout(() => {
+                      if (!settled) {
+                        callbacks.onStatus?.(
+                          `No rival in ${minElo}–${maxElo} ELO yet — final check...`
+                        );
+                      }
+                    }, 9_500 - elapsedMs)
+                  );
+                }
+              } else if (elapsedMs < 3_600) {
+                timers.push(
+                  window.setTimeout(() => {
+                    if (!settled) {
+                      callbacks.onStatus?.(
+                        `No rival in ${minElo}–${maxElo} ELO — pairing calibrated AI...`
+                      );
+                    }
+                  }, 3_600 - elapsedMs)
+                );
+              }
+
               queuePoll = window.setInterval(async () => {
                 if (settled || !waitingRoomId) return;
                 try {
@@ -537,36 +587,13 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
                 } catch {
                   // ignore poll blip
                 }
-              }, 1100);
+              }, 700);
             }
           }
         )
         .catch(() => {
-          // fall back seamlessly below
+          // fall back seamlessly via scheduled aiFallbackTimer
         });
-
-      timers.push(
-        window.setTimeout(() => {
-          if (settled) return;
-          settled = true;
-          cleanupTimers();
-          cancelWaiting();
-          const rival = pickRivalForMatch(
-            player.zillaId,
-            options.aiRating ?? INITIAL_AI_RATING
-          );
-          this.activeRoomId = `ai-${rival.id}`;
-          this.activePlayerId = player.id;
-          resolve({
-            roomId: `ai-${rival.id}`,
-            playerColor: Math.random() < 0.52 ? "w" : "b",
-            timeControl,
-            opponent: rival,
-            isHuman: false,
-            matchMode: "ai",
-          });
-        }, queueWindowMs)
-      );
     });
   }
 

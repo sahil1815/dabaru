@@ -56,6 +56,28 @@ interface StoredReaction {
 
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
+async function getLiveQueueActivity(
+  pool: Pool
+): Promise<{ onlineCount: number; playingCount: number; searchingCount: number }> {
+  try {
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT
+         COUNT(*) AS online_cnt,
+         SUM(CASE WHEN activity = 'playing' THEN 1 ELSE 0 END) AS playing_cnt,
+         SUM(CASE WHEN activity = 'searching' THEN 1 ELSE 0 END) AS searching_cnt
+       FROM active_sessions
+       WHERE last_seen >= (NOW() - INTERVAL 90 SECOND)`
+    );
+    return {
+      onlineCount: Math.max(1, Number(rows[0]?.online_cnt ?? 1)),
+      playingCount: Number(rows[0]?.playing_cnt ?? 0),
+      searchingCount: Number(rows[0]?.searching_cnt ?? 0),
+    };
+  } catch {
+    return { onlineCount: 1, playingCount: 0, searchingCount: 0 };
+  }
+}
+
 function makeRoomId(len = 6): string {
   let out = "";
   for (let i = 0; i < len; i++) {
@@ -128,7 +150,7 @@ async function tryPairWaitingQueueRoom(
   const myElo = clampPlayerElo(Number(currentRoom.host_elo));
   const { min: minElo, max: maxElo } = getQueueEloRange(myElo, MAX_QUEUE_ELO_DIFF);
 
-  // Fast read to see if a compatible waiting queue room exists before opening a transaction
+  // Strictly pair rival Zillas only within ±100 ELO
   const [candidates] = await pool.query<RowDataPacket[]>(
     `SELECT room_id FROM live_rooms
      WHERE room_id <> ?
@@ -138,7 +160,7 @@ async function tryPairWaitingQueueRoom(
        AND host_id <> ?
        AND host_zilla_id <> ?
        AND host_elo BETWEEN ? AND ?
-       AND updated_at >= (NOW() - INTERVAL 20 SECOND)
+       AND updated_at >= (NOW() - INTERVAL 12 SECOND)
      ORDER BY ABS(host_elo - ?) ASC, updated_at ASC
      LIMIT 1`,
     [
@@ -256,6 +278,7 @@ export async function POST(req: NextRequest) {
           "DELETE FROM live_rooms WHERE host_id = ? AND mode = 'queue' AND status = 'waiting'",
           [playerId]
         );
+        // Strictly pair rival Zillas only within ±100 ELO
         const [waiting] = await conn.query<RoomRow[]>(
           `SELECT * FROM live_rooms
            WHERE status = 'waiting'
@@ -264,7 +287,7 @@ export async function POST(req: NextRequest) {
              AND host_id <> ?
              AND host_zilla_id <> ?
              AND host_elo BETWEEN ? AND ?
-             AND updated_at >= (NOW() - INTERVAL 20 SECOND)
+             AND updated_at >= (NOW() - INTERVAL 12 SECOND)
            ORDER BY ABS(host_elo - ?) ASC, updated_at ASC
            LIMIT 1 FOR UPDATE`,
           [tc, playerId, zillaId, minElo, maxElo, elo]
@@ -312,6 +335,7 @@ export async function POST(req: NextRequest) {
           [roomId, tc, playerId, nickname, zillaId, elo, hostColor, initMs, initMs]
         );
         await conn.commit();
+        const activity = await getLiveQueueActivity(pool);
         return NextResponse.json({
           ok: true,
           status: "waiting",
@@ -320,6 +344,9 @@ export async function POST(req: NextRequest) {
           timeControl: tc,
           elo,
           eloRange: { min: minElo, max: maxElo },
+          onlineCount: activity.onlineCount,
+          playingCount: activity.playingCount,
+          searchingCount: activity.searchingCount,
         });
       } catch (err) {
         await conn.rollback();

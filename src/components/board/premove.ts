@@ -1,30 +1,111 @@
-import { Chess, type Color, type Square } from "chess.js";
+import { Chess, type Color, type PieceSymbol, type Square } from "chess.js";
 
 const FILES = ["a", "b", "c", "d", "e", "f", "g", "h"] as const;
 
-function toSquare(fileIdx: number, rankIdx: number): Square | null {
-  if (fileIdx < 0 || fileIdx > 7 || rankIdx < 0 || rankIdx > 7) return null;
-  return `${FILES[fileIdx]}${rankIdx + 1}` as Square;
+export const MAX_PREMOVES = 8;
+
+export interface PremoveItem {
+  from: Square;
+  to: Square;
+  promotion?: Exclude<PieceSymbol, "k" | "p">;
+}
+
+export type VirtualBoardCell = { type: PieceSymbol; color: Color } | null;
+
+function toSquare(fileIdx: number, chessRank: number): Square | null {
+  if (fileIdx < 0 || fileIdx > 7 || chessRank < 0 || chessRank > 7) return null;
+  return `${FILES[fileIdx]}${chessRank + 1}` as Square;
+}
+
+/**
+ * Converts algebraic square ("a8".."h1") to `chess.board()` coordinates
+ * where `rankIdx = 0` is rank 8 and `rankIdx = 7` is rank 1.
+ */
+function squareToBoardCoords(sq: Square): { rankIdx: number; fileIdx: number } {
+  const fileIdx = sq.charCodeAt(0) - 97; // a=0..h=7
+  const rankIdx = 8 - parseInt(sq[1], 10); // 8=0..1=7
+  return { rankIdx, fileIdx };
+}
+
+/**
+ * Projects a sequence of queued premoves onto a cloned `chess.board()` grid
+ * so subsequent premoves can be selected/dragged from their future positions.
+ * Handles virtual castling rook transfer and virtual pawn promotion.
+ */
+export function applyPremovesToBoard(
+  baseBoard: Array<Array<{ type: PieceSymbol; color: Color } | null>>,
+  premoves: PremoveItem[]
+): VirtualBoardCell[][] {
+  const grid: VirtualBoardCell[][] = baseBoard.map((row) =>
+    row.map((cell) => (cell ? { type: cell.type, color: cell.color } : null))
+  );
+
+  for (const pm of premoves) {
+    const f = squareToBoardCoords(pm.from);
+    const t = squareToBoardCoords(pm.to);
+    const src = grid[f.rankIdx]?.[f.fileIdx];
+    if (!src) continue;
+
+    // Virtual castling rook transfer
+    if (src.type === "k") {
+      if (src.color === "w" && pm.from === "e1" && pm.to === "g1") {
+        const rook = grid[7][7];
+        if (rook && rook.color === "w" && rook.type === "r") {
+          grid[7][5] = rook;
+          grid[7][7] = null;
+        }
+      } else if (src.color === "w" && pm.from === "e1" && pm.to === "c1") {
+        const rook = grid[7][0];
+        if (rook && rook.color === "w" && rook.type === "r") {
+          grid[7][3] = rook;
+          grid[7][0] = null;
+        }
+      } else if (src.color === "b" && pm.from === "e8" && pm.to === "g8") {
+        const rook = grid[0][7];
+        if (rook && rook.color === "b" && rook.type === "r") {
+          grid[0][5] = rook;
+          grid[0][7] = null;
+        }
+      } else if (src.color === "b" && pm.from === "e8" && pm.to === "c8") {
+        const rook = grid[0][0];
+        if (rook && rook.color === "b" && rook.type === "r") {
+          grid[0][3] = rook;
+          grid[0][0] = null;
+        }
+      }
+    }
+
+    // Virtual pawn promotion
+    const isPromotion =
+      src.type === "p" &&
+      ((src.color === "w" && pm.to[1] === "8") || (src.color === "b" && pm.to[1] === "1"));
+
+    const movedPiece: { type: PieceSymbol; color: Color } = isPromotion
+      ? { type: pm.promotion ?? "q", color: src.color }
+      : { type: src.type, color: src.color };
+
+    grid[f.rankIdx][f.fileIdx] = null;
+    grid[t.rankIdx][t.fileIdx] = movedPiece;
+  }
+
+  return grid;
 }
 
 /**
  * Computes all geometrically valid Chess.com-style premove destination squares
- * for a player's own piece (ignoring intervening blockers and checks, allowing
- * premove recaptures onto any square except `from`).
+ * from a virtual or real `chess.board()` grid (ignoring intervening blockers
+ * and checks, allowing premove recaptures onto any square except `from`).
  */
-export function getPremoveTargets(fen: string, from: Square, playerColor: Color): Square[] {
-  let chess: Chess;
-  try {
-    chess = new Chess(fen);
-  } catch {
-    return [];
-  }
-
-  const piece = chess.get(from);
+export function getPremoveTargetsFromBoard(
+  board: VirtualBoardCell[][],
+  from: Square,
+  playerColor: Color
+): Square[] {
+  const { rankIdx, fileIdx } = squareToBoardCoords(from);
+  const piece = board[rankIdx]?.[fileIdx];
   if (!piece || piece.color !== playerColor) return [];
 
-  const fileIdx = from.charCodeAt(0) - 97; // a=0..h=7
-  const rankIdx = parseInt(from[1], 10) - 1; // 1=0..8=7
+  const chessRank = 7 - rankIdx; // 0=rank 1..7=rank 8
   const targets = new Set<Square>();
 
   const add = (f: number, r: number) => {
@@ -35,7 +116,7 @@ export function getPremoveTargets(fen: string, from: Square, playerColor: Color)
   const addRay = (df: number, dr: number) => {
     for (let step = 1; step < 8; step++) {
       const f = fileIdx + df * step;
-      const r = rankIdx + dr * step;
+      const r = chessRank + dr * step;
       if (f < 0 || f > 7 || r < 0 || r > 7) break;
       add(f, r);
     }
@@ -45,12 +126,12 @@ export function getPremoveTargets(fen: string, from: Square, playerColor: Color)
     case "p": {
       const dir = playerColor === "w" ? 1 : -1;
       const startRank = playerColor === "w" ? 1 : 6;
-      add(fileIdx, rankIdx + dir);
-      if (rankIdx === startRank) {
-        add(fileIdx, rankIdx + dir * 2);
+      add(fileIdx, chessRank + dir);
+      if (chessRank === startRank) {
+        add(fileIdx, chessRank + dir * 2);
       }
-      add(fileIdx - 1, rankIdx + dir);
-      add(fileIdx + 1, rankIdx + dir);
+      add(fileIdx - 1, chessRank + dir);
+      add(fileIdx + 1, chessRank + dir);
       break;
     }
 
@@ -60,7 +141,7 @@ export function getPremoveTargets(fen: string, from: Square, playerColor: Color)
         [1, -2], [1, 2], [2, -1], [2, 1],
       ];
       for (const [df, dr] of jumps) {
-        add(fileIdx + df, rankIdx + dr);
+        add(fileIdx + df, chessRank + dr);
       }
       break;
     }
@@ -96,7 +177,7 @@ export function getPremoveTargets(fen: string, from: Square, playerColor: Color)
     case "k": {
       for (let df = -1; df <= 1; df++) {
         for (let dr = -1; dr <= 1; dr++) {
-          if (df !== 0 || dr !== 0) add(fileIdx + df, rankIdx + dr);
+          if (df !== 0 || dr !== 0) add(fileIdx + df, chessRank + dr);
         }
       }
       if (playerColor === "w" && from === "e1") {
@@ -111,4 +192,19 @@ export function getPremoveTargets(fen: string, from: Square, playerColor: Color)
   }
 
   return Array.from(targets);
+}
+
+/**
+ * Computes all geometrically valid Chess.com-style premove destination squares
+ * for a player's own piece (ignoring intervening blockers and checks, allowing
+ * premove recaptures onto any square except `from`).
+ */
+export function getPremoveTargets(fen: string, from: Square, playerColor: Color): Square[] {
+  let chess: Chess;
+  try {
+    chess = new Chess(fen);
+  } catch {
+    return [];
+  }
+  return getPremoveTargetsFromBoard(chess.board(), from, playerColor);
 }

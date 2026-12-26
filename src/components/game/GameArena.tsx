@@ -24,6 +24,7 @@ import {
   Check,
 } from "lucide-react";
 import { ChessBoard, type KingOutcomeBadges, type MoveMeta } from "@/components/board/ChessBoard";
+import { MAX_PREMOVES, type PremoveItem } from "@/components/board/premove";
 import { EvalBar } from "@/components/board/EvalBar";
 import { BangladeshMap } from "@/components/map/BangladeshMap";
 import { ZillaLeaderboard } from "@/components/map/ZillaLeaderboard";
@@ -264,18 +265,31 @@ export function GameArena() {
   const confirmResignTimerRef = useRef<number | null>(null);
   const [abortCountdownSec, setAbortCountdownSec] = useState<number | null>(null);
 
-  // Chess.com-style Premove state
-  const [premove, setPremove] = useState<{ from: Square; to: Square } | null>(null);
-  const premoveRef = useRef<{ from: Square; to: Square } | null>(null);
+  // Chess.com-style Multi-Premove Queue state
+  const [premoves, setPremoves] = useState<PremoveItem[]>([]);
+  const premovesRef = useRef<PremoveItem[]>([]);
   const handlePlayerMoveRef = useRef<
     (from: Square, to: Square, promotion?: Exclude<PieceSymbol, "k" | "p">, isPremove?: boolean) => boolean
   >(() => false);
   const executeQueuedPremoveRef = useRef<() => void>(() => {});
 
-  const updatePremove = useCallback((next: { from: Square; to: Square } | null) => {
-    premoveRef.current = next;
-    setPremove(next);
+  const updatePremoves = useCallback((next: PremoveItem[]) => {
+    premovesRef.current = next;
+    setPremoves(next);
   }, []);
+
+  const enqueuePremove = useCallback(
+    (move: PremoveItem) => {
+      if (premovesRef.current.length >= MAX_PREMOVES) return;
+      updatePremoves([...premovesRef.current, move]);
+    },
+    [updatePremoves]
+  );
+
+  const clearPremoves = useCallback(() => {
+    if (premovesRef.current.length === 0) return;
+    updatePremoves([]);
+  }, [updatePremoves]);
 
   // Live refs so polling callbacks & clock loops NEVER read stale React closures
   const roomIdRef = useRef<string | null>(null);
@@ -404,7 +418,7 @@ export function GameArena() {
         confirmResignTimerRef.current = null;
       }
       setConfirmResign(false);
-      updatePremove(null);
+      updatePremoves([]);
       setAiThinking(false);
       setAbortCountdownSec(null);
       oppZeroSinceRef.current = null;
@@ -426,7 +440,7 @@ export function GameArena() {
       }
       showToast(reason);
     },
-    [showToast, updatePremove]
+    [showToast, updatePremoves]
   );
 
   useEffect(() => {
@@ -447,7 +461,7 @@ export function GameArena() {
         confirmResignTimerRef.current = null;
       }
       setConfirmResign(false);
-      updatePremove(null);
+      updatePremoves([]);
       setAiThinking(false);
       setAbortCountdownSec(null);
       oppZeroSinceRef.current = null;
@@ -783,7 +797,7 @@ export function GameArena() {
         confirmResignTimerRef.current = null;
       }
       setConfirmResign(false);
-      updatePremove(null);
+      updatePremoves([]);
 
       if (!params.isHuman) {
         matchmakingProvider.cleanup();
@@ -840,7 +854,7 @@ export function GameArena() {
       soundEngine.unlock();
       soundEngine.play("gameStart");
     },
-    [updatePremove]
+    [updatePremoves]
   );
 
   // Trigger AI if AI plays White on move 1 (guarded so background polls never re-trigger)
@@ -1355,7 +1369,7 @@ export function GameArena() {
       if (!isPremove && viewPly !== movesSan.length) return false;
 
       if (!isPremove) {
-        updatePremove(null);
+        updatePremoves([]);
       }
 
       soundEngine.unlock();
@@ -1435,7 +1449,7 @@ export function GameArena() {
 
       return true;
     },
-    [viewPly, movesSan.length, updatePremove, requestAIMove]
+    [viewPly, movesSan.length, updatePremoves, requestAIMove]
   );
 
   useEffect(() => {
@@ -1443,22 +1457,34 @@ export function GameArena() {
   }, [handlePlayerMove]);
 
   const executeQueuedPremove = useCallback(() => {
-    const pm = premoveRef.current;
-    if (!pm) return;
+    const queue = premovesRef.current;
+    if (queue.length === 0) return;
     if (
       gameOverLockedRef.current ||
       phaseRef.current !== "playing" ||
       chessRef.current.isGameOver() ||
       chessRef.current.turn() !== playerColorRef.current
     ) {
-      updatePremove(null);
+      updatePremoves([]);
       return;
     }
-    updatePremove(null);
+    const [first, ...rest] = queue;
+    updatePremoves(rest);
     window.setTimeout(() => {
-      handlePlayerMoveRef.current(pm.from, pm.to, "q", true);
-    }, 25);
-  }, [updatePremove]);
+      if (
+        gameOverLockedRef.current ||
+        phaseRef.current !== "playing" ||
+        chessRef.current.turn() !== playerColorRef.current
+      ) {
+        return;
+      }
+      const ok = handlePlayerMoveRef.current(first.from, first.to, first.promotion ?? "q", true);
+      if (!ok) {
+        // Cancel remaining chain if a queued premove became illegal
+        updatePremoves([]);
+      }
+    }, 16);
+  }, [updatePremoves]);
 
   useEffect(() => {
     executeQueuedPremoveRef.current = executeQueuedPremove;
@@ -1661,11 +1687,13 @@ export function GameArena() {
         setViewPly((p) => Math.max(0, p - 1));
       } else if (e.key === "ArrowRight") {
         setViewPly((p) => Math.min(movesSan.length, p + 1));
+      } else if (e.key === "Escape" && premovesRef.current.length > 0) {
+        clearPremoves();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [movesSan.length, selectorOpen, postGameOpen, shareOpen, tcPickerOpen, feedbackModalOpen, resolvedModalOpen]);
+  }, [movesSan.length, selectorOpen, postGameOpen, shareOpen, tcPickerOpen, feedbackModalOpen, resolvedModalOpen, clearPremoves]);
 
   // Fetch unseen resolved feedback items once per player session
   useEffect(() => {
@@ -2334,8 +2362,9 @@ export function GameArena() {
                     bestMoveArrow={activeBestMoveArrow}
                     interactive={canMoveNow}
                     canPremove={phase === "playing" && isAtLivePly && chessRef.current.turn() !== playerColor}
-                    premove={premove}
-                    onSetPremove={updatePremove}
+                    premoves={premoves}
+                    onEnqueuePremove={enqueuePremove}
+                    onClearPremoves={clearPremoves}
                     onMove={handlePlayerMove}
                   />
 
@@ -2358,6 +2387,23 @@ export function GameArena() {
 
             {/* Bottom Player Clock Bar (You) — ONLY during active match or review */}
             {showClocks && <PlayerClockBar {...getSideProps("bottom")} />}
+
+            {/* Multi-premove queue indicator & mobile cancel pill */}
+            {isPlaying && premoves.length > 0 && (
+              <div className="mx-3 sm:mx-0 mt-1 flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-[#DC2626]/14 border border-[#DC2626]/35 text-[11px] font-semibold text-[#FCA5A5]">
+                <span className="truncate">
+                  {premoves.length} {premoves.length === 1 ? "premove" : "premoves"} queued
+                  {premoves.length >= MAX_PREMOVES ? ` · max ${MAX_PREMOVES}` : ""}
+                </span>
+                <button
+                  type="button"
+                  onClick={clearPremoves}
+                  className="shrink-0 px-2 py-0.5 rounded bg-[#DC2626]/25 hover:bg-[#DC2626]/40 text-white font-bold text-[10px] uppercase tracking-wider cursor-pointer transition-colors"
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
 
             {/* Move-1/2 auto-abort countdown pill */}
             {isPlaying && movesSan.length < 2 && abortCountdownSec !== null && (
