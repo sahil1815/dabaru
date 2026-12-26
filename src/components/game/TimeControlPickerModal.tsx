@@ -214,18 +214,19 @@ export function TimeControlPickerModal({
                   <div className="font-display text-lg sm:text-xl font-bold text-white leading-tight tracking-tight whitespace-nowrap">
                     {cfg.fullLabel}
                   </div>
-                  <div className="mt-1 min-h-[18px] flex items-center">
-                    {hasWaiting && tcAct ? (
-                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#22C55E]/16 border border-[#22C55E]/35 text-[#4ADE80] text-[9.5px] font-bold leading-none shrink-0 tabular-nums">
+                  <div className="mt-1.5 min-h-[18px] flex items-center flex-wrap gap-1.5">
+                    {hasWaiting && tcAct && (
+                      <span className="inline-flex items-center gap-1 px-1.5 py-[3px] rounded-full bg-[#22C55E]/16 border border-[#22C55E]/35 text-[#4ADE80] text-[9.5px] font-bold leading-none shrink-0 tabular-nums whitespace-nowrap">
                         <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E] animate-pulse shrink-0" />
                         {tcAct.waiting} waiting
                       </span>
-                    ) : hasPlaying && tcAct ? (
-                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-white/[0.06] border border-white/[0.1] text-[#D1D5DB] text-[9.5px] font-semibold leading-none shrink-0 tabular-nums">
+                    )}
+                    {hasPlaying && tcAct && (
+                      <span className="inline-flex items-center gap-1 px-1.5 py-[3px] rounded-full bg-white/[0.06] border border-white/[0.1] text-[#D1D5DB] text-[9.5px] font-semibold leading-none shrink-0 tabular-nums whitespace-nowrap">
                         <span className="w-1.5 h-1.5 rounded-full bg-[#9096A2] shrink-0" />
                         {tcAct.playing} live
                       </span>
-                    ) : null}
+                    )}
                   </div>
                 </div>
 

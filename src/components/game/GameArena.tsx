@@ -2195,7 +2195,7 @@ export function GameArena() {
     };
 
     return (
-      <div className="grid grid-cols-2 gap-x-2 gap-y-3 pt-1">
+      <div className="grid grid-cols-2 gap-x-2 gap-y-3.5 pt-2">
         {TIME_CONTROL_IDS.map((id) => {
           const cfg = TIME_CONTROLS[id];
           const active = selectedTc === id;
@@ -2209,7 +2209,7 @@ export function GameArena() {
               type="button"
               aria-pressed={active}
               onClick={() => setSelectedTc((prev) => (prev === id ? null : id))}
-              className={`relative px-2.5 sm:px-3 py-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-2 sm:gap-2.5 min-w-0 ${
+              className={`relative px-2.5 sm:px-3 pt-3 pb-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-2 sm:gap-2.5 min-w-0 ${
                 active
                   ? `${accent.activeBox} text-white`
                   : hasWaiting
@@ -2217,17 +2217,22 @@ export function GameArena() {
                     : "bg-[#22252B] border-white/[0.08] text-[#E5E7EB] hover:border-white/[0.18] hover:bg-[#272B33]"
               }`}
             >
-              {hasWaiting ? (
-                <span className="absolute -top-2 right-2.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#13291E] border border-[#22C55E]/50 text-[#4ADE80] text-[9px] font-bold leading-none shadow-sm tabular-nums">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E] animate-pulse shrink-0" />
-                  {tcAct.waiting} waiting
+              {(hasWaiting || hasPlaying) && (
+                <span className="pointer-events-none absolute -top-2.5 right-2 flex items-center gap-1 max-w-[calc(100%-16px)]">
+                  {hasWaiting && (
+                    <span className="inline-flex items-center gap-1 px-1.5 py-[3px] rounded-full bg-[#13291E] border border-[#22C55E]/50 text-[#4ADE80] text-[9px] font-bold leading-none shadow-sm tabular-nums whitespace-nowrap">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E] animate-pulse shrink-0" />
+                      {tcAct.waiting} waiting
+                    </span>
+                  )}
+                  {hasPlaying && (
+                    <span className="inline-flex items-center gap-1 px-1.5 py-[3px] rounded-full bg-[#1E2127] border border-white/[0.14] text-[#D1D5DB] text-[9px] font-semibold leading-none shadow-sm tabular-nums whitespace-nowrap">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#9096A2] shrink-0" />
+                      {tcAct.playing} live
+                    </span>
+                  )}
                 </span>
-              ) : hasPlaying ? (
-                <span className="absolute -top-2 right-2.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#1E2127] border border-white/[0.14] text-[#D1D5DB] text-[9px] font-semibold leading-none shadow-sm tabular-nums">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#9096A2] shrink-0" />
-                  {tcAct.playing} live
-                </span>
-              ) : null}
+              )}
               <div
                 className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 ${accent.iconWrap}`}
               >
