@@ -9,6 +9,7 @@ import {
   Link2,
   Mail,
   Map as MapIcon,
+  MessageSquareHeart,
   RotateCw,
   Share2,
   Sparkles,
@@ -209,6 +210,8 @@ export function GameArena() {
   });
   const [feedbackModalOpen, setFeedbackModalOpen] = useState(false);
   const [feedbackSource, setFeedbackSource] = useState<"auto_prompt" | "corner_button">("auto_prompt");
+  const [feedbackDockCue, setFeedbackDockCue] = useState({ pulse: false, showHint: false });
+  const mobileFeedbackBtnRef = useRef<HTMLButtonElement | null>(null);
   const autoFeedbackScheduledRef = useRef(false);
 
   // Client-side Game Review state (Stockfish 19 WASM)
@@ -2952,8 +2955,22 @@ export function GameArena() {
       {!isPlaying && (
         <nav
           aria-label="Mobile navigation"
-          className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[#191B1F]/95 backdrop-blur border-t border-white/[0.08] grid grid-cols-3 h-14 pb-[env(safe-area-inset-bottom)]"
+          className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[#191B1F]/95 backdrop-blur border-t border-white/[0.08] grid grid-cols-4 h-14 pb-[env(safe-area-inset-bottom)]"
         >
+          {feedbackDockCue.showHint && (
+            <button
+              type="button"
+              onClick={() => setFeedbackDockCue((prev) => ({ ...prev, showHint: false }))}
+              className="absolute right-2 -top-11 z-10 px-3 py-1.5 rounded-xl bg-[#191B1F] border border-[#22C55E]/45 shadow-[0_10px_28px_rgba(0,0,0,0.65)] text-[11px] font-semibold text-white flex items-center gap-1.5 cursor-pointer move-chip-enter"
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E] shrink-0" />
+              <span>Feedback is always here</span>
+              <span
+                aria-hidden="true"
+                className="absolute -bottom-[5px] right-9 w-2.5 h-2.5 bg-[#191B1F] border-r border-b border-[#22C55E]/45 rotate-45"
+              />
+            </button>
+          )}
           {[
             { id: "arena" as const, label: "Play", icon: Swords },
             { id: "map" as const, label: "Map", icon: MapIcon },
@@ -2974,6 +2991,28 @@ export function GameArena() {
               </button>
             );
           })}
+          <button
+            ref={mobileFeedbackBtnRef}
+            type="button"
+            onClick={() => {
+              setFeedbackDockCue((prev) => ({ ...prev, showHint: false }));
+              setFeedbackSource("corner_button");
+              setFeedbackModalOpen(true);
+            }}
+            aria-label="Send feedback"
+            className={`relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-[#9096A2] hover:text-[#4ADE80] transition-colors cursor-pointer ${
+              feedbackDockCue.pulse ? "feedback-dock-catch text-[#4ADE80]" : ""
+            }`}
+          >
+            {feedbackDockCue.pulse && (
+              <span
+                aria-hidden="true"
+                className="feedback-dock-ripple pointer-events-none absolute w-10 h-10 rounded-full border-2 border-[#22C55E]"
+              />
+            )}
+            <MessageSquareHeart className="w-4 h-4 text-[#4ADE80]" />
+            <span>Feedback</span>
+          </button>
         </nav>
       )}
 
@@ -3096,6 +3135,8 @@ export function GameArena() {
         open={feedbackModalOpen}
         source={feedbackSource}
         hideCornerButton={isPlaying}
+        mobileTargetRef={mobileFeedbackBtnRef}
+        onDockCueChange={setFeedbackDockCue}
         playerId={playerId}
         playerName={profile.nickname}
         zillaId={profile.zillaId}

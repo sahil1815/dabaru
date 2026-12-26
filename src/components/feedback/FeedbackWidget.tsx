@@ -20,6 +20,8 @@ interface FeedbackWidgetProps {
   open: boolean;
   source: "auto_prompt" | "corner_button";
   hideCornerButton: boolean;
+  mobileTargetRef?: React.RefObject<HTMLButtonElement | null>;
+  onDockCueChange?: (cue: { pulse: boolean; showHint: boolean }) => void;
   playerId: string;
   playerName: string;
   zillaId: string;
@@ -77,6 +79,8 @@ export function FeedbackWidget({
   open,
   source,
   hideCornerButton,
+  mobileTargetRef,
+  onDockCueChange,
   playerId,
   playerName,
   zillaId,
@@ -107,6 +111,10 @@ export function FeedbackWidget({
 
   const [dockPulse, setDockPulse] = useState(false);
   const [showDiscoveryHint, setShowDiscoveryHint] = useState(false);
+
+  useEffect(() => {
+    onDockCueChange?.({ pulse: dockPulse, showHint: showDiscoveryHint });
+  }, [dockPulse, showDiscoveryHint, onDockCueChange]);
 
   useEffect(() => {
     sourceRef.current = source;
@@ -145,7 +153,13 @@ export function FeedbackWidget({
     const prefersReduced =
       typeof window !== "undefined" &&
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    const targetBtn = cornerBtnRef.current;
+    const candidates = [cornerBtnRef.current, mobileTargetRef?.current ?? null];
+    const targetBtn =
+      candidates.find((el) => {
+        if (!el) return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      }) ?? null;
     const shouldShowHint = sourceRef.current === "auto_prompt";
 
     const finalizeClose = () => {
@@ -195,7 +209,7 @@ export function FeedbackWidget({
     }, 400);
 
     dockFinishTimerRef.current = window.setTimeout(finalizeClose, 530);
-  }, [clearActionTimers, onClose]);
+  }, [clearActionTimers, mobileTargetRef, onClose]);
 
   // Open/close native <dialog> and reset form on open
   useEffect(() => {
@@ -315,9 +329,9 @@ export function FeedbackWidget({
 
   return (
     <>
-      {/* Persistent Corner Feedback Button (hidden during active chess match) */}
+      {/* Persistent Desktop Corner Feedback Button (hidden on mobile where it lives in bottom nav, and during active play) */}
       {!hideCornerButton && (
-        <div className="fixed right-3.5 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] lg:right-5 lg:bottom-5 z-40 flex flex-col items-end gap-2">
+        <div className="hidden lg:flex fixed right-5 bottom-5 z-40 flex-col items-end gap-2">
           {showDiscoveryHint && (
             <button
               type="button"
@@ -386,7 +400,7 @@ export function FeedbackWidget({
                 Thank you! <span className="font-bangla text-[#4ADE80] font-semibold">ধন্যবাদ!</span>
               </h1>
               <p className="text-xs text-[#9096A2] leading-relaxed max-w-[300px] mx-auto">
-                Your feedback helps make Dabaru better for all 64 Zillas. You can always reach us from the corner button.
+                Your feedback helps make Dabaru better for all 64 Zillas. You can always reach us anytime from the Feedback button.
               </p>
             </div>
 
@@ -404,25 +418,15 @@ export function FeedbackWidget({
           </div>
         ) : (
           <form onSubmit={handleSubmit} noValidate>
-            {/* Header */}
-            <div className="px-5 pt-5 pb-4 bg-[#131518] border-b border-white/[0.08] flex items-start justify-between gap-3">
-              <div className="flex items-start gap-3 min-w-0">
-                <div className="w-9 h-9 rounded-xl bg-[#22C55E]/14 border border-[#22C55E]/35 flex items-center justify-center shrink-0 mt-0.5">
-                  <MessageSquareHeart className="w-4.5 h-4.5 text-[#4ADE80]" />
+            {/* Header — clean single row, identical for first match and manual open */}
+            <div className="px-5 py-4 bg-[#131518] border-b border-white/[0.08] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-[#22C55E]/14 border border-[#22C55E]/35 flex items-center justify-center shrink-0">
+                  <MessageSquareHeart className="w-4 h-4 text-[#4ADE80]" />
                 </div>
-                <div className="min-w-0">
-                  <div className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#4ADE80]">
-                    {source === "auto_prompt" ? "First Match Complete" : "Dabaru Feedback"}
-                  </div>
-                  <h1 id="feedback-dialog-title" className="text-lg font-bold text-white leading-tight mt-0.5">
-                    {source === "auto_prompt" ? "How was your first match?" : "Share your feedback"}
-                  </h1>
-                  <p className="text-[11.5px] text-[#9096A2] mt-0.5 leading-snug">
-                    {source === "auto_prompt"
-                      ? "Any advice, ideas, or bugs to report? We read every note."
-                      : "Got an idea, spotted a bug, or just want to say hi?"}
-                  </p>
-                </div>
+                <h1 id="feedback-dialog-title" className="text-base font-bold text-white leading-tight truncate">
+                  Share your feedback
+                </h1>
               </div>
 
               <button
@@ -440,12 +444,14 @@ export function FeedbackWidget({
               {/* Optional 5-star Rating */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-[11px]">
-                  <span className="font-semibold text-[#D1D5DB]">Experience (optional)</span>
+                  <span className="font-semibold text-[#D1D5DB]">
+                    Experience <span className="font-normal text-[#6B7280]">(optional)</span>
+                  </span>
                   <span className="text-[#F5B731] font-medium min-h-[16px]">
                     {rating ? RATING_LABELS[rating] : ""}
                   </span>
                 </div>
-                <div className="flex items-center gap-1.5" role="group" aria-label="Rate your experience">
+                <div className="grid grid-cols-5 gap-2" role="group" aria-label="Rate your experience">
                   {[1, 2, 3, 4, 5].map((star) => {
                     const active = rating !== null && star <= rating;
                     return (
@@ -455,7 +461,7 @@ export function FeedbackWidget({
                         onClick={() => setRating((prev) => (prev === star ? null : star))}
                         aria-label={`${star} star${star === 1 ? "" : "s"}`}
                         aria-pressed={rating === star}
-                        className={`p-2 rounded-lg border transition-all cursor-pointer ${
+                        className={`py-2 rounded-lg border flex items-center justify-center transition-all cursor-pointer ${
                           active
                             ? "bg-[#F5B731]/14 border-[#F5B731]/55 text-[#F5B731]"
                             : "bg-[#22252B] border-white/[0.08] text-[#6B7280] hover:text-[#D1D5DB] hover:border-white/[0.16]"
@@ -471,7 +477,7 @@ export function FeedbackWidget({
               {/* Category Chips */}
               <div className="space-y-1.5">
                 <span className="block text-[11px] font-semibold text-[#D1D5DB]">Topic</span>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {CATEGORIES.map((cat) => {
                     const active = category === cat.id;
                     const Icon = cat.icon;
@@ -499,7 +505,7 @@ export function FeedbackWidget({
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-[11px]">
                   <label htmlFor="feedback-message" className="font-semibold text-[#D1D5DB]">
-                    Your message
+                    Message
                   </label>
                   <span className="font-mono text-[10px] text-[#6B7280]">
                     {message.length}/{MAX_MESSAGE_LEN}
@@ -518,7 +524,7 @@ export function FeedbackWidget({
                   onBlur={() => setTouched(true)}
                   aria-invalid={Boolean(validationError)}
                   aria-describedby={validationError || submitError ? "feedback-error" : undefined}
-                  placeholder="Write in English or বাংলা — what did you like, or what should we improve?"
+                  placeholder="Got an idea, spotted a bug, or just want to say hi?"
                   className={`font-bangla w-full px-3.5 py-2.5 rounded-xl bg-[#111215] border text-sm text-white placeholder:text-[#6B7280] focus:outline-none transition-colors resize-none leading-relaxed ${
                     validationError || submitError
                       ? "border-[#EF4444]/70 focus:border-[#EF4444]"
