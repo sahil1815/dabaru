@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef } from "react";
-import { Clock, Flame, Timer, X, Zap } from "lucide-react";
+import { Clock, Flame, Timer, Users, X, Zap } from "lucide-react";
 import {
   TIME_CONTROLS,
   TIME_CONTROL_IDS,
@@ -14,6 +14,8 @@ interface TimeControlPickerModalProps {
   zillaName: string;
   zillaBnName: string;
   queueActivity?: QueueActivityMap;
+  humansOnly?: boolean;
+  onToggleHumansOnly?: (enabled: boolean) => void;
   onSelect: (tc: TimeControlId) => void;
   onClose: () => void;
 }
@@ -86,6 +88,8 @@ export function TimeControlPickerModal({
   zillaName,
   zillaBnName,
   queueActivity,
+  humansOnly,
+  onToggleHumansOnly,
   onSelect,
   onClose,
 }: TimeControlPickerModalProps) {
@@ -244,6 +248,52 @@ export function TimeControlPickerModal({
             );
           })}
         </div>
+
+        {typeof humansOnly === "boolean" && onToggleHumansOnly && (
+          <div
+            className={`mt-3 flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl border transition-colors ${
+              humansOnly
+                ? "bg-[#22C55E]/[0.08] border-[#22C55E]/35"
+                : "bg-[#131518] border-white/[0.06]"
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <Users
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  humansOnly ? "text-[#4ADE80]" : "text-[#9096A2]"
+                }`}
+              />
+              <span className="text-xs font-semibold text-[#F5F6F8] whitespace-nowrap">
+                Humans Only
+              </span>
+              <span
+                className={`text-[11px] truncate ${
+                  humansOnly ? "text-[#4ADE80] font-medium" : "text-[#9096A2]"
+                }`}
+              >
+                {humansOnly ? "· No bots" : "· AI after 15s"}
+              </span>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={humansOnly}
+              aria-label="Toggle humans only matchmaking"
+              onClick={() => onToggleHumansOnly(!humansOnly)}
+              className={`relative w-10 h-5.5 rounded-full border transition-colors cursor-pointer shrink-0 ${
+                humansOnly
+                  ? "bg-[#22C55E] border-[#4ADE80]/60"
+                  : "bg-[#22252B] border-white/[0.14]"
+              }`}
+            >
+              <span
+                className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform duration-150 ${
+                  humansOnly ? "left-[20px]" : "left-0.5"
+                }`}
+              />
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Footer note */}

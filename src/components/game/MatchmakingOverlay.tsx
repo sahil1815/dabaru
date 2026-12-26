@@ -18,6 +18,7 @@ interface MatchmakingOverlayProps {
   onlineCount: number;
   statusMessage: string;
   elapsedSec: number;
+  humansOnly?: boolean;
   onCancel: () => void;
 }
 
@@ -29,11 +30,16 @@ export function MatchmakingOverlay({
   onlineCount,
   statusMessage,
   elapsedSec,
+  humansOnly = false,
   onCancel,
 }: MatchmakingOverlayProps) {
   const { min: min100, max: max100 } = getQueueEloRange(playerElo, QUEUE_STAGE1_ELO_DIFF);
   const { min: min250, max: max250 } = getQueueEloRange(playerElo, QUEUE_STAGE2_ELO_DIFF);
   const stageInfo = getProgressiveQueueStage(elapsedSec);
+  const elapsedLabel =
+    elapsedSec < 60
+      ? `${elapsedSec}s`
+      : `${Math.floor(elapsedSec / 60)}:${String(elapsedSec % 60).padStart(2, "0")}`;
 
   const stageSteps: Array<{
     key: "fair" | "expanded" | "open";
@@ -72,7 +78,7 @@ export function MatchmakingOverlay({
         <div className="relative w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-[#191B1F] border-2 border-[#22C55E] flex flex-col items-center justify-center shadow-[0_0_24px_rgba(34,197,94,0.3)]">
           <Radio className="w-4.5 h-4.5 sm:w-5 sm:h-5 text-[#22C55E]" />
           <span className="font-mono text-[10px] font-bold text-[#F5B731] mt-0.5 tabular-nums leading-none">
-            {elapsedSec}s
+            {elapsedLabel}
           </span>
         </div>
       </div>
@@ -155,6 +161,12 @@ export function MatchmakingOverlay({
           <Users className="w-3.5 h-3.5 text-[#22C55E]" />
           <span className="font-mono">{onlineCount}</span> online across 64 Zillas
         </div>
+
+        {humansOnly && (
+          <div className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#22C55E]/15 border border-[#22C55E]/35 text-[#4ADE80] text-[11px] font-bold">
+            No Bots · Humans Only
+          </div>
+        )}
       </div>
 
       <button

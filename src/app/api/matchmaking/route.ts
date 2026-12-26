@@ -71,10 +71,19 @@ async function getLiveQueueActivity(
        FROM active_sessions
        WHERE last_seen >= (NOW() - INTERVAL 90 SECOND)`
     );
+    const [waitingRows] = await pool.query<RowDataPacket[]>(
+      `SELECT COUNT(*) AS waiting_cnt
+       FROM live_rooms
+       WHERE status = 'waiting'
+         AND mode = 'queue'
+         AND updated_at >= (NOW() - INTERVAL ? SECOND)`,
+      [QUEUE_WINDOW_MAX_SEC]
+    );
+    const waitingCnt = Number(waitingRows[0]?.waiting_cnt ?? 0);
     return {
-      onlineCount: Math.max(1, Number(rows[0]?.online_cnt ?? 1)),
+      onlineCount: Math.max(1, Number(rows[0]?.online_cnt ?? 1), waitingCnt),
       playingCount: Number(rows[0]?.playing_cnt ?? 0),
-      searchingCount: Number(rows[0]?.searching_cnt ?? 0),
+      searchingCount: Math.max(Number(rows[0]?.searching_cnt ?? 0), waitingCnt),
     };
   } catch {
     return { onlineCount: 1, playingCount: 0, searchingCount: 0 };

@@ -19,6 +19,7 @@ import {
   Trophy,
   UserCheck,
   UserPlus,
+  Users,
   Volume2,
   VolumeX,
   Zap,
@@ -86,6 +87,9 @@ import {
 import {
   extractRoomCode,
   matchmakingProvider,
+  MatchmakingUnavailableError,
+  readHumansOnlyPreference,
+  writeHumansOnlyPreference,
   type FriendRoomPreview,
   type MatchMode,
   type PlayerSummary,
@@ -283,6 +287,10 @@ export function GameArena() {
   // Chess.com-style Multi-Premove Queue state & ON/OFF preference
   const [premovesEnabled, setPremovesEnabled] = useState(true);
   const [premoves, setPremoves] = useState<PremoveItem[]>([]);
+  // Humans Only (skip AI fallback) preference & inline queue availability notice
+  const [humansOnly, setHumansOnly] = useState(false);
+  const humansOnlyRef = useRef(false);
+  const [queueNotice, setQueueNotice] = useState<string | null>(null);
   const premovesRef = useRef<PremoveItem[]>([]);
   const handlePlayerMoveRef = useRef<
     (from: Square, to: Square, promotion?: Exclude<PieceSymbol, "k" | "p">, isPremove?: boolean) => boolean
@@ -317,6 +325,13 @@ export function GameArena() {
     },
     [clearPremoves]
   );
+
+  const handleToggleHumansOnly = useCallback((next: boolean) => {
+    setHumansOnly(next);
+    humansOnlyRef.current = next;
+    writeHumansOnlyPreference(next);
+    setQueueNotice(null);
+  }, []);
 
   // Live refs so polling callbacks & clock loops NEVER read stale React closures
   const roomIdRef = useRef<string | null>(null);
@@ -364,6 +379,9 @@ export function GameArena() {
     if (!hydrated) return;
     setMuted(soundEngine.isMuted());
     setPremovesEnabled(readPremovesEnabled());
+    const savedHumansOnly = readHumansOnlyPreference();
+    setHumansOnly(savedHumansOnly);
+    humansOnlyRef.current = savedHumansOnly;
     setQueueTc(profile.preferredTimeControl);
     setFeedbackClientState(readFeedbackClientState());
     if (!profile.onboarded) {
@@ -1165,6 +1183,7 @@ export function GameArena() {
       const ctrl = new AbortController();
       queueAbortRef.current = ctrl;
       cancelAndResetReview();
+      setQueueNotice(null);
       setPostGameOpen(false);
       setShareOpen(false);
       setPhase("searching");
@@ -1227,15 +1246,18 @@ export function GameArena() {
               roomIdRef.current === rid ? chessRef.current.history().length : 0,
             onClockSync: (info) => syncClocksFromServerRef.current(info),
           },
-          { onlineCount, aiRating: profile.aiRating }
+          { onlineCount, aiRating: profile.aiRating, humansOnly: humansOnlyRef.current }
         );
 
         if (queueTimerRef.current) window.clearInterval(queueTimerRef.current);
         beginMatch(match);
-      } catch {
+      } catch (err) {
         if (queueTimerRef.current) window.clearInterval(queueTimerRef.current);
         if (!ctrl.signal.aborted) {
           setPhase("idle");
+          if (err instanceof MatchmakingUnavailableError) {
+            setQueueNotice(err.message);
+          }
         }
       }
     },
@@ -2272,6 +2294,55 @@ export function GameArena() {
     );
   };
 
+  const renderHumansOnlyToggle = () => (
+    <div
+      className={`flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl border transition-colors ${
+        humansOnly
+          ? "bg-[#22C55E]/[0.08] border-[#22C55E]/35"
+          : "bg-[#131518] border-white/[0.06]"
+      }`}
+    >
+      <div className="flex items-center gap-2 min-w-0">
+        <Users
+          className={`w-3.5 h-3.5 shrink-0 ${
+            humansOnly ? "text-[#4ADE80]" : "text-[#9096A2]"
+          }`}
+        />
+        <span className="text-xs font-semibold text-[#F5F6F8] whitespace-nowrap">
+          Humans Only
+        </span>
+        <span
+          className={`text-[11px] truncate ${
+            humansOnly ? "text-[#4ADE80] font-medium" : "text-[#9096A2]"
+          }`}
+        >
+          {humansOnly ? "· No bots" : "· AI after 15s"}
+        </span>
+      </div>
+      <button
+        type="button"
+        role="switch"
+        disabled={phase === "searching"}
+        aria-checked={humansOnly}
+        aria-label="Toggle humans only matchmaking"
+        onClick={() => handleToggleHumansOnly(!humansOnly)}
+        className={`relative w-10 h-5.5 rounded-full border transition-colors shrink-0 ${
+          phase === "searching" ? "opacity-60 cursor-not-allowed" : "cursor-pointer"
+        } ${
+          humansOnly
+            ? "bg-[#22C55E] border-[#4ADE80]/60"
+            : "bg-[#22252B] border-white/[0.14]"
+        }`}
+      >
+        <span
+          className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform duration-150 ${
+            humansOnly ? "left-[20px]" : "left-0.5"
+          }`}
+        />
+      </button>
+    </div>
+  );
+
   return (
     <div className="min-h-dvh flex flex-col bg-[#111215] text-[#F5F6F8]">
       {/* Slim Calm Sticky Header (Brand | 3 Desktop Tabs | Single Profile Chip + Account + Sound) */}
@@ -2543,6 +2614,7 @@ export function GameArena() {
                       onlineCount={onlineCount}
                       statusMessage={queueStatus}
                       elapsedSec={queueElapsedSec}
+                      humansOnly={humansOnly}
                       onCancel={cancelMatchmaking}
                     />
                   )}
@@ -2636,10 +2708,16 @@ export function GameArena() {
                           {challengeNotice}
                         </div>
                       )}
+                      {queueNotice && (
+                        <div className="px-3 py-2 rounded-lg bg-[#F5B731]/14 border border-[#F5B731]/35 text-[11px] font-medium text-[#FDE68A]">
+                          {queueNotice}
+                        </div>
+                      )}
                       <div className="space-y-2">
                         {renderTimeControlHeader()}
                         {renderTimeControlGrid()}
                       </div>
+                      {renderHumansOnlyToggle()}
                       <button
                         type="button"
                         onClick={handlePlayClick}
@@ -3077,11 +3155,18 @@ export function GameArena() {
                         {challengeNotice}
                       </div>
                     )}
+                    {queueNotice && (
+                      <div className="px-3 py-2 rounded-lg bg-[#F5B731]/14 border border-[#F5B731]/35 text-[11px] font-medium text-[#FDE68A]">
+                        {queueNotice}
+                      </div>
+                    )}
 
                     <div className="space-y-2">
                       {renderTimeControlHeader()}
                       {renderTimeControlGrid()}
                     </div>
+
+                    {renderHumansOnlyToggle()}
 
                     <div className="flex flex-col gap-2.5">
                       <button
@@ -3561,6 +3646,8 @@ export function GameArena() {
         onClose={() => setSelectorOpen(false)}
         premovesEnabled={premovesEnabled}
         onTogglePremoves={handleTogglePremoves}
+        humansOnly={humansOnly}
+        onToggleHumansOnly={handleToggleHumansOnly}
         challengeBanner={
           pendingChallenge
             ? {
@@ -3589,6 +3676,8 @@ export function GameArena() {
         zillaName={playerZilla.name}
         zillaBnName={playerZilla.bnName}
         queueActivity={queueActivity}
+        humansOnly={humansOnly}
+        onToggleHumansOnly={handleToggleHumansOnly}
         onSelect={handleSelectTimeControlFromModal}
         onClose={() => {
           pendingLaunchRef.current = null;
