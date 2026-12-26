@@ -4,10 +4,12 @@ import { DISTRICT_MAP, getDistrictById } from "@/data/districts";
 import { getSessionFromCookies } from "@/lib/auth";
 import { ensureSchema, getPool, isDbConfigured } from "@/lib/db";
 import {
+  canPairProgressiveQueue,
   clampPlayerElo,
   getQueueEloRange,
   isFairQueueMatch,
   MAX_QUEUE_ELO_DIFF,
+  QUEUE_WINDOW_MAX_SEC,
 } from "@/lib/elo";
 import { getTimeControlInitialMs, normalizeTimeControl } from "@/lib/timeControls";
 
@@ -36,6 +38,7 @@ interface RoomRow extends RowDataPacket {
   winner_color: string | null;
   end_reason: string | null;
   recorded: number;
+  wait_sec?: number;
 }
 
 interface StoredMove {
@@ -148,34 +151,41 @@ async function tryPairWaitingQueueRoom(
   }
 
   const myElo = clampPlayerElo(Number(currentRoom.host_elo));
-  const { min: minElo, max: maxElo } = getQueueEloRange(myElo, MAX_QUEUE_ELO_DIFF);
+  const myWaitSec = Number(currentRoom.wait_sec ?? 0);
 
-  // Strictly pair rival Zillas only within ±100 ELO
+  // Strictly pair rival Zillas only, expanding allowed ELO gap progressively across 15s
   const [candidates] = await pool.query<RowDataPacket[]>(
-    `SELECT room_id FROM live_rooms
+    `SELECT room_id, host_elo, TIMESTAMPDIFF(SECOND, created_at, NOW()) AS wait_sec
+     FROM live_rooms
      WHERE room_id <> ?
        AND status = 'waiting'
        AND mode = 'queue'
        AND time_control = ?
        AND host_id <> ?
        AND host_zilla_id <> ?
-       AND host_elo BETWEEN ? AND ?
-       AND updated_at >= (NOW() - INTERVAL 12 SECOND)
+       AND updated_at >= (NOW() - INTERVAL ? SECOND)
      ORDER BY ABS(host_elo - ?) ASC, updated_at ASC
-     LIMIT 1`,
+     LIMIT 10`,
     [
       currentRoom.room_id,
       currentRoom.time_control,
       currentRoom.host_id,
       currentRoom.host_zilla_id,
-      minElo,
-      maxElo,
+      QUEUE_WINDOW_MAX_SEC,
       myElo,
     ]
   );
 
-  if (candidates.length === 0) return null;
-  const otherRoomId = String(candidates[0].room_id);
+  const chosen = candidates.find((c) =>
+    canPairProgressiveQueue(
+      myElo,
+      myWaitSec,
+      Number(c.host_elo),
+      Number(c.wait_sec ?? 0)
+    )
+  );
+  if (!chosen) return null;
+  const otherRoomId = String(chosen.room_id);
   if (!otherRoomId || otherRoomId === currentRoom.room_id) return null;
 
   const conn = await pool.getConnection();
@@ -184,7 +194,7 @@ async function tryPairWaitingQueueRoom(
 
     // Lock both rooms in deterministic sorted order to make deadlocks impossible
     const [lockedRows] = await conn.query<RoomRow[]>(
-      "SELECT * FROM live_rooms WHERE room_id IN (?, ?) ORDER BY room_id ASC FOR UPDATE",
+      "SELECT *, TIMESTAMPDIFF(SECOND, created_at, NOW()) AS wait_sec FROM live_rooms WHERE room_id IN (?, ?) ORDER BY room_id ASC FOR UPDATE",
       [currentRoom.room_id, otherRoomId]
     );
     const byId = new Map(lockedRows.map((r) => [r.room_id, r]));
@@ -207,7 +217,12 @@ async function tryPairWaitingQueueRoom(
       otherRoom.time_control === myRoom.time_control &&
       otherRoom.host_id !== myRoom.host_id &&
       otherRoom.host_zilla_id !== myRoom.host_zilla_id &&
-      isFairQueueMatch(Number(otherRoom.host_elo), Number(myRoom.host_elo), MAX_QUEUE_ELO_DIFF)
+      canPairProgressiveQueue(
+        Number(myRoom.host_elo),
+        Number(myRoom.wait_sec ?? myWaitSec),
+        Number(otherRoom.host_elo),
+        Number(otherRoom.wait_sec ?? 0)
+      )
     ) {
       await conn.query(
         `UPDATE live_rooms
@@ -287,10 +302,10 @@ export async function POST(req: NextRequest) {
              AND host_id <> ?
              AND host_zilla_id <> ?
              AND host_elo BETWEEN ? AND ?
-             AND updated_at >= (NOW() - INTERVAL 12 SECOND)
+             AND updated_at >= (NOW() - INTERVAL ? SECOND)
            ORDER BY ABS(host_elo - ?) ASC, updated_at ASC
            LIMIT 1 FOR UPDATE`,
-          [tc, playerId, zillaId, minElo, maxElo, elo]
+          [tc, playerId, zillaId, minElo, maxElo, QUEUE_WINDOW_MAX_SEC, elo]
         );
 
         if (
@@ -827,7 +842,7 @@ export async function GET(req: NextRequest) {
     if (!roomId) return NextResponse.json({ ok: false, error: "Missing roomId" }, { status: 400 });
 
     const [rows] = await pool.query<RoomRow[]>(
-      "SELECT * FROM live_rooms WHERE room_id = ? LIMIT 1",
+      "SELECT *, TIMESTAMPDIFF(SECOND, created_at, NOW()) AS wait_sec FROM live_rooms WHERE room_id = ? LIMIT 1",
       [roomId]
     );
 

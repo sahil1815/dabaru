@@ -384,7 +384,7 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
     this.stopPolling();
     const onlineCount = options.onlineCount ?? 1;
     const seekStartedAt = Date.now();
-    const initialWindowMs = onlineCount >= 2 ? 12_000 : 5_500;
+    const initialWindowMs = onlineCount >= 2 ? 15_000 : 5_500;
 
     return new Promise((resolve, reject) => {
       if (signal.aborted) {
@@ -456,12 +456,12 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
       const { min: minElo, max: maxElo } = getQueueEloRange(player.elo, MAX_QUEUE_ELO_DIFF);
 
       callbacks.onStatus?.(
-        `Searching ${timeControl} players rated ${minElo}–${maxElo} ELO (±${MAX_QUEUE_ELO_DIFF})...`
+        `Searching ${timeControl} rivals rated ${minElo}–${maxElo} ELO...`
       );
       timers.push(
         window.setTimeout(() => {
           if (!settled) callbacks.onStatus?.(`Matching closest skill rating near ${player.elo} ELO...`);
-        }, 2200)
+        }, 2500)
       );
       scheduleAiFallback(initialWindowMs);
 
@@ -515,32 +515,41 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
               const liveSearching = Number(data.searchingCount ?? 0);
               const targetWindowMs =
                 liveSearching >= 2 || liveOnline >= 2 || livePlaying >= 1
-                  ? 12_000
+                  ? 15_000
                   : 5_500;
               scheduleAiFallback(targetWindowMs);
 
               const elapsedMs = Date.now() - seekStartedAt;
-              if (targetWindowMs >= 12_000) {
-                if (elapsedMs < 5_500) {
+              if (targetWindowMs >= 15_000) {
+                if (elapsedMs < 5_000) {
                   timers.push(
                     window.setTimeout(() => {
                       if (!settled) {
                         callbacks.onStatus?.(
-                          `${liveOnline} online — searching rival Zillas (${minElo}–${maxElo} ELO)...`
+                          `Expanding to ±250 ELO across rivals...`
                         );
                       }
-                    }, 5_500 - elapsedMs)
+                    }, 5_000 - elapsedMs)
                   );
                 }
-                if (elapsedMs < 9_500) {
+                if (elapsedMs < 10_000) {
                   timers.push(
                     window.setTimeout(() => {
                       if (!settled) {
                         callbacks.onStatus?.(
-                          `No rival in ${minElo}–${maxElo} ELO yet — final check...`
+                          `Opening to any rival human in ${timeControl}...`
                         );
                       }
-                    }, 9_500 - elapsedMs)
+                    }, 10_000 - elapsedMs)
+                  );
+                }
+                if (elapsedMs < 13_000) {
+                  timers.push(
+                    window.setTimeout(() => {
+                      if (!settled) {
+                        callbacks.onStatus?.(`Final check for a human rival...`);
+                      }
+                    }, 13_000 - elapsedMs)
                   );
                 }
               } else if (elapsedMs < 3_600) {

@@ -3,6 +3,12 @@ import { type RowDataPacket } from "mysql2/promise";
 import { DISTRICTS, DISTRICT_MAP } from "@/data/districts";
 import { getSessionFromCookies, mapPlayerRowToProfile } from "@/lib/auth";
 import { getServerBuildId } from "@/lib/buildId";
+import { QUEUE_WINDOW_MAX_SEC } from "@/lib/elo";
+import {
+  TIME_CONTROL_IDS,
+  normalizeTimeControl,
+  type TimeControlId,
+} from "@/lib/timeControls";
 import {
   ensureSchema,
   getDhakaDateString,
@@ -38,6 +44,7 @@ interface SharedStateSnapshot {
   }>;
   onlineCount: number;
   totalMatches: number;
+  queueActivity: Record<TimeControlId, { waiting: number; playing: number }>;
 }
 
 const SHARED_CACHE_TTL_MS = 5_000;
@@ -93,6 +100,25 @@ export async function GET(req: NextRequest) {
         "SELECT id, text, type, created_at FROM ticker_events ORDER BY id DESC LIMIT 18"
       );
 
+      const queueActivity = Object.fromEntries(
+        TIME_CONTROL_IDS.map((tc) => [tc, { waiting: 0, playing: 0 }])
+      ) as Record<TimeControlId, { waiting: number; playing: number }>;
+
+      const [queueRows] = await pool.query<RowDataPacket[]>(
+        `SELECT time_control,
+                SUM(CASE WHEN status = 'waiting' AND mode = 'queue' AND updated_at >= (NOW() - INTERVAL ? SECOND) THEN 1 ELSE 0 END) AS waiting_cnt,
+                SUM(CASE WHEN status = 'playing' AND updated_at >= (NOW() - INTERVAL 15 MINUTE) THEN 1 ELSE 0 END) AS playing_cnt
+         FROM live_rooms
+         WHERE status IN ('waiting', 'playing')
+         GROUP BY time_control`,
+        [QUEUE_WINDOW_MAX_SEC]
+      );
+      for (const r of queueRows) {
+        const tc = normalizeTimeControl(r.time_control);
+        queueActivity[tc].waiting += Number(r.waiting_cnt ?? 0);
+        queueActivity[tc].playing += Number(r.playing_cnt ?? 0);
+      }
+
       const ticker = tickerRows.map((t) => ({
         id: `db-${t.id}`,
         text: t.text,
@@ -122,11 +148,12 @@ export async function GET(req: NextRequest) {
         ticker,
         onlineCount: Math.max(1, totalOnline),
         totalMatches,
+        queueActivity,
       };
       globalThis.__dabaruSharedStateCache = shared;
     }
 
-    const { standings, ticker, onlineCount, totalMatches } = shared;
+    const { standings, ticker, onlineCount, totalMatches, queueActivity } = shared;
 
     // Prefer authenticated user session cookie over guest localStorage playerId
     const userSession = await getSessionFromCookies(pool, "user");
@@ -173,6 +200,7 @@ export async function GET(req: NextRequest) {
         ticker,
         onlineCount,
         totalMatches,
+        queueActivity,
         playerId: effectivePlayerId,
         profile,
       },

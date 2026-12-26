@@ -2,12 +2,18 @@
 
 import React, { useEffect, useRef } from "react";
 import { Clock, Flame, Timer, X, Zap } from "lucide-react";
-import { TIME_CONTROLS, TIME_CONTROL_IDS, type TimeControlId } from "@/lib/leaderboardStore";
+import {
+  TIME_CONTROLS,
+  TIME_CONTROL_IDS,
+  type QueueActivityMap,
+  type TimeControlId,
+} from "@/lib/leaderboardStore";
 
 interface TimeControlPickerModalProps {
   open: boolean;
   zillaName: string;
   zillaBnName: string;
+  queueActivity?: QueueActivityMap;
   onSelect: (tc: TimeControlId) => void;
   onClose: () => void;
 }
@@ -79,6 +85,7 @@ export function TimeControlPickerModal({
   open,
   zillaName,
   zillaBnName,
+  queueActivity,
   onSelect,
   onClose,
 }: TimeControlPickerModalProps) {
@@ -177,13 +184,18 @@ export function TimeControlPickerModal({
           {TIME_CONTROL_IDS.map((id, idx) => {
             const cfg = TIME_CONTROLS[id];
             const style = MODE_STYLE[id];
+            const tcAct = queueActivity?.[id];
+            const hasWaiting = Boolean(tcAct && tcAct.waiting > 0);
+            const hasPlaying = Boolean(tcAct && tcAct.playing > 0);
             return (
               <button
                 key={id}
                 type="button"
                 autoFocus={idx === 0}
                 onClick={() => onSelect(id)}
-                className={`group p-3.5 sm:p-4 rounded-xl bg-[#22252B]/90 border border-white/[0.08] text-left transition-all duration-150 cursor-pointer hover:-translate-y-0.5 active:translate-y-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#22C55E] ${style.hoverBorder} ${style.hoverBg}`}
+                className={`group p-3.5 sm:p-4 rounded-xl bg-[#22252B]/90 border text-left transition-all duration-150 cursor-pointer hover:-translate-y-0.5 active:translate-y-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#22C55E] ${
+                  hasWaiting ? "border-[#22C55E]/45" : "border-white/[0.08]"
+                } ${style.hoverBorder} ${style.hoverBg}`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <div
@@ -198,8 +210,23 @@ export function TimeControlPickerModal({
                   </span>
                 </div>
 
-                <div className="font-display text-lg sm:text-xl font-bold text-white leading-tight mt-3.5 tracking-tight">
-                  {cfg.fullLabel}
+                <div className="mt-3.5">
+                  <div className="font-display text-lg sm:text-xl font-bold text-white leading-tight tracking-tight whitespace-nowrap">
+                    {cfg.fullLabel}
+                  </div>
+                  <div className="mt-1 min-h-[18px] flex items-center">
+                    {hasWaiting && tcAct ? (
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#22C55E]/16 border border-[#22C55E]/35 text-[#4ADE80] text-[9.5px] font-bold leading-none shrink-0 tabular-nums">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E] animate-pulse shrink-0" />
+                        {tcAct.waiting} waiting
+                      </span>
+                    ) : hasPlaying && tcAct ? (
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-white/[0.06] border border-white/[0.1] text-[#D1D5DB] text-[9.5px] font-semibold leading-none shrink-0 tabular-nums">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#9096A2] shrink-0" />
+                        {tcAct.playing} live
+                      </span>
+                    ) : null}
+                  </div>
                 </div>
 
                 <div className="mt-1.5 flex items-center justify-between gap-2">

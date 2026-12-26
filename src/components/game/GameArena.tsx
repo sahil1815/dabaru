@@ -120,6 +120,7 @@ export function GameArena() {
     rankedZillas,
     ticker,
     onlineCount,
+    queueActivity,
     lastSyncError,
     updateAvailable,
     applyPendingUpdate,
@@ -2075,23 +2076,39 @@ export function GameArena() {
     };
 
     return (
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-2 gap-x-2 gap-y-3 pt-1">
         {TIME_CONTROL_IDS.map((id) => {
           const cfg = TIME_CONTROLS[id];
           const active = selectedTc === id;
           const accent = modeAccent[id];
+          const tcAct = queueActivity[id];
+          const hasWaiting = tcAct.waiting > 0;
+          const hasPlaying = tcAct.playing > 0;
           return (
             <button
               key={id}
               type="button"
               aria-pressed={active}
               onClick={() => setSelectedTc((prev) => (prev === id ? null : id))}
-              className={`px-3 py-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-2.5 ${
+              className={`relative px-2.5 sm:px-3 py-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-2 sm:gap-2.5 min-w-0 ${
                 active
                   ? `${accent.activeBox} text-white`
-                  : "bg-[#22252B] border-white/[0.08] text-[#E5E7EB] hover:border-white/[0.18] hover:bg-[#272B33]"
+                  : hasWaiting
+                    ? "bg-[#22252B] border-[#22C55E]/45 text-[#E5E7EB] hover:border-[#22C55E]/75 hover:bg-[#272B33]"
+                    : "bg-[#22252B] border-white/[0.08] text-[#E5E7EB] hover:border-white/[0.18] hover:bg-[#272B33]"
               }`}
             >
+              {!active && hasWaiting ? (
+                <span className="absolute -top-2 right-2.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#13291E] border border-[#22C55E]/50 text-[#4ADE80] text-[9px] font-bold leading-none shadow-sm tabular-nums">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E] animate-pulse shrink-0" />
+                  {tcAct.waiting} waiting
+                </span>
+              ) : !active && hasPlaying ? (
+                <span className="absolute -top-2 right-2.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#1E2127] border border-white/[0.14] text-[#D1D5DB] text-[9px] font-semibold leading-none shadow-sm tabular-nums">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#9096A2] shrink-0" />
+                  {tcAct.playing} live
+                </span>
+              ) : null}
               <div
                 className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 ${accent.iconWrap}`}
               >
@@ -2106,7 +2123,7 @@ export function GameArena() {
                 )}
               </div>
               <div className="min-w-0 flex-1">
-                <div className="font-display text-sm font-bold leading-tight text-white">
+                <div className="font-display text-sm font-bold leading-tight text-white whitespace-nowrap">
                   {cfg.shortLabel}
                 </div>
                 <div
@@ -3363,6 +3380,7 @@ export function GameArena() {
         open={tcPickerOpen}
         zillaName={playerZilla.name}
         zillaBnName={playerZilla.bnName}
+        queueActivity={queueActivity}
         onSelect={handleSelectTimeControlFromModal}
         onClose={() => {
           pendingLaunchRef.current = null;

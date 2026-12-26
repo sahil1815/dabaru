@@ -193,6 +193,22 @@ function rankStandings(standings: Record<string, ZillaStanding>): RankedZilla[] 
   });
 }
 
+export interface QueueTcActivity {
+  waiting: number;
+  playing: number;
+}
+
+export type QueueActivityMap = Record<TimeControlId, QueueTcActivity>;
+
+function buildEmptyQueueActivity(): QueueActivityMap {
+  return {
+    "1+0": { waiting: 0, playing: 0 },
+    "3+0": { waiting: 0, playing: 0 },
+    "5+0": { waiting: 0, playing: 0 },
+    "10+0": { waiting: 0, playing: 0 },
+  };
+}
+
 interface DabaruContextValue {
   hydrated: boolean;
   dbConnected: boolean;
@@ -202,6 +218,7 @@ interface DabaruContextValue {
   rankedZillas: RankedZilla[];
   ticker: TickerItem[];
   onlineCount: number;
+  queueActivity: QueueActivityMap;
   lastSyncError: string | null;
   updateAvailable: boolean;
   applyPendingUpdate: () => boolean;
@@ -244,6 +261,7 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
   const [standings, setStandings] = useState<Record<string, ZillaStanding>>(buildBaselineStandings);
   const [ticker, setTicker] = useState<TickerItem[]>([]);
   const [onlineCount, setOnlineCount] = useState(1);
+  const [queueActivity, setQueueActivity] = useState<QueueActivityMap>(buildEmptyQueueActivity);
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const [selectedMapZillaId, setSelectedMapZillaId] = useState<string | null>(null);
 
@@ -447,6 +465,7 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
         standings?: Record<string, ZillaStanding>;
         ticker?: TickerItem[];
         onlineCount?: number;
+        queueActivity?: Partial<QueueActivityMap>;
         totalMatches?: number;
         playerId?: string | null;
         profile?: PlayerProfile | null;
@@ -479,6 +498,27 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
 
       if (typeof data.onlineCount === "number") {
         setOnlineCount(Math.max(1, data.onlineCount));
+      }
+      if (data.queueActivity) {
+        const qa = data.queueActivity;
+        setQueueActivity({
+          "1+0": {
+            waiting: Number(qa["1+0"]?.waiting ?? 0),
+            playing: Number(qa["1+0"]?.playing ?? 0),
+          },
+          "3+0": {
+            waiting: Number(qa["3+0"]?.waiting ?? 0),
+            playing: Number(qa["3+0"]?.playing ?? 0),
+          },
+          "5+0": {
+            waiting: Number(qa["5+0"]?.waiting ?? 0),
+            playing: Number(qa["5+0"]?.playing ?? 0),
+          },
+          "10+0": {
+            waiting: Number(qa["10+0"]?.waiting ?? 0),
+            playing: Number(qa["10+0"]?.playing ?? 0),
+          },
+        });
       }
 
       // Only apply server profile if no newer local profile/match mutation occurred mid-flight
@@ -1146,6 +1186,7 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
       rankedZillas,
       ticker,
       onlineCount,
+      queueActivity,
       lastSyncError,
       updateAvailable,
       applyPendingUpdate,
@@ -1172,6 +1213,7 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
       rankedZillas,
       ticker,
       onlineCount,
+      queueActivity,
       lastSyncError,
       updateAvailable,
       applyPendingUpdate,

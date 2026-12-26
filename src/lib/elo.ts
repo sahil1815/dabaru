@@ -7,8 +7,47 @@ export const MIN_AI_RATING = 200;
 export const MAX_AI_RATING = 2200;
 
 export const MAX_QUEUE_ELO_DIFF = 100;
+export const QUEUE_WINDOW_MAX_SEC = 15;
+export const QUEUE_STAGE1_END_SEC = 5;
+export const QUEUE_STAGE2_END_SEC = 10;
+export const QUEUE_STAGE1_ELO_DIFF = MAX_QUEUE_ELO_DIFF;
+export const QUEUE_STAGE2_ELO_DIFF = 250;
 export const MIN_PLAYER_ELO = 400;
 export const MAX_PLAYER_ELO = 2800;
+
+export type QueueMatchStage = "fair" | "expanded" | "open";
+
+export interface QueueStageInfo {
+  stage: QueueMatchStage;
+  maxDiff: number | null;
+}
+
+export function getProgressiveQueueStage(waitSec: number): QueueStageInfo {
+  const safeWait = Number.isFinite(waitSec) ? Math.max(0, waitSec) : 0;
+  if (safeWait < QUEUE_STAGE1_END_SEC) {
+    return { stage: "fair", maxDiff: QUEUE_STAGE1_ELO_DIFF };
+  }
+  if (safeWait < QUEUE_STAGE2_END_SEC) {
+    return { stage: "expanded", maxDiff: QUEUE_STAGE2_ELO_DIFF };
+  }
+  return { stage: "open", maxDiff: null };
+}
+
+export function canPairProgressiveQueue(
+  eloA: number,
+  waitSecA: number,
+  eloB: number,
+  waitSecB: number
+): boolean {
+  const diff = Math.abs(clampPlayerElo(eloA) - clampPlayerElo(eloB));
+  if (diff <= QUEUE_STAGE1_ELO_DIFF) return true;
+  const maxWait = Math.max(0, Number.isFinite(waitSecA) ? waitSecA : 0, Number.isFinite(waitSecB) ? waitSecB : 0);
+  const minWait = Math.min(Math.max(0, Number.isFinite(waitSecA) ? waitSecA : 0), Math.max(0, Number.isFinite(waitSecB) ? waitSecB : 0));
+  if (diff <= QUEUE_STAGE2_ELO_DIFF) {
+    return maxWait >= QUEUE_STAGE1_END_SEC && minWait >= 2;
+  }
+  return (maxWait >= QUEUE_STAGE2_END_SEC && minWait >= 3) || (maxWait >= 12 && minWait >= 1);
+}
 
 export function clampPlayerElo(elo: number): number {
   if (!Number.isFinite(elo)) return 1200;
