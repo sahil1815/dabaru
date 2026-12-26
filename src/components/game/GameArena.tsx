@@ -6,13 +6,14 @@ import {
   Clock,
   Flag,
   Flame,
+  History,
   Link2,
   Mail,
   Map as MapIcon,
   MessageSquareHeart,
+  Microscope,
   RotateCw,
   Share2,
-  Sparkles,
   Swords,
   Timer,
   Trophy,
@@ -35,6 +36,12 @@ import {
   FeedbackResolvedModal,
   type ResolvedFeedbackItem,
 } from "@/components/feedback/FeedbackResolvedModal";
+import { GameHistoryView } from "@/components/history/GameHistoryView";
+import {
+  hasSeenMyGamesAnnouncement,
+  markMyGamesAnnouncementSeen,
+  MyGamesAnnouncementModal,
+} from "@/components/history/MyGamesAnnouncementModal";
 import { ZillaSelectorModal } from "@/components/onboarding/ZillaSelectorModal";
 import { ChallengeFriendModal } from "./ChallengeFriendModal";
 import { GameReviewPanel } from "./GameReviewPanel";
@@ -140,8 +147,10 @@ export function GameArena() {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authInitialTab, setAuthInitialTab] = useState<"signup" | "login">("signup");
   const [muted, setMuted] = useState(false);
-  const [desktopView, setDesktopView] = useState<"play" | "map" | "leaderboard">("play");
-  const [mobileTab, setMobileTab] = useState<"arena" | "map" | "leaderboard">("arena");
+  const [desktopView, setDesktopView] = useState<"play" | "history" | "map" | "leaderboard">("play");
+  const [mobileTab, setMobileTab] = useState<"arena" | "history" | "map" | "leaderboard">("arena");
+  const [myGamesAnnouncementOpen, setMyGamesAnnouncementOpen] = useState(false);
+  const myGamesAnnouncementScheduledRef = useRef(false);
   const [copiedChallenge, setCopiedChallenge] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -539,6 +548,8 @@ export function GameArena() {
             finalFen: chessRef.current.fen(),
             isAI: opp?.isAI ?? true,
             matchMode: activeMatchModeRef.current,
+            playerColor: myColor,
+            movesSan: chessRef.current.history().join(" "),
           }
         ),
         new Promise<void>((resolve) => window.setTimeout(resolve, 850)),
@@ -1849,6 +1860,90 @@ export function GameArena() {
     playerId,
   ]);
 
+  // Redirect guests cleanly if they sign out while viewing the account-only My Games room
+  useEffect(() => {
+    if (!profile.isRegistered && desktopView === "history") {
+      setDesktopView("play");
+    }
+    if (!profile.isRegistered && mobileTab === "history") {
+      setMobileTab("arena");
+    }
+  }, [profile.isRegistered, desktopView, mobileTab]);
+
+  // One-time announcement popup for the new My Games & Stockfish 19 Analysis Room
+  useEffect(() => {
+    if (
+      !hydrated ||
+      !profile.onboarded ||
+      updateAvailable ||
+      phase !== "idle" ||
+      desktopView !== "play" ||
+      mobileTab !== "arena" ||
+      selectorOpen ||
+      authModalOpen ||
+      tcPickerOpen ||
+      challengeModalOpen ||
+      postGameOpen ||
+      shareOpen ||
+      pendingChallenge ||
+      feedbackModalOpen ||
+      resolvedModalOpen ||
+      pendingResolvedItems.length > 0 ||
+      myGamesAnnouncementOpen ||
+      myGamesAnnouncementScheduledRef.current
+    ) {
+      return;
+    }
+    if (hasSeenMyGamesAnnouncement()) {
+      myGamesAnnouncementScheduledRef.current = true;
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      myGamesAnnouncementScheduledRef.current = true;
+      setMyGamesAnnouncementOpen(true);
+    }, 850);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    hydrated,
+    profile.onboarded,
+    updateAvailable,
+    phase,
+    desktopView,
+    mobileTab,
+    selectorOpen,
+    authModalOpen,
+    tcPickerOpen,
+    challengeModalOpen,
+    postGameOpen,
+    shareOpen,
+    pendingChallenge,
+    feedbackModalOpen,
+    resolvedModalOpen,
+    pendingResolvedItems.length,
+    myGamesAnnouncementOpen,
+  ]);
+
+  const handleCloseMyGamesAnnouncement = useCallback(() => {
+    markMyGamesAnnouncementSeen();
+    setMyGamesAnnouncementOpen(false);
+  }, []);
+
+  const handleOpenMyGamesFromAnnouncement = useCallback(() => {
+    markMyGamesAnnouncementSeen();
+    setMyGamesAnnouncementOpen(false);
+    setDesktopView("history");
+    setMobileTab("history");
+  }, []);
+
+  const handleAuthFromAnnouncement = useCallback((tab: "signup" | "login") => {
+    markMyGamesAnnouncementSeen();
+    setMyGamesAnnouncementOpen(false);
+    setAuthInitialTab(tab);
+    setAuthModalOpen(true);
+  }, []);
+
   // Silently reload to pick up newly deployed frontend builds ONLY when calm in the lobby
   useEffect(() => {
     if (
@@ -1863,7 +1958,8 @@ export function GameArena() {
       shareOpen ||
       pendingChallenge ||
       feedbackModalOpen ||
-      resolvedModalOpen
+      resolvedModalOpen ||
+      myGamesAnnouncementOpen
     ) {
       return;
     }
@@ -1881,6 +1977,7 @@ export function GameArena() {
     pendingChallenge,
     feedbackModalOpen,
     resolvedModalOpen,
+    myGamesAnnouncementOpen,
     applyPendingUpdate,
   ]);
 
@@ -2179,26 +2276,34 @@ export function GameArena() {
           </div>
         </button>
 
-        {/* Center: Desktop 3-Tab Navigation */}
+        {/* Center: Desktop Navigation (My Games shown only for signed-in accounts) */}
         <nav aria-label="Primary navigation" className="hidden lg:flex items-center gap-1">
-          {[
-            { id: "play" as const, label: "Play" },
-            { id: "map" as const, label: "64-Zilla Map" },
-            { id: "leaderboard" as const, label: "Rankings" },
-          ].map((item) => {
+          {(
+            [
+              { id: "play" as const, label: "Play", isNew: false },
+              ...(profile.isRegistered
+                ? [{ id: "history" as const, label: "My Games", isNew: true }]
+                : []),
+              { id: "map" as const, label: "64-Zilla Map", isNew: false },
+              { id: "leaderboard" as const, label: "Rankings", isNew: false },
+            ] as const
+          ).map((item) => {
             const active = desktopView === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => setDesktopView(item.id)}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
                   active
                     ? "bg-[#22C55E]/14 text-[#4ADE80]"
                     : "text-[#9096A2] hover:text-white hover:bg-white/[0.04]"
                 }`}
               >
-                {item.label}
+                <span>{item.label}</span>
+                {item.isNew && !active && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E] animate-pulse shrink-0" />
+                )}
               </button>
             );
           })}
@@ -2293,6 +2398,22 @@ export function GameArena() {
               : "justify-center py-3 pb-4 bg-[radial-gradient(ellipse_75%_45%_at_50%_-5%,rgba(34,197,94,0.08)_0%,transparent_70%)]"
         } lg:py-6 ${desktopView === "play" ? "lg:justify-center" : "lg:justify-start"}`}
       >
+        {/* DEDICATED DESKTOP MY GAMES VIEW (account-only) */}
+        {desktopView === "history" && profile.isRegistered && (
+          <div className="hidden lg:block w-full">
+            <GameHistoryView
+              playerName={profile.nickname}
+              playerZillaId={profile.zillaId}
+              playerElo={profile.personalElo}
+              onPlayNow={() => {
+                setDesktopView("play");
+                setMobileTab("arena");
+                if (phase === "idle") handlePlayClick();
+              }}
+            />
+          </div>
+        )}
+
         {/* DEDICATED DESKTOP MAP VIEW */}
         {desktopView === "map" && (
           <div className="hidden lg:grid grid-cols-[minmax(0,1fr)_380px] gap-6 items-start w-full max-w-[1140px] mx-auto px-6">
@@ -2773,7 +2894,7 @@ export function GameArena() {
                         className="w-full py-2.5 px-3 rounded-xl bg-[#191B1F] hover:bg-[#1E2522] border border-[#22C55E]/40 text-[#4ADE80] text-xs font-bold flex items-center justify-between gap-2 cursor-pointer transition-colors"
                       >
                         <span className="inline-flex items-center gap-1.5">
-                          <Sparkles className="w-3.5 h-3.5" />
+                          <Microscope className="w-3.5 h-3.5" />
                           <span>Game Review</span>
                         </span>
                         <span className="font-mono text-[10px] text-[#86EFAC]">
@@ -3176,7 +3297,7 @@ export function GameArena() {
                           className="w-full py-2.5 px-3.5 rounded-xl bg-[#131518] hover:bg-[#1E2522] border border-[#22C55E]/40 text-[#4ADE80] text-xs font-bold flex items-center justify-between gap-2 cursor-pointer transition-colors"
                         >
                           <span className="inline-flex items-center gap-1.5">
-                            <Sparkles className="w-3.5 h-3.5" />
+                            <Microscope className="w-3.5 h-3.5" />
                             <span>Game Review</span>
                           </span>
                           <span className="font-mono text-[10px] text-[#86EFAC]">
@@ -3215,8 +3336,23 @@ export function GameArena() {
           </aside>
         </div>
 
-        {/* MOBILE MAP & LEADERBOARD TABS */}
-        {mobileTab !== "arena" && (
+        {/* MOBILE HISTORY, MAP & LEADERBOARD TABS */}
+        {mobileTab === "history" && profile.isRegistered && (
+          <div className="lg:hidden w-full">
+            <GameHistoryView
+              playerName={profile.nickname}
+              playerZillaId={profile.zillaId}
+              playerElo={profile.personalElo}
+              onPlayNow={() => {
+                setDesktopView("play");
+                setMobileTab("arena");
+                if (phase === "idle") handlePlayClick();
+              }}
+            />
+          </div>
+        )}
+
+        {mobileTab !== "arena" && mobileTab !== "history" && (
           <div className="lg:hidden px-3 w-full max-w-[540px] mx-auto">
             <div className="rounded-2xl bg-[#191B1F] border border-white/[0.08] p-3.5">
               {mobileTab === "map" ? (
@@ -3287,7 +3423,9 @@ export function GameArena() {
       {!isPlaying && (
         <nav
           aria-label="Mobile navigation"
-          className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[#191B1F]/95 backdrop-blur border-t border-white/[0.08] grid grid-cols-4 h-14 pb-[env(safe-area-inset-bottom)]"
+          className={`lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[#191B1F]/95 backdrop-blur border-t border-white/[0.08] grid h-14 pb-[env(safe-area-inset-bottom)] ${
+            profile.isRegistered ? "grid-cols-5" : "grid-cols-4"
+          }`}
         >
           {feedbackDockCue.showHint && (
             <button
@@ -3305,6 +3443,9 @@ export function GameArena() {
           )}
           {[
             { id: "arena" as const, label: "Play", icon: Swords },
+            ...(profile.isRegistered
+              ? [{ id: "history" as const, label: "Games", icon: History }]
+              : []),
             { id: "map" as const, label: "Map", icon: MapIcon },
             { id: "leaderboard" as const, label: "Rankings", icon: Trophy },
           ].map((tab) => {
@@ -3469,6 +3610,16 @@ export function GameArena() {
         items={pendingResolvedItems}
         onAcknowledge={() => handleAcknowledgeResolved(false)}
         onSendMore={() => handleAcknowledgeResolved(true)}
+      />
+
+      <MyGamesAnnouncementModal
+        open={myGamesAnnouncementOpen}
+        isRegistered={Boolean(profile.isRegistered)}
+        playerName={profile.nickname}
+        onOpenMyGames={handleOpenMyGamesFromAnnouncement}
+        onCreateAccount={() => handleAuthFromAnnouncement("signup")}
+        onSignIn={() => handleAuthFromAnnouncement("login")}
+        onClose={handleCloseMyGamesAnnouncement}
       />
 
       <FeedbackWidget

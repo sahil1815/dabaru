@@ -242,7 +242,7 @@ interface DabaruContextValue {
     opponentZillaId: string,
     opponentName: string,
     timeControl: TimeControlId,
-    meta?: { roomId?: string | null; reason?: string; movesCount?: number; finalFen?: string; isAI?: boolean; matchMode?: "ai" | "queue" | "friend" }
+    meta?: { roomId?: string | null; reason?: string; movesCount?: number; finalFen?: string; isAI?: boolean; matchMode?: "ai" | "queue" | "friend"; playerColor?: "w" | "b"; movesSan?: string }
   ) => Promise<MatchImpact>;
   refreshState: () => Promise<void>;
   getRankedZilla: (id: string) => RankedZilla;
@@ -949,7 +949,7 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
       opponentZillaId: string,
       opponentName: string,
       timeControl: TimeControlId,
-      meta?: { roomId?: string | null; reason?: string; movesCount?: number; finalFen?: string; isAI?: boolean; matchMode?: "ai" | "queue" | "friend" }
+      meta?: { roomId?: string | null; reason?: string; movesCount?: number; finalFen?: string; isAI?: boolean; matchMode?: "ai" | "queue" | "friend"; playerColor?: "w" | "b"; movesSan?: string }
     ): Promise<MatchImpact> => {
       const currentProfile = profileRef.current;
       const isAIMatch =
@@ -981,6 +981,8 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
                   reason: meta?.reason ?? "Finished",
                   movesCount: meta?.movesCount ?? 0,
                   finalFen: meta?.finalFen ?? "",
+                  playerColor: meta?.playerColor,
+                  movesSan: meta?.movesSan,
                 }),
               });
 

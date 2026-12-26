@@ -6,9 +6,9 @@ import {
   BookOpen,
   ChevronLeft,
   ChevronRight,
+  Microscope,
   Share2,
   SkipForward,
-  Sparkles,
   Swords,
   X,
 } from "lucide-react";
@@ -161,7 +161,7 @@ export function GameReviewPanel({
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <div className="w-7 h-7 rounded-lg bg-[#22C55E]/15 border border-[#22C55E]/35 flex items-center justify-center">
-              <Sparkles className="w-4 h-4 text-[#4ADE80] animate-pulse" />
+              <Microscope className="w-4 h-4 text-[#4ADE80] animate-pulse" />
             </div>
             <div>
               <h3 className="text-sm font-bold text-white leading-tight">Game Review</h3>
@@ -256,7 +256,7 @@ export function GameReviewPanel({
       {/* Header */}
       <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/[0.08]">
         <div className="flex items-center gap-2 min-w-0">
-          <Sparkles className="w-4 h-4 text-[#4ADE80] shrink-0" />
+          <Microscope className="w-4 h-4 text-[#4ADE80] shrink-0" />
           <h3 className="text-sm font-bold text-white truncate">Game Review</h3>
           <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#22C55E]/15 text-[#4ADE80] border border-[#22C55E]/30 shrink-0">
             {report.engineUsed === "stockfish" ? "SF19" : "Lite"}

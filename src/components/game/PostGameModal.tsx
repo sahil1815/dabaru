@@ -10,8 +10,8 @@ import {
   Eye,
   Flame,
   Link2,
+  Microscope,
   Share2,
-  Sparkles,
   Swords,
   X,
 } from "lucide-react";
@@ -377,7 +377,7 @@ export function PostGameModal({
               className="w-full py-2.5 px-3.5 rounded-xl bg-[#131518] hover:bg-[#1E2522] border border-[#22C55E]/40 text-[#4ADE80] text-xs font-bold flex items-center justify-between gap-2 cursor-pointer transition-colors"
             >
               <span className="inline-flex items-center gap-2">
-                <Sparkles className="w-4 h-4 shrink-0" />
+                <Microscope className="w-4 h-4 shrink-0" />
                 <span>Game Review</span>
               </span>
               <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#22C55E]/15 border border-[#22C55E]/30 text-[#86EFAC]">

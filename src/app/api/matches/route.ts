@@ -58,6 +58,8 @@ export async function POST(req: NextRequest) {
     reason?: string;
     movesCount?: number;
     finalFen?: string;
+    playerColor?: "w" | "b";
+    movesSan?: string;
   };
 
   try {
@@ -98,6 +100,10 @@ export async function POST(req: NextRequest) {
   const reason = (typeof body.reason === "string" ? body.reason.trim().slice(0, 48) : "") || "Finished";
   const movesCount = Math.max(0, Math.min(500, Math.round(Number(body.movesCount) || 0)));
   const finalFen = (typeof body.finalFen === "string" ? body.finalFen.trim().slice(0, 128) : "") || "";
+  const playerColor: "w" | "b" | null =
+    body.playerColor === "w" || body.playerColor === "b" ? body.playerColor : null;
+  const movesSan =
+    typeof body.movesSan === "string" ? body.movesSan.trim().slice(0, 8000) || null : null;
 
   if (!playerId) {
     return NextResponse.json({ ok: false, error: "Missing playerId" }, { status: 400 });
@@ -421,12 +427,13 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      // Insert real match record (single row per match, including 1v1 roomId & authoritative match mode)
+      // Insert real match record (single row per match, including 1v1 roomId, authoritative match mode & replay SAN)
       await conn.query(
         `INSERT INTO matches
          (room_id, player_id, player_name, player_zilla_id, opponent_id, opponent_name, opponent_zilla_id, opponent_elo,
-          is_ai, match_mode, time_control, outcome, reason, personal_delta, zilla_delta, moves_count, final_fen)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          is_ai, match_mode, time_control, outcome, reason, personal_delta, zilla_delta, moves_count, final_fen,
+          player_color, player_elo, moves_san)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           rawRoomId || null,
           effectivePlayerId,
@@ -445,6 +452,9 @@ export async function POST(req: NextRequest) {
           zillaDelta,
           movesCount,
           finalFen,
+          playerColor,
+          prevPersonalElo,
+          movesSan,
         ]
       );
 
@@ -489,7 +499,17 @@ export async function POST(req: NextRequest) {
         tickerType,
       ]);
     } else {
-      // Second player in an already-recorded 1v1 human room: return current live district state
+      // Second player in an already-recorded 1v1 human room: persist their personal delta & backfill replay SAN
+      if (!alreadyRecordedForPlayer && rawRoomId && !isAI) {
+        await conn.query(
+          `UPDATE matches
+           SET opponent_personal_delta = COALESCE(opponent_personal_delta, ?),
+               moves_san = CASE WHEN moves_san IS NULL OR moves_san = '' THEN ? ELSE moves_san END
+           WHERE room_id = ? AND opponent_id = ?`,
+          [personalDelta, movesSan, rawRoomId, effectivePlayerId]
+        );
+      }
+      // Return current live district state
       const [freshRows] = await conn.query<DbDistrictRow[]>(
         "SELECT id, name, bn_name, division, code, elo, wins, losses, draws, prev_rank FROM districts"
       );

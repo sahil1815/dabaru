@@ -134,6 +134,8 @@ async function runSchemaBootstrap(): Promise<void> {
          (SELECT room_id FROM matches LIMIT 1) AS m_chk,
          (SELECT match_mode FROM matches LIMIT 1) AS m_mode_chk,
          (SELECT opponent_id FROM matches LIMIT 1) AS m_opp_chk,
+         (SELECT moves_san FROM matches LIMIT 1) AS m_san_chk,
+         (SELECT opponent_personal_delta FROM matches LIMIT 1) AS m_opd_chk,
          (SELECT status FROM friend_room_logs LIMIT 1) AS frl_chk,
          (SELECT feedback_prompt_seen FROM players LIMIT 1) AS p_fb_chk,
          (SELECT status FROM user_feedback LIMIT 1) AS fb_chk,
@@ -205,9 +207,14 @@ async function runSchemaBootstrap(): Promise<void> {
       zilla_delta INT NOT NULL,
       moves_count INT NOT NULL DEFAULT 0,
       final_fen VARCHAR(128) NOT NULL,
+      player_color CHAR(1) NULL,
+      player_elo INT NULL,
+      opponent_personal_delta INT NULL,
+      moves_san TEXT NULL,
       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
       INDEX idx_matches_created (created_at),
       INDEX idx_matches_player (player_id),
+      INDEX idx_matches_opponent (opponent_id),
       INDEX idx_matches_zilla (player_zilla_id),
       INDEX idx_matches_room (room_id),
       INDEX idx_matches_mode (match_mode)
@@ -332,6 +339,16 @@ async function runSchemaBootstrap(): Promise<void> {
   // Idempotent column migrations for pre-existing tables
   await ensureColumn(pool, "matches", "room_id", "VARCHAR(32) NULL");
   await ensureColumn(pool, "matches", "opponent_id", "VARCHAR(64) NULL");
+  await ensureColumn(pool, "matches", "player_color", "CHAR(1) NULL");
+  await ensureColumn(pool, "matches", "player_elo", "INT NULL");
+  await ensureColumn(pool, "matches", "opponent_personal_delta", "INT NULL");
+  await ensureColumn(pool, "matches", "moves_san", "TEXT NULL");
+  await ensureIndex(
+    pool,
+    "matches",
+    "idx_matches_opponent",
+    "CREATE INDEX idx_matches_opponent ON matches (opponent_id)"
+  );
   const addedMatchMode = await ensureColumn(
     pool,
     "matches",
