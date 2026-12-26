@@ -63,6 +63,15 @@ export interface MatchmakingCallbacks {
   onRemoteReaction?: (chip: ReactionChip, roomId: string) => void;
   onRemoteResign?: (roomId: string) => void;
   onRemoteEnd?: (info: { roomId: string; winnerColor: string | null; reason: string }) => void;
+  getLocalPly?: (roomId: string) => number;
+  onClockSync?: (info: {
+    roomId: string;
+    whiteMs: number;
+    blackMs: number;
+    totalMoves: number;
+    lastMoveTs: number | null;
+    serverNow: number;
+  }) => void;
 }
 
 export interface FlagVerifyResult {
@@ -71,6 +80,10 @@ export interface FlagVerifyResult {
   status: string;
   winnerColor: string | null;
   endReason: string | null;
+  whiteMs?: number;
+  blackMs?: number;
+  lastMoveTs?: number | null;
+  serverNow?: number;
 }
 
 export interface EndRoomResult {
@@ -78,6 +91,8 @@ export interface EndRoomResult {
   alreadyEnded?: boolean;
   winnerColor?: string | null;
   endReason?: string | null;
+  reason?: string;
+  serverRemainingMs?: number;
 }
 
 export interface FindMatchOptions {
@@ -232,10 +247,13 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
     const tick = async () => {
       if (this.pollEpoch !== epoch || this.activeRoomId !== roomId || !this.activePlayerId) return;
       try {
+        const sinceMove = this.callbacks.getLocalPly
+          ? this.callbacks.getLocalPly(roomId)
+          : this.seenMoves;
         const res = await fetch(
           `/api/matchmaking?roomId=${encodeURIComponent(roomId)}&playerId=${encodeURIComponent(
             this.activePlayerId
-          )}&sinceMove=${this.seenMoves}&sinceReactionTs=${this.seenReactionTs}`,
+          )}&sinceMove=${sinceMove}&sinceReactionTs=${this.seenReactionTs}`,
           { cache: "no-store" }
         );
         if (this.pollEpoch !== epoch || this.activeRoomId !== roomId) return;
@@ -247,6 +265,10 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
           ok?: boolean;
           status?: string;
           totalMoves?: number;
+          whiteMs?: number;
+          blackMs?: number;
+          lastMoveTs?: number | null;
+          serverNow?: number;
           newMoves?: Array<{ index?: number; from: string; to: string; promotion?: string; clockMs: number }>;
           newReactions?: Array<{ chip: ReactionChip; ts: number }>;
           resignedByOpponent?: boolean;
@@ -260,9 +282,10 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
         }
 
         if (Array.isArray(data.newMoves) && data.newMoves.length > 0) {
+          let maxDeliveredIndex = -1;
           for (const m of data.newMoves) {
-            if (typeof m.index === "number" && m.index >= this.seenMoves) {
-              this.seenMoves = m.index + 1;
+            if (typeof m.index === "number" && m.index > maxDeliveredIndex) {
+              maxDeliveredIndex = m.index;
             }
             if (this.activeRoomId !== roomId) return;
             this.callbacks.onRemoteMove?.({
@@ -274,9 +297,27 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
               clockRemainingMs: m.clockMs,
             });
           }
+          this.seenMoves = this.callbacks.getLocalPly
+            ? this.callbacks.getLocalPly(roomId)
+            : Math.max(this.seenMoves, maxDeliveredIndex + 1);
+        } else if (this.callbacks.getLocalPly) {
+          this.seenMoves = this.callbacks.getLocalPly(roomId);
         }
-        if (typeof data.totalMoves === "number" && data.totalMoves > this.seenMoves) {
-          this.seenMoves = data.totalMoves;
+        if (
+          this.pendingMoves.size === 0 &&
+          typeof data.whiteMs === "number" &&
+          typeof data.blackMs === "number" &&
+          typeof data.totalMoves === "number" &&
+          typeof data.serverNow === "number"
+        ) {
+          this.callbacks.onClockSync?.({
+            roomId,
+            whiteMs: data.whiteMs,
+            blackMs: data.blackMs,
+            totalMoves: data.totalMoves,
+            lastMoveTs: data.lastMoveTs ?? null,
+            serverNow: data.serverNow,
+          });
         }
         // Self-healing sync: clear confirmed pending moves & retransmit earliest unconfirmed move
         if (typeof data.totalMoves === "number" && this.pendingMoves.size > 0) {
@@ -781,7 +822,22 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
         movesCount?: number;
       };
       if (this.pollEpoch !== epoch || this.activeRoomId !== move.roomId) return;
-      if (data.ok || data.ended || data.conflict) {
+      if (data.ok) {
+        if (plyKey >= 0) {
+          this.pendingMoves.delete(plyKey);
+          const timer = this.retryTimers.get(plyKey);
+          if (timer !== undefined) {
+            window.clearTimeout(timer);
+            this.retryTimers.delete(plyKey);
+          }
+          this.seenMoves = Math.max(this.seenMoves, plyKey + 1);
+          if (typeof data.movesCount === "number" && data.movesCount > plyKey + 1) {
+            this.scheduleTickFn?.(50);
+          }
+        }
+        return;
+      }
+      if (data.ended || data.conflict) {
         if (plyKey >= 0) {
           this.pendingMoves.delete(plyKey);
           const timer = this.retryTimers.get(plyKey);
@@ -790,9 +846,7 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
             this.retryTimers.delete(plyKey);
           }
         }
-        if (typeof data.movesCount === "number" && data.movesCount > this.seenMoves) {
-          this.seenMoves = data.movesCount;
-        }
+        this.scheduleTickFn?.(50);
         return;
       }
       if (data.outOfOrder) {
@@ -859,14 +913,14 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
           ...(typeof expectedPly === "number" ? { expectedPly } : {}),
         }),
       });
-      if (!res.ok) return {};
+      if (!res.ok) return { rejected: true, reason: "NETWORK_ERROR" };
       const data = (await res.json()) as EndRoomResult & { ok?: boolean };
       if (!data.rejected) {
         this.stopPolling();
       }
       return data;
     } catch {
-      return {};
+      return { rejected: true, reason: "NETWORK_ERROR" };
     }
   }
 
@@ -887,10 +941,13 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
       return { canFlag: false, totalMoves: expectedPly, status: "playing", winnerColor: null, endReason: null };
     }
     try {
+      const sinceMove = this.callbacks.getLocalPly
+        ? this.callbacks.getLocalPly(roomId)
+        : expectedPly;
       const res = await fetch(
         `/api/matchmaking?roomId=${encodeURIComponent(roomId)}&playerId=${encodeURIComponent(
           playerId
-        )}&sinceMove=${expectedPly}&sinceReactionTs=${this.seenReactionTs}`,
+        )}&sinceMove=${sinceMove}&sinceReactionTs=${this.seenReactionTs}`,
         { cache: "no-store" }
       );
       if (!res.ok) {
@@ -900,11 +957,53 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
         ok?: boolean;
         status?: string;
         totalMoves?: number;
+        whiteMs?: number;
+        blackMs?: number;
+        lastMoveTs?: number | null;
+        serverNow?: number;
+        newMoves?: Array<{ index?: number; from: string; to: string; promotion?: string; clockMs: number }>;
         winnerColor?: string | null;
         endReason?: string | null;
       };
       if (!data.ok) {
         return { canFlag: false, totalMoves: expectedPly, status: "playing", winnerColor: null, endReason: null };
+      }
+      if (Array.isArray(data.newMoves) && data.newMoves.length > 0 && this.activeRoomId === roomId) {
+        let maxDeliveredIndex = -1;
+        for (const m of data.newMoves) {
+          if (typeof m.index === "number" && m.index > maxDeliveredIndex) {
+            maxDeliveredIndex = m.index;
+          }
+          if (this.activeRoomId !== roomId) break;
+          this.callbacks.onRemoteMove?.({
+            roomId,
+            index: m.index,
+            from: m.from,
+            to: m.to,
+            promotion: m.promotion,
+            clockRemainingMs: m.clockMs,
+          });
+        }
+        this.seenMoves = this.callbacks.getLocalPly
+          ? this.callbacks.getLocalPly(roomId)
+          : Math.max(this.seenMoves, maxDeliveredIndex + 1);
+      }
+      if (
+        this.pendingMoves.size === 0 &&
+        this.activeRoomId === roomId &&
+        typeof data.whiteMs === "number" &&
+        typeof data.blackMs === "number" &&
+        typeof data.totalMoves === "number" &&
+        typeof data.serverNow === "number"
+      ) {
+        this.callbacks.onClockSync?.({
+          roomId,
+          whiteMs: data.whiteMs,
+          blackMs: data.blackMs,
+          totalMoves: data.totalMoves,
+          lastMoveTs: data.lastMoveTs ?? null,
+          serverNow: data.serverNow,
+        });
       }
       const totalMoves = typeof data.totalMoves === "number" ? data.totalMoves : expectedPly;
       return {
@@ -913,6 +1012,10 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
         status: data.status ?? "playing",
         winnerColor: data.winnerColor ?? null,
         endReason: data.endReason ?? null,
+        whiteMs: data.whiteMs,
+        blackMs: data.blackMs,
+        lastMoveTs: data.lastMoveTs ?? null,
+        serverNow: data.serverNow,
       };
     } catch {
       return { canFlag: false, totalMoves: expectedPly, status: "playing", winnerColor: null, endReason: null };

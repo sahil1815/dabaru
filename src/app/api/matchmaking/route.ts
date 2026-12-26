@@ -74,6 +74,11 @@ function parseJsonArray<T>(raw: string | null): T[] {
   }
 }
 
+async function resolveEffectivePlayerId(pool: Pool, reqPlayerId: string): Promise<string> {
+  const userSession = await getSessionFromCookies(pool, "user");
+  return (userSession?.playerId || reqPlayerId).trim().slice(0, 64);
+}
+
 async function resolveLockedIdentity(
   pool: Pool,
   reqPlayerId: string,
@@ -471,7 +476,7 @@ export async function POST(req: NextRequest) {
 
     if (action === "cancel") {
       const roomId = String(body.roomId || "").slice(0, 32).toUpperCase();
-      const playerId = String(body.playerId || "").slice(0, 64);
+      const playerId = await resolveEffectivePlayerId(pool, String(body.playerId || ""));
       await pool.query(
         "DELETE FROM live_rooms WHERE room_id = ? AND host_id = ? AND status = 'waiting'",
         [roomId, playerId]
@@ -485,7 +490,7 @@ export async function POST(req: NextRequest) {
 
     if (action === "move") {
       const roomId = String(body.roomId || "").slice(0, 32).toUpperCase();
-      const playerId = String(body.playerId || "").slice(0, 64);
+      const playerId = await resolveEffectivePlayerId(pool, String(body.playerId || ""));
       const from = String(body.from || "").slice(0, 2);
       const to = String(body.to || "").slice(0, 2);
       const promotion = body.promotion ? String(body.promotion).slice(0, 1) : undefined;
@@ -499,7 +504,7 @@ export async function POST(req: NextRequest) {
       try {
         await conn.beginTransaction();
         const [rows] = await conn.query<RoomRow[]>(
-          "SELECT status, moves_json, host_id, host_color FROM live_rooms WHERE room_id = ? LIMIT 1 FOR UPDATE",
+          "SELECT status, moves_json, host_id, guest_id, host_color, white_ms, black_ms FROM live_rooms WHERE room_id = ? LIMIT 1 FOR UPDATE",
           [roomId]
         );
         if (rows.length === 0) {
@@ -536,6 +541,11 @@ export async function POST(req: NextRequest) {
 
         // Turn & order guard so out-of-order retries or wrong-turn packets can never corrupt move history
         const isHost = room.host_id === playerId;
+        const isGuest = room.guest_id === playerId;
+        if (!isHost && !isGuest) {
+          await conn.commit();
+          return NextResponse.json({ ok: false, error: "Not a room participant" }, { status: 403 });
+        }
         const senderColor = isHost ? room.host_color : room.host_color === "w" ? "b" : "w";
         const expectedTurn = moves.length % 2 === 0 ? "w" : "b";
         if (senderColor !== expectedTurn) {
@@ -547,6 +557,22 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({ ok: false, outOfOrder: true, movesCount: moves.length });
         }
 
+        const prevStoredClockMs = senderColor === "w" ? Number(room.white_ms) : Number(room.black_ms);
+        let finalClockMs = prevStoredClockMs;
+        if (moves.length >= 1) {
+          const prevMove = moves[moves.length - 1];
+          if (typeof prevMove?.ts === "number") {
+            const elapsedMs = Math.max(0, Date.now() - prevMove.ts);
+            const strictServerRemaining = Math.max(0, prevStoredClockMs - elapsedMs);
+            finalClockMs = Math.min(
+              prevStoredClockMs,
+              Math.max(strictServerRemaining, Math.min(clockRemainingMs, strictServerRemaining + 1500))
+            );
+          } else {
+            finalClockMs = Math.min(prevStoredClockMs, clockRemainingMs);
+          }
+        }
+
         const nextIndex = moves.length;
         moves.push({
           index: nextIndex,
@@ -554,7 +580,7 @@ export async function POST(req: NextRequest) {
           to,
           promotion,
           senderId: playerId,
-          clockMs: clockRemainingMs,
+          clockMs: finalClockMs,
           ts: Date.now(),
         });
 
@@ -562,10 +588,10 @@ export async function POST(req: NextRequest) {
 
         await conn.query(
           `UPDATE live_rooms SET moves_json = ?, ${clockCol} = ? WHERE room_id = ?`,
-          [JSON.stringify(moves), clockRemainingMs, roomId]
+          [JSON.stringify(moves), finalClockMs, roomId]
         );
         await conn.commit();
-        return NextResponse.json({ ok: true, index: nextIndex, movesCount: moves.length });
+        return NextResponse.json({ ok: true, index: nextIndex, movesCount: moves.length, clockMs: finalClockMs });
       } catch (err) {
         await conn.rollback();
         throw err;
@@ -576,7 +602,7 @@ export async function POST(req: NextRequest) {
 
     if (action === "reaction") {
       const roomId = String(body.roomId || "").slice(0, 32).toUpperCase();
-      const playerId = String(body.playerId || "").slice(0, 64);
+      const playerId = await resolveEffectivePlayerId(pool, String(body.playerId || ""));
       const chip = body.chip as StoredReaction["chip"] | undefined;
       if (!chip) return NextResponse.json({ ok: false }, { status: 400 });
 
@@ -610,7 +636,7 @@ export async function POST(req: NextRequest) {
 
     if (action === "resign") {
       const roomId = String(body.roomId || "").slice(0, 32).toUpperCase();
-      const playerId = String(body.playerId || "").slice(0, 64);
+      const playerId = await resolveEffectivePlayerId(pool, String(body.playerId || ""));
       const [rows] = await pool.query<RoomRow[]>(
         "SELECT host_id, host_color FROM live_rooms WHERE room_id = ? LIMIT 1",
         [roomId]
@@ -763,8 +789,11 @@ export async function GET(req: NextRequest) {
     const pool = getPool();
     const roomId =
       req.nextUrl.searchParams.get("roomId")?.trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 32) || "";
-    const playerId = req.nextUrl.searchParams.get("playerId")?.trim().slice(0, 64) || "";
+    const rawPlayerId = req.nextUrl.searchParams.get("playerId")?.trim() || "";
     const preview = req.nextUrl.searchParams.get("preview") === "1";
+    const playerId = preview
+      ? rawPlayerId.slice(0, 64)
+      : await resolveEffectivePlayerId(pool, rawPlayerId);
     const sinceMove = Math.max(0, Number(req.nextUrl.searchParams.get("sinceMove") || 0));
     const sinceReactionTs = Math.max(0, Number(req.nextUrl.searchParams.get("sinceReactionTs") || 0));
 
@@ -814,7 +843,12 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    const moves = parseJsonArray<StoredMove>(room.moves_json).map((m, idx) => ({
+    const rawMoves = parseJsonArray<StoredMove>(room.moves_json);
+    const lastMoveTs =
+      rawMoves.length > 0 && typeof rawMoves[rawMoves.length - 1]?.ts === "number"
+        ? rawMoves[rawMoves.length - 1].ts!
+        : null;
+    const moves = rawMoves.map((m, idx) => ({
       index: typeof m.index === "number" ? m.index : idx,
       from: m.from,
       to: m.to,
@@ -866,6 +900,8 @@ export async function GET(req: NextRequest) {
       totalMoves: moves.length,
       whiteMs: Number(room.white_ms),
       blackMs: Number(room.black_ms),
+      lastMoveTs,
+      serverNow: Date.now(),
       newReactions: reactions.filter((r) => r.ts > sinceReactionTs && r.senderId !== playerId),
       resignedByOpponent: Boolean(room.resigned_by && room.resigned_by !== playerId),
       winnerColor: room.winner_color,

@@ -296,6 +296,16 @@ export function GameArena() {
   >(() => {});
   const showOpponentReactionRef = useRef<(chip: ReactionChip) => void>(() => {});
   const abortGameRef = useRef<(reason: string, notifyRemote?: boolean) => void>(() => {});
+  const syncClocksFromServerRef = useRef<
+    (info: {
+      roomId: string;
+      whiteMs: number;
+      blackMs: number;
+      totalMoves: number;
+      lastMoveTs: number | null;
+      serverNow: number;
+    }) => void
+  >(() => {});
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -342,13 +352,7 @@ export function GameArena() {
     if (!hydrated) return;
     setActivity(phase === "playing" ? "playing" : phase === "searching" ? "searching" : "lobby");
   }, [hydrated, phase, setActivity]);
-  // Keep clock & live game refs synced
-  useEffect(() => {
-    whiteMsRef.current = whiteMs;
-  }, [whiteMs]);
-  useEffect(() => {
-    blackMsRef.current = blackMs;
-  }, [blackMs]);
+  // Keep live game refs synced (clock refs are updated synchronously to avoid render lag overwrite)
   useEffect(() => {
     roomIdRef.current = roomId;
   }, [roomId]);
@@ -712,6 +716,48 @@ export function GameArena() {
     applyRemoteMoveRef.current = applyRemoteMove;
   }, [applyRemoteMove]);
 
+  const syncClocksFromServer = useCallback(
+    (info: {
+      roomId: string;
+      whiteMs: number;
+      blackMs: number;
+      totalMoves: number;
+      lastMoveTs: number | null;
+      serverNow: number;
+    }) => {
+      if (
+        gameOverLockedRef.current ||
+        phaseRef.current !== "playing" ||
+        roomIdRef.current !== info.roomId
+      ) {
+        return;
+      }
+      if (info.totalMoves < 1 || info.totalMoves !== chessRef.current.history().length) {
+        return;
+      }
+      const turn = chessRef.current.turn();
+      const elapsed =
+        typeof info.lastMoveTs === "number" ? Math.max(0, info.serverNow - info.lastMoveTs) : 0;
+      const authWhite = turn === "w" ? Math.max(0, info.whiteMs - elapsed) : info.whiteMs;
+      const authBlack = turn === "b" ? Math.max(0, info.blackMs - elapsed) : info.blackMs;
+      if (Math.abs(whiteMsRef.current - authWhite) > 1500) {
+        whiteMsRef.current = authWhite;
+        lastWhiteBucketRef.current = getClockDisplayBucket(authWhite);
+        setWhiteMs(authWhite);
+      }
+      if (Math.abs(blackMsRef.current - authBlack) > 1500) {
+        blackMsRef.current = authBlack;
+        lastBlackBucketRef.current = getClockDisplayBucket(authBlack);
+        setBlackMs(authBlack);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    syncClocksFromServerRef.current = syncClocksFromServer;
+  }, [syncClocksFromServer]);
+
   // Start a match cleanly (sync all live refs BEFORE state flushes so polling callbacks never bleed across rooms)
   const beginMatch = useCallback(
     (params: {
@@ -754,7 +800,7 @@ export function GameArena() {
       blackMsRef.current = tcCfg.initialMs;
       lastWhiteBucketRef.current = getClockDisplayBucket(tcCfg.initialMs);
       lastBlackBucketRef.current = getClockDisplayBucket(tcCfg.initialMs);
-      lastTickRef.current = performance.now();
+      lastTickRef.current = Date.now();
 
       if (params.isHuman) {
         matchmakingProvider.setPollingState(
@@ -831,12 +877,12 @@ export function GameArena() {
   // High-precision clock loop with 1200ms opponent-flag grace & server verification
   useEffect(() => {
     if (phase !== "playing") return;
-    lastTickRef.current = performance.now();
+    lastTickRef.current = Date.now();
 
     const interval = window.setInterval(() => {
       if (gameOverLockedRef.current) return;
-      const now = performance.now();
-      const dt = now - lastTickRef.current;
+      const now = Date.now();
+      const dt = Math.max(0, now - lastTickRef.current);
       lastTickRef.current = now;
 
       // Only start ticking after first move has been made (standard Chess.com rule)
@@ -898,9 +944,63 @@ export function GameArena() {
 
       // Clock hit 0ms
       if (isMyTurn) {
-        void finishGameRef.current("loss", "Timeout (Flagged)", {
-          expectedPly: movesCountRef.current,
-        });
+        if (!isHuman || !rid) {
+          void finishGameRef.current("loss", "Timeout (Flagged)");
+          return;
+        }
+        if (verifyingFlagRef.current) return;
+        verifyingFlagRef.current = true;
+        const expectedPly = movesCountRef.current;
+        const oppColor: "w" | "b" = myColor === "w" ? "b" : "w";
+        void (async () => {
+          try {
+            const endRes = await matchmakingProvider.endRoom(
+              rid,
+              oppColor,
+              "Timeout (Flagged)",
+              expectedPly
+            );
+            if (gameOverLockedRef.current || roomIdRef.current !== rid) return;
+            if (endRes.alreadyEnded) {
+              const lower = (endRes.endReason || "").toLowerCase();
+              if (endRes.winnerColor === "a" || !endRes.winnerColor || lower.includes("abort")) {
+                abortGameRef.current(endRes.endReason || "Game Aborted", false);
+              } else {
+                const out: MatchOutcome =
+                  endRes.winnerColor === "d"
+                    ? "draw"
+                    : endRes.winnerColor === playerColorRef.current
+                      ? "win"
+                      : "loss";
+                void finishGameRef.current(out, endRes.endReason || "Game Over", {
+                  skipEndRoom: true,
+                });
+              }
+              return;
+            }
+            if (endRes.rejected) {
+              if (
+                endRes.reason === "CLOCK_REMAINING" &&
+                typeof endRes.serverRemainingMs === "number" &&
+                endRes.serverRemainingMs > 0
+              ) {
+                if (myColor === "w") {
+                  whiteMsRef.current = endRes.serverRemainingMs;
+                  lastWhiteBucketRef.current = getClockDisplayBucket(endRes.serverRemainingMs);
+                  setWhiteMs(endRes.serverRemainingMs);
+                } else {
+                  blackMsRef.current = endRes.serverRemainingMs;
+                  lastBlackBucketRef.current = getClockDisplayBucket(endRes.serverRemainingMs);
+                  setBlackMs(endRes.serverRemainingMs);
+                }
+              }
+              return;
+            }
+            void finishGameRef.current("loss", "Timeout (Flagged)", { skipEndRoom: true });
+          } finally {
+            verifyingFlagRef.current = false;
+          }
+        })();
         return;
       }
 
@@ -955,6 +1055,21 @@ export function GameArena() {
           );
           if (gameOverLockedRef.current || roomIdRef.current !== rid) return;
           if (endRes.rejected) {
+            if (
+              endRes.reason === "CLOCK_REMAINING" &&
+              typeof endRes.serverRemainingMs === "number" &&
+              endRes.serverRemainingMs > 0
+            ) {
+              if (myColor === "b") {
+                whiteMsRef.current = endRes.serverRemainingMs;
+                lastWhiteBucketRef.current = getClockDisplayBucket(endRes.serverRemainingMs);
+                setWhiteMs(endRes.serverRemainingMs);
+              } else {
+                blackMsRef.current = endRes.serverRemainingMs;
+                lastBlackBucketRef.current = getClockDisplayBucket(endRes.serverRemainingMs);
+                setBlackMs(endRes.serverRemainingMs);
+              }
+            }
             oppZeroSinceRef.current = null;
             return;
           }
@@ -1058,6 +1173,9 @@ export function GameArena() {
                     : "loss";
               void finishGameRef.current(out, info.reason, { skipEndRoom: true });
             },
+            getLocalPly: (rid) =>
+              roomIdRef.current === rid ? chessRef.current.history().length : 0,
+            onClockSync: (info) => syncClocksFromServerRef.current(info),
           },
           { onlineCount, aiRating: profile.aiRating }
         );
@@ -1155,6 +1273,9 @@ export function GameArena() {
                 : "loss";
           void finishGameRef.current(out, info.reason, { skipEndRoom: true });
         },
+        getLocalPly: (rid) =>
+          roomIdRef.current === rid ? chessRef.current.history().length : 0,
+        onClockSync: (info) => syncClocksFromServerRef.current(info),
       });
 
       clearChallengeFromUrl();
@@ -1450,6 +1571,9 @@ export function GameArena() {
                     : "loss";
               void finishGameRef.current(out, info.reason, { skipEndRoom: true });
             },
+            getLocalPly: (rid) =>
+              roomIdRef.current === rid ? chessRef.current.history().length : 0,
+            onClockSync: (info) => syncClocksFromServerRef.current(info),
           }
         );
         setChallengeModalOpen(false);
