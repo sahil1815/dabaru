@@ -3,14 +3,12 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Bug,
-  Check,
   Heart,
   Lightbulb,
   Loader2,
   MessageCircle,
   MessageSquareHeart,
   Send,
-  Star,
   X,
 } from "lucide-react";
 
@@ -36,41 +34,148 @@ const CATEGORIES: Array<{
   id: FeedbackCategory;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
-  activeClass: string;
 }> = [
-  {
-    id: "suggestion",
-    label: "Idea / Advice",
-    icon: Lightbulb,
-    activeClass: "bg-[#F5B731]/16 border-[#F5B731]/65 text-[#FDE68A]",
-  },
-  {
-    id: "bug",
-    label: "Bug",
-    icon: Bug,
-    activeClass: "bg-[#EF4444]/16 border-[#EF4444]/65 text-[#FCA5A5]",
-  },
-  {
-    id: "praise",
-    label: "Love it",
-    icon: Heart,
-    activeClass: "bg-[#22C55E]/16 border-[#22C55E]/65 text-[#86EFAC]",
-  },
-  {
-    id: "other",
-    label: "Other",
-    icon: MessageCircle,
-    activeClass: "bg-[#60A5FA]/16 border-[#60A5FA]/65 text-[#BFDBFE]",
-  },
+  { id: "suggestion", label: "Idea / Advice", icon: Lightbulb },
+  { id: "bug", label: "Bug Report", icon: Bug },
+  { id: "praise", label: "Love it", icon: Heart },
+  { id: "other", label: "General", icon: MessageCircle },
 ];
 
-const RATING_LABELS: Record<number, string> = {
-  1: "Needs work",
-  2: "Could be better",
-  3: "Pretty good",
-  4: "Really nice!",
-  5: "Loved it!",
-};
+const RATING_OPTIONS: Array<{ value: 1 | 2 | 3 | 4 | 5; label: string }> = [
+  { value: 1, label: "Poor" },
+  { value: 2, label: "Fair" },
+  { value: 3, label: "Good" },
+  { value: 4, label: "Great" },
+  { value: 5, label: "Brilliant!" },
+];
+
+function HexKnightBadge({ className = "w-11 h-11" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 48 48"
+      className={`${className} drop-shadow-[0_0_12px_rgba(74,222,128,0.45)] shrink-0`}
+      aria-hidden="true"
+    >
+      <polygon
+        points="24,2.5 43,13.5 43,34.5 24,45.5 5,34.5 5,13.5"
+        fill="#10241C"
+        stroke="#5EE89A"
+        strokeWidth="2.4"
+        strokeLinejoin="round"
+      />
+      <polygon
+        points="24,6.5 39.5,15.5 39.5,32.5 24,41.5 8.5,32.5 8.5,15.5"
+        fill="none"
+        stroke="#5EE89A"
+        strokeOpacity="0.32"
+        strokeWidth="1.2"
+        strokeLinejoin="round"
+      />
+      <path
+        fill="#6EE7A8"
+        d="M17.2 33.5h14.4c.5 0 .9-.4.9-.9v-1.2c0-.5-.4-.9-.9-.9h-1.4c.3-3 .2-6.8-.9-9.8-1-2.8-3.3-5.2-6.7-6.1l-.8-.2-.7-1.6c-.2-.4-.7-.5-1-.2l-1.2 1.2c-1.5.5-2.6 1.5-3.4 2.7l-2.3 3.2c-.3.4-.3 1 0 1.4.4.5 1 .7 1.7.5l2.7-.7c-.1.7-.4 1.3-.9 1.8l-1.9 1.9c-1.1 1.1-1.6 2.5-1.6 4.1v1.7c0 .5.4.9.9.9h1.1v1.2c0 .5.4.9.9.9zm3.4-14.2a1.1 1.1 0 1 1 0-2.2 1.1 1.1 0 0 1 0 2.2z"
+      />
+    </svg>
+  );
+}
+
+function HexCheckBadge({ className = "w-14 h-14" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 48 48"
+      className={`${className} drop-shadow-[0_0_20px_rgba(74,222,128,0.5)]`}
+      aria-hidden="true"
+    >
+      <polygon
+        points="24,2.5 43,13.5 43,34.5 24,45.5 5,34.5 5,13.5"
+        fill="#10241C"
+        stroke="#6EE7A8"
+        strokeWidth="2.5"
+        strokeLinejoin="round"
+      />
+      <polygon
+        points="24,6.5 39.5,15.5 39.5,32.5 24,41.5 8.5,32.5 8.5,15.5"
+        fill="none"
+        stroke="#6EE7A8"
+        strokeOpacity="0.35"
+        strokeWidth="1.2"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M16 24.5l5.2 5.2L32.5 18.4"
+        fill="none"
+        stroke="#7AF0AD"
+        strokeWidth="3.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function MiniStar({ className = "w-2 h-2 sm:w-2.5 sm:h-2.5" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 20 20" className={`${className} fill-current`} aria-hidden="true">
+      <path d="M10 1.4l2.55 5.17 5.7.83-4.12 4.02.97 5.68L10 14.42l-5.1 2.68.97-5.68L1.75 7.4l5.7-.83L10 1.4z" />
+    </svg>
+  );
+}
+
+function ChessRatingPiece({ level, className }: { level: 1 | 2 | 3 | 4 | 5; className?: string }) {
+  switch (level) {
+    case 1:
+      // Pawn
+      return (
+        <svg viewBox="0 0 32 32" className={`${className} fill-current`} aria-hidden="true">
+          <circle cx="16" cy="8.2" r="4" />
+          <path d="M12.2 13.5c0-.6.5-1.1 1.1-1.1h5.4c.6 0 1.1.5 1.1 1.1 0 .6-.4 1-.9 1.1-.3 2.7.9 5.5 2.4 7.7.3.5.1 1.2-.5 1.4h-9.6c-.6-.2-.8-.9-.5-1.4 1.5-2.2 2.7-5 2.4-7.7-.5-.1-.9-.5-.9-1.1z" />
+          <rect x="8.5" y="24.8" width="15" height="2.4" rx="1.2" />
+          <rect x="7" y="27.2" width="18" height="2" rx="1" />
+        </svg>
+      );
+    case 2:
+      // Knight
+      return (
+        <svg viewBox="0 0 32 32" className={`${className} fill-current`} aria-hidden="true">
+          <path d="M9 24.4h14.6c.5 0 .9-.4.9-.9v-1c0-.5-.4-.9-.9-.9h-1.1c.3-3.4-.1-7.4-1.5-10.7-1.2-2.9-3.9-5.3-7.6-6.2l-.7-.2L12 3.1c-.2-.5-.8-.6-1.2-.2l-1.5 1.4c-1.7.6-3.1 1.7-4 3.2l-2.3 3.4c-.3.5-.3 1.1.1 1.6.5.5 1.2.7 1.9.5l3-.8c-.1.8-.5 1.5-1.1 2.1l-2.1 2C3.6 17.5 3 19.2 3 20.9v2.6c0 .5.4.9.9.9h5.1zm4.6-14.2a1.1 1.1 0 1 1 0-2.2 1.1 1.1 0 0 1 0 2.2z" transform="translate(2.2 0)" />
+          <rect x="7" y="26.4" width="18" height="2.6" rx="1.2" />
+        </svg>
+      );
+    case 3:
+      // Bishop
+      return (
+        <svg viewBox="0 0 32 32" className={`${className} fill-current`} aria-hidden="true">
+          <circle cx="16" cy="5.2" r="2.2" />
+          <path d="M16 7.8c-3.1 2.1-5.1 5.4-5.1 8.4 0 2.1.8 3.6 2.1 4.6h6c1.3-1 2.1-2.5 2.1-4.6 0-3-2-6.3-5.1-8.4zm1.9 5.5l-2.4 2.4a.8.8 0 0 1-1.1-1.1l2.4-2.4a.8.8 0 0 1 1.1 1.1z" />
+          <path d="M11.6 22.1h8.8l1.2 2.4H10.4l1.2-2.4z" />
+          <rect x="7.5" y="26.1" width="17" height="2.6" rx="1.2" />
+        </svg>
+      );
+    case 4:
+      // Rook
+      return (
+        <svg viewBox="0 0 32 32" className={`${className} fill-current`} aria-hidden="true">
+          <path d="M8.5 5.5h3.2v2.7h2.7V5.5h3.2v2.7h2.7V5.5h3.2v5.4l-2.3 1.7H10.8l-2.3-1.7V5.5z" />
+          <path d="M11.2 13.9h9.6l1.1 9.6H10.1l1.1-9.6z" />
+          <rect x="8" y="24.6" width="16" height="2" rx="1" />
+          <rect x="6.5" y="27" width="19" height="2.2" rx="1.1" />
+        </svg>
+      );
+    case 5:
+      // Royal Crown (Brilliant!)
+      return (
+        <svg viewBox="0 0 32 32" className={`${className} fill-current`} aria-hidden="true">
+          <circle cx="4.8" cy="11.2" r="1.8" />
+          <circle cx="10.2" cy="8.2" r="1.9" />
+          <circle cx="16" cy="6.6" r="2.1" />
+          <circle cx="21.8" cy="8.2" r="1.9" />
+          <circle cx="27.2" cy="11.2" r="1.8" />
+          <path d="M5.6 13.3l4.1 5.1.9-8 3.6 6.6L16 9.3l1.8 7.7 3.6-6.6.9 8 4.1-5.1-1.9 10.6H7.5L5.6 13.3z" />
+          <rect x="7.5" y="25.2" width="17" height="3" rx="1.5" />
+        </svg>
+      );
+  }
+}
 
 const MAX_MESSAGE_LEN = 1500;
 const THANK_YOU_AUTO_CLOSE_MS = 1700;
@@ -281,7 +386,6 @@ export function FeedbackWidget({
   }, [triggerDockClose]);
 
   const trimmedLen = message.trim().length;
-  const displayRating = hoveredRating ?? rating;
   const validationError =
     touched && trimmedLen < 3 ? "Please write at least a few words before sending." : null;
 
@@ -390,123 +494,142 @@ export function FeedbackWidget({
             onClose();
           }
         }}
-        className="feedback-dialog w-[min(436px,calc(100vw-1.25rem))] rounded-2xl text-white overflow-visible"
+        className="feedback-dialog w-[min(520px,calc(100vw-1.25rem))] rounded-2xl text-white overflow-visible"
       >
-        {/* Solid opaque inner card wrapper (avoids unlayered dialog:modal { background: transparent } override) */}
-        <div className="relative rounded-2xl bg-[#15171C] border border-white/[0.12] shadow-[0_32px_80px_rgba(0,0,0,0.9),0_0_0_1px_rgba(255,255,255,0.04)_inset] overflow-hidden">
-          {/* Top emerald accent line & soft ambient glow */}
+        {/* Solid opaque esports neon-emerald card */}
+        <div className="relative rounded-2xl bg-gradient-to-b from-[#1B2127] via-[#151A1F] to-[#12161B] border border-white/[0.13] shadow-[0_32px_84px_rgba(0,0,0,0.92),inset_0_1px_0_rgba(255,255,255,0.08)] overflow-hidden">
+          {/* Subtle top-left ambient emerald glow */}
           <div
             aria-hidden="true"
-            className="h-[2px] w-full bg-gradient-to-r from-transparent via-[#22C55E] to-transparent opacity-85"
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-[radial-gradient(ellipse_85%_70%_at_50%_0%,rgba(34,197,94,0.14),transparent_75%)]"
+            className="pointer-events-none absolute -top-12 -left-12 w-56 h-56 rounded-full bg-[#22C55E]/[0.12] blur-3xl"
           />
 
           {submitted ? (
-            <div className="relative px-6 py-8 text-center space-y-4 bg-[#15171C]">
-              <div className="mx-auto w-14 h-14 rounded-2xl bg-gradient-to-br from-[#22C55E]/25 to-[#16A34A]/10 border border-[#22C55E]/45 shadow-[0_0_28px_rgba(34,197,94,0.24)] flex items-center justify-center king-badge-anim">
-                <Check className="w-7 h-7 text-[#4ADE80] stroke-[2.75]" />
+            <div className="relative px-6 py-9 text-center space-y-4">
+              <div className="mx-auto w-14 h-14 flex items-center justify-center king-badge-anim">
+                <HexCheckBadge className="w-14 h-14" />
               </div>
 
               <div className="space-y-1.5">
                 <h1 id="feedback-dialog-title" className="font-display text-xl font-bold text-white tracking-tight">
-                  Thank you! <span className="font-bangla text-[#4ADE80] font-semibold">ধন্যবাদ!</span>
+                  Thank you! <span className="font-bangla text-[#6EE7A8] font-semibold">ধন্যবাদ!</span>
                 </h1>
-                <p className="text-xs text-[#9096A2] leading-relaxed max-w-[300px] mx-auto">
+                <p className="text-xs text-[#94A0AD] leading-relaxed max-w-[320px] mx-auto">
                   Your feedback helps make Dabaru better for all 64 Zillas. You can always reach us anytime from the Feedback button.
                 </p>
               </div>
 
-              <div className="w-full h-1 rounded-full bg-white/[0.08] overflow-hidden">
-                <div className="feedback-progress-drain h-full w-full bg-[#22C55E] rounded-full" />
+              <div className="w-full h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
+                <div className="feedback-progress-drain h-full w-full bg-gradient-to-r from-[#5EE89A] to-[#7AF0AD] rounded-full shadow-[0_0_12px_rgba(74,222,128,0.55)]" />
               </div>
 
               <button
                 type="button"
                 onClick={triggerDockClose}
-                className="btn-chess-secondary px-5 py-2 rounded-xl text-xs font-semibold text-[#D1D5DB] hover:text-white cursor-pointer"
+                className="px-5 py-2.5 rounded-xl bg-[#1D232A] hover:bg-[#252D36] border border-white/[0.12] text-xs font-semibold text-[#D8E0E8] hover:text-white cursor-pointer transition-colors"
               >
                 Done
               </button>
             </div>
           ) : (
             <form onSubmit={handleSubmit} noValidate>
-              {/* Header — clean single row, identical for first match and manual open */}
-              <div className="relative px-5 py-4 border-b border-white/[0.08] flex items-center justify-between gap-3">
+              {/* Header */}
+              <div className="relative px-4 sm:px-6 py-4 border-b border-white/[0.08] bg-[#192026]/80 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#22C55E]/25 to-[#16A34A]/10 border border-[#22C55E]/40 shadow-[0_0_20px_rgba(34,197,94,0.18)] flex items-center justify-center shrink-0">
-                    <MessageSquareHeart className="w-4.5 h-4.5 text-[#4ADE80]" />
+                  <HexKnightBadge className="w-11 h-11" />
+                  <div className="min-w-0">
+                    <h1
+                      id="feedback-dialog-title"
+                      className="font-display text-lg sm:text-[21px] font-bold tracking-tight text-white leading-tight truncate"
+                    >
+                      Share your feedback
+                    </h1>
+                    <p className="text-xs text-[#94A0AD] mt-0.5 leading-snug">
+                      Tell us how to sharpen your match experience
+                    </p>
                   </div>
-                  <h1 id="feedback-dialog-title" className="font-display text-lg font-bold tracking-tight text-white leading-tight truncate">
-                    Share your feedback
-                  </h1>
                 </div>
 
                 <button
                   type="button"
                   onClick={triggerDockClose}
                   aria-label="Close feedback"
-                  className="w-8 h-8 rounded-full bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.08] text-[#9096A2] hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                  className="p-1.5 rounded-lg text-[#94A0AD] hover:text-white hover:bg-white/[0.07] transition-colors cursor-pointer shrink-0"
                 >
-                  <X className="w-4 h-4" />
+                  <X className="w-4.5 h-4.5" />
                 </button>
               </div>
 
               {/* Body */}
-              <div className="relative px-5 py-4 space-y-4 bg-[#15171C]">
-                {/* Optional 5-star Rating */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2 text-[11px]">
-                    <span className="flex items-center gap-1.5 font-semibold text-[#D1D5DB]">
-                      <span>Rate your experience</span>
-                      <span className="px-1.5 py-0.5 rounded-full bg-white/[0.05] border border-white/[0.06] text-[10px] font-medium text-[#8A919E]">
-                        Optional
-                      </span>
-                    </span>
-                    {displayRating ? (
-                      <span className="px-2 py-0.5 rounded-full bg-[#F5B731]/14 border border-[#F5B731]/35 text-[#FCD34D] text-[10.5px] font-semibold">
-                        {RATING_LABELS[displayRating]} · {displayRating}/5
-                      </span>
-                    ) : (
-                      <span className="min-h-[20px]" aria-hidden="true" />
-                    )}
+              <div className="relative px-4 sm:px-6 py-4 sm:py-5 space-y-4 sm:space-y-5">
+                {/* Chess-Piece Rating Selector */}
+                <div className="space-y-2.5">
+                  <div className="text-[13px] font-semibold text-[#E5EBF1]">
+                    Rate your experience{" "}
+                    <span className="font-normal text-[#7B8794] ml-0.5">(Optional)</span>
                   </div>
                   <div
-                    className="rounded-xl bg-[#0E1015] border border-white/[0.07] p-1.5 grid grid-cols-5 gap-1.5"
+                    className="grid grid-cols-5 gap-1.5 sm:gap-2.5"
                     role="group"
                     aria-label="Rate your experience"
                     onMouseLeave={() => setHoveredRating(null)}
                   >
-                    {[1, 2, 3, 4, 5].map((star) => {
-                      const active = displayRating !== null && star <= displayRating;
+                    {RATING_OPTIONS.map((opt) => {
+                      const isSelected = rating === opt.value;
+                      const isHovered = hoveredRating === opt.value && !isSelected;
                       return (
                         <button
-                          key={star}
+                          key={opt.value}
                           type="button"
-                          onClick={() => setRating((prev) => (prev === star ? null : star))}
-                          onMouseEnter={() => setHoveredRating(star)}
-                          onFocus={() => setHoveredRating(star)}
+                          onClick={() => setRating((prev) => (prev === opt.value ? null : opt.value))}
+                          onMouseEnter={() => setHoveredRating(opt.value)}
+                          onFocus={() => setHoveredRating(opt.value)}
                           onBlur={() => setHoveredRating(null)}
-                          aria-label={`${star} star${star === 1 ? "" : "s"}`}
-                          aria-pressed={rating === star}
-                          className={`py-2 rounded-lg border flex items-center justify-center transition-all duration-150 cursor-pointer hover:scale-105 active:scale-95 ${
-                            active
-                              ? "bg-[#F5B731]/16 border-[#F5B731]/55 text-[#F5B731] shadow-[0_0_14px_rgba(245,183,49,0.15)]"
-                              : "bg-transparent border-transparent text-[#5B616E] hover:text-[#D1D5DB] hover:bg-white/[0.04]"
+                          aria-label={`${opt.value} star${opt.value === 1 ? "" : "s"} — ${opt.label}`}
+                          aria-pressed={isSelected}
+                          className={`rounded-xl border px-1 py-2.5 sm:py-3 flex flex-col items-center justify-between gap-1.5 sm:gap-2 transition-all duration-150 cursor-pointer ${
+                            isSelected
+                              ? "bg-gradient-to-b from-[#173629] to-[#122920] border-[#6EE7A8] shadow-[0_0_22px_rgba(74,222,128,0.38),inset_0_0_16px_rgba(74,222,128,0.16)]"
+                              : isHovered
+                                ? "bg-[#202932] border-[#5EE89A]/55"
+                                : "bg-[#1C2229] border-white/[0.1] hover:border-[#5EE89A]/50 hover:bg-[#202932]"
                           }`}
                         >
-                          <Star className={`w-5 h-5 ${active ? "fill-[#F5B731]" : ""}`} />
+                          <span
+                            className={`flex items-center justify-center gap-[1px] sm:gap-[2px] ${
+                              isSelected
+                                ? "text-[#7AF0AD] drop-shadow-[0_0_6px_rgba(74,222,128,0.6)]"
+                                : "text-[#5EE89A]"
+                            }`}
+                          >
+                            {Array.from({ length: opt.value }).map((_, idx) => (
+                              <MiniStar key={idx} />
+                            ))}
+                          </span>
+                          <ChessRatingPiece
+                            level={opt.value}
+                            className={`w-6 h-6 sm:w-7 sm:h-7 transition-transform duration-150 ${
+                              isSelected
+                                ? "text-[#7AF0AD] drop-shadow-[0_0_8px_rgba(74,222,128,0.55)] scale-105"
+                                : "text-[#D8E0E8]"
+                            }`}
+                          />
+                          <span
+                            className={`text-[10.5px] sm:text-xs leading-none tracking-tight whitespace-nowrap ${
+                              isSelected ? "font-bold text-white" : "font-medium text-[#C5CFD9]"
+                            }`}
+                          >
+                            {opt.label}
+                          </span>
                         </button>
                       );
                     })}
                   </div>
                 </div>
 
-                {/* Category Chips */}
+                {/* Topic Pills */}
                 <div className="space-y-2">
-                  <span className="block text-[11px] font-semibold uppercase tracking-wider text-[#9096A2]">
+                  <span className="block text-[11px] font-bold uppercase tracking-[0.08em] text-[#94A0AD]">
                     Topic
                   </span>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -519,13 +642,17 @@ export function FeedbackWidget({
                           type="button"
                           aria-pressed={active}
                           onClick={() => setCategory(cat.id)}
-                          className={`px-2 py-2.5 rounded-xl border text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+                          className={`px-2 py-2.5 rounded-xl border text-[11.5px] font-semibold flex items-center justify-center gap-1.5 transition-all duration-150 cursor-pointer whitespace-nowrap ${
                             active
-                              ? cat.activeClass
-                              : "bg-[#1C1F27] border-white/[0.08] text-[#9BA3B0] hover:text-white hover:bg-[#232732] hover:border-white/[0.15]"
+                              ? "bg-[#163226] border-[#6EE7A8] text-white shadow-[0_0_16px_rgba(74,222,128,0.34),inset_0_0_12px_rgba(74,222,128,0.12)]"
+                              : "bg-[#1C2229] border-white/[0.1] text-[#C5CFD9] hover:text-white hover:border-[#5EE89A]/45 hover:bg-[#222A33]"
                           }`}
                         >
-                          <Icon className="w-3.5 h-3.5 shrink-0" />
+                          <Icon
+                            className={`w-3.5 h-3.5 shrink-0 ${
+                              active ? "text-[#6EE7A8]" : "text-[#94A0AD]"
+                            }`}
+                          />
                           <span>{cat.label}</span>
                         </button>
                       );
@@ -537,14 +664,14 @@ export function FeedbackWidget({
                 <div className="space-y-2">
                   <label
                     htmlFor="feedback-message"
-                    className="block text-[11px] font-semibold uppercase tracking-wider text-[#9096A2]"
+                    className="block text-[11px] font-bold uppercase tracking-[0.08em] text-[#94A0AD]"
                   >
                     Message
                   </label>
                   <div className="relative">
                     <textarea
                       id="feedback-message"
-                      rows={4}
+                      rows={3}
                       maxLength={MAX_MESSAGE_LEN}
                       autoFocus={source === "corner_button"}
                       value={message}
@@ -556,17 +683,17 @@ export function FeedbackWidget({
                       aria-invalid={Boolean(validationError)}
                       aria-describedby={validationError || submitError ? "feedback-error" : undefined}
                       placeholder="Got an idea, spotted a bug, or just want to say hi?"
-                      className={`font-bangla w-full px-4 py-3 pb-7 rounded-xl bg-[#0E1015] border text-sm text-white placeholder:text-[#6B7280] focus:outline-none focus:ring-2 transition-colors resize-none leading-relaxed ${
+                      className={`font-bangla w-full min-h-[104px] px-3.5 sm:px-4 py-3 pb-7 rounded-xl bg-[#1C2229] border text-sm text-white placeholder:text-[#7B8794] focus:outline-none focus:ring-2 transition-colors resize-none leading-relaxed ${
                         validationError || submitError
-                          ? "border-[#EF4444]/70 focus:border-[#EF4444] focus:ring-[#EF4444]/15"
-                          : "border-white/[0.1] focus:border-[#22C55E]/75 focus:ring-[#22C55E]/15"
+                          ? "border-[#EF4444]/75 focus:border-[#EF4444] focus:ring-[#EF4444]/20"
+                          : "border-white/[0.11] focus:border-[#6EE7A8]/85 focus:ring-[#4ADE80]/20"
                       }`}
                     />
                     <span
                       aria-hidden="true"
-                      className="pointer-events-none absolute right-3 bottom-2 font-mono text-[10px] text-[#5B616E]"
+                      className="pointer-events-none absolute right-3 bottom-2 font-mono text-[10.5px] text-[#7B8794]"
                     >
-                      {message.length}/{MAX_MESSAGE_LEN}
+                      {message.length} / {MAX_MESSAGE_LEN}
                     </span>
                   </div>
                   {(validationError || submitError) && (
@@ -578,26 +705,32 @@ export function FeedbackWidget({
               </div>
 
               {/* Action Footer */}
-              <div className="px-5 py-3.5 bg-[#101217] border-t border-white/[0.07] flex items-center justify-between gap-3">
+              <div className="relative px-4 sm:px-6 py-4 border-t border-white/[0.08] bg-[#13181D] flex items-center justify-between gap-3">
                 <button
                   type="button"
                   onClick={triggerDockClose}
-                  className="px-3 py-2 rounded-xl text-xs font-semibold text-[#9096A2] hover:text-white hover:bg-white/[0.05] transition-colors cursor-pointer"
+                  className="px-5 py-2.5 rounded-xl bg-[#1D232A] hover:bg-[#252D36] border border-white/[0.12] text-xs sm:text-[13px] font-semibold text-[#D8E0E8] hover:text-white transition-colors cursor-pointer"
                 >
                   Not now
                 </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="btn-chess-primary px-5 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  {submitting ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Send className="w-3.5 h-3.5" />
-                  )}
-                  <span>{submitting ? "Sending..." : "Send Feedback"}</span>
-                </button>
+                <span className="inline-flex drop-shadow-[0_0_16px_rgba(74,222,128,0.42)] hover:drop-shadow-[0_0_22px_rgba(74,222,128,0.62)] transition-all">
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    style={{
+                      clipPath:
+                        "polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px)",
+                    }}
+                    className="px-6 py-2.5 bg-gradient-to-r from-[#5EE89A] to-[#7AF0AD] hover:from-[#6EEFA5] hover:to-[#8CF5B9] disabled:opacity-55 text-[#062010] font-display text-xs sm:text-[13px] font-extrabold tracking-wide flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                  >
+                    {submitting ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Send className="w-3.5 h-3.5" />
+                    )}
+                    <span>{submitting ? "Sending..." : "Send Feedback"}</span>
+                  </button>
+                </span>
               </div>
             </form>
           )}

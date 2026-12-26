@@ -99,14 +99,16 @@ body {
 }
 
 /* Native <dialog> scroll containment (Modern Web Guidance) */
-dialog:modal {
-  overscroll-behavior: contain;
-  margin: auto;
-  padding: 0;
-  border: none;
-  background: transparent;
-  max-width: calc(100vw - 1.5rem);
-  max-height: calc(100dvh - 1.5rem);
+@layer base {
+  dialog:modal {
+    overscroll-behavior: contain;
+    margin: auto;
+    padding: 0;
+    border: none;
+    background: transparent;
+    max-width: calc(100vw - 1.5rem);
+    max-height: calc(100dvh - 1.5rem);
+  }
 }
 dialog:modal[open] {
   animation: modal-enter 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
