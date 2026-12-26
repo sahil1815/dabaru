@@ -96,6 +96,8 @@ export async function POST(req: NextRequest) {
       );
 
       await conn.commit();
+      (globalThis as { __dabaruSharedStateCache?: unknown }).__dabaruSharedStateCache = undefined;
+      (globalThis as { __dabaruTopPlayersCache?: unknown }).__dabaruTopPlayersCache = undefined;
     } catch (err) {
       await conn.rollback();
       throw err;
