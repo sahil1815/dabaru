@@ -136,7 +136,9 @@ async function runSchemaBootstrap(): Promise<void> {
          (SELECT opponent_id FROM matches LIMIT 1) AS m_opp_chk,
          (SELECT status FROM friend_room_logs LIMIT 1) AS frl_chk,
          (SELECT feedback_prompt_seen FROM players LIMIT 1) AS p_fb_chk,
-         (SELECT status FROM user_feedback LIMIT 1) AS fb_chk`
+         (SELECT status FROM user_feedback LIMIT 1) AS fb_chk,
+         (SELECT admin_note FROM user_feedback LIMIT 1) AS fb_note_chk,
+         (SELECT user_notified_at FROM user_feedback LIMIT 1) AS fb_notify_chk`
     );
     if (Number(fast[0]?.d_cnt ?? 0) >= DISTRICTS.length) {
       return;
@@ -314,12 +316,16 @@ async function runSchemaBootstrap(): Promise<void> {
       source ENUM('auto_prompt','corner_button') NOT NULL DEFAULT 'auto_prompt',
       matches_played INT NOT NULL DEFAULT 0,
       status ENUM('new','read','resolved') NOT NULL DEFAULT 'new',
+      admin_note VARCHAR(500) NULL,
+      resolved_at TIMESTAMP NULL,
+      user_notified_at TIMESTAMP NULL,
       page_context VARCHAR(32) NULL,
       user_agent VARCHAR(255) NULL,
       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
       INDEX idx_feedback_created (created_at),
       INDEX idx_feedback_status (status),
-      INDEX idx_feedback_player (player_id)
+      INDEX idx_feedback_player (player_id),
+      INDEX idx_feedback_notify (player_id, status, user_notified_at)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
   `);
 
@@ -392,6 +398,15 @@ async function runSchemaBootstrap(): Promise<void> {
   await ensureColumn(pool, "players", "ai_rating", "INT NOT NULL DEFAULT 350");
   await ensureColumn(pool, "players", "zilla_changes_used", "TINYINT NOT NULL DEFAULT 0");
   await ensureColumn(pool, "players", "feedback_prompt_seen", "TINYINT(1) NOT NULL DEFAULT 0");
+  await ensureColumn(pool, "user_feedback", "admin_note", "VARCHAR(500) NULL");
+  await ensureColumn(pool, "user_feedback", "resolved_at", "TIMESTAMP NULL");
+  await ensureColumn(pool, "user_feedback", "user_notified_at", "TIMESTAMP NULL");
+  await ensureIndex(
+    pool,
+    "user_feedback",
+    "idx_feedback_notify",
+    "CREATE INDEX idx_feedback_notify ON user_feedback (player_id, status, user_notified_at)"
+  );
   await ensureColumn(pool, "players", "last_seen", "TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP");
   await ensureColumn(pool, "active_sessions", "player_id", "VARCHAR(64) NULL");
   await ensureColumn(pool, "active_sessions", "activity", "VARCHAR(16) NOT NULL DEFAULT 'lobby'");

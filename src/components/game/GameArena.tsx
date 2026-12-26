@@ -30,6 +30,10 @@ import { ZillaLeaderboard } from "@/components/map/ZillaLeaderboard";
 import { LeaderboardSection } from "@/components/map/LeaderboardSection";
 import { AuthModal } from "@/components/auth/AuthModal";
 import { FeedbackWidget } from "@/components/feedback/FeedbackWidget";
+import {
+  FeedbackResolvedModal,
+  type ResolvedFeedbackItem,
+} from "@/components/feedback/FeedbackResolvedModal";
 import { ZillaSelectorModal } from "@/components/onboarding/ZillaSelectorModal";
 import { ChallengeFriendModal } from "./ChallengeFriendModal";
 import { GameReviewPanel } from "./GameReviewPanel";
@@ -51,8 +55,10 @@ import {
 import { stockfishBridge } from "@/engine/stockfishBridge";
 import { computeCapturedMaterial, type MatchOutcome } from "@/lib/elo";
 import {
+  getLocallySeenResolvedIds,
   incrementMatchesSinceFeature,
   markFeedbackPromptShown,
+  markLocallySeenResolvedIds,
   readFeedbackClientState,
   recordFeedbackSubmitted,
   type FeedbackClientState,
@@ -213,6 +219,11 @@ export function GameArena() {
   const [feedbackDockCue, setFeedbackDockCue] = useState({ pulse: false, showHint: false });
   const mobileFeedbackBtnRef = useRef<HTMLButtonElement | null>(null);
   const autoFeedbackScheduledRef = useRef(false);
+
+  // Returning-player resolved feedback notification state
+  const [pendingResolvedItems, setPendingResolvedItems] = useState<ResolvedFeedbackItem[]>([]);
+  const [resolvedModalOpen, setResolvedModalOpen] = useState(false);
+  const checkedResolvedForPlayerRef = useRef<string | null>(null);
 
   // Client-side Game Review state (Stockfish 19 WASM)
   const [reviewActive, setReviewActive] = useState(false);
@@ -1519,7 +1530,7 @@ export function GameArena() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      if (selectorOpen || postGameOpen || shareOpen || tcPickerOpen || feedbackModalOpen) return;
+      if (selectorOpen || postGameOpen || shareOpen || tcPickerOpen || feedbackModalOpen || resolvedModalOpen) return;
       if (e.key === "ArrowLeft") {
         setViewPly((p) => Math.max(0, p - 1));
       } else if (e.key === "ArrowRight") {
@@ -1528,7 +1539,97 @@ export function GameArena() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [movesSan.length, selectorOpen, postGameOpen, shareOpen, tcPickerOpen, feedbackModalOpen]);
+  }, [movesSan.length, selectorOpen, postGameOpen, shareOpen, tcPickerOpen, feedbackModalOpen, resolvedModalOpen]);
+
+  // Fetch unseen resolved feedback items once per player session
+  useEffect(() => {
+    if (!hydrated || !profile.onboarded || !playerId) return;
+    if (checkedResolvedForPlayerRef.current === playerId) return;
+    checkedResolvedForPlayerRef.current = playerId;
+
+    let cancelled = false;
+    fetch(`/api/feedback?playerId=${encodeURIComponent(playerId)}`, { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { ok?: boolean; resolvedItems?: ResolvedFeedbackItem[] } | null) => {
+        if (cancelled || !data?.ok || !Array.isArray(data.resolvedItems)) return;
+        const seenLocally = getLocallySeenResolvedIds();
+        const unseen = data.resolvedItems.filter((item) => !seenLocally.has(item.id));
+        if (unseen.length > 0) {
+          setPendingResolvedItems(unseen);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [hydrated, profile.onboarded, playerId]);
+
+  // Show celebratory "Your feedback was resolved!" modal calmly on lobby return
+  useEffect(() => {
+    if (
+      !hydrated ||
+      !profile.onboarded ||
+      phase !== "idle" ||
+      desktopView !== "play" ||
+      mobileTab !== "arena" ||
+      selectorOpen ||
+      authModalOpen ||
+      tcPickerOpen ||
+      challengeModalOpen ||
+      postGameOpen ||
+      shareOpen ||
+      pendingChallenge ||
+      feedbackModalOpen ||
+      resolvedModalOpen ||
+      pendingResolvedItems.length === 0
+    ) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      setResolvedModalOpen(true);
+    }, 700);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    hydrated,
+    profile.onboarded,
+    phase,
+    desktopView,
+    mobileTab,
+    selectorOpen,
+    authModalOpen,
+    tcPickerOpen,
+    challengeModalOpen,
+    postGameOpen,
+    shareOpen,
+    pendingChallenge,
+    feedbackModalOpen,
+    resolvedModalOpen,
+    pendingResolvedItems.length,
+  ]);
+
+  const handleAcknowledgeResolved = useCallback(
+    (openFeedbackAfter = false) => {
+      const ids = pendingResolvedItems.map((i) => i.id);
+      if (ids.length > 0) {
+        markLocallySeenResolvedIds(ids);
+        void fetch("/api/feedback", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ playerId, ackResolvedIds: ids }),
+        }).catch(() => {});
+      }
+      setResolvedModalOpen(false);
+      setPendingResolvedItems([]);
+      if (openFeedbackAfter) {
+        setFeedbackSource("corner_button");
+        setFeedbackModalOpen(true);
+      }
+    },
+    [pendingResolvedItems, playerId]
+  );
 
   // One-time post-first-match feedback prompt when player returns calmly to the lobby
   useEffect(() => {
@@ -1546,6 +1647,7 @@ export function GameArena() {
       shareOpen ||
       pendingChallenge ||
       feedbackModalOpen ||
+      resolvedModalOpen ||
       feedbackClientState.matchesSinceFeature < 1 ||
       feedbackClientState.promptShown ||
       profile.feedbackPromptSeen ||
@@ -1582,6 +1684,7 @@ export function GameArena() {
     shareOpen,
     pendingChallenge,
     feedbackModalOpen,
+    resolvedModalOpen,
     feedbackClientState.matchesSinceFeature,
     feedbackClientState.promptShown,
     playerId,
@@ -3131,6 +3234,13 @@ export function GameArena() {
           />
         </>
       )}
+
+      <FeedbackResolvedModal
+        open={resolvedModalOpen}
+        items={pendingResolvedItems}
+        onAcknowledge={() => handleAcknowledgeResolved(false)}
+        onSendMore={() => handleAcknowledgeResolved(true)}
+      />
 
       <FeedbackWidget
         open={feedbackModalOpen}

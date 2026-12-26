@@ -76,3 +76,38 @@ export function recordFeedbackSubmitted(): FeedbackClientState {
     lastSubmittedAt: Date.now(),
   });
 }
+
+const SEEN_RESOLVED_STORAGE_KEY = "dabaru_seen_resolved_v1";
+const MAX_LOCAL_SEEN_RESOLVED = 100;
+
+export function getLocallySeenResolvedIds(): Set<number> {
+  if (typeof window === "undefined") return new Set();
+  try {
+    const raw = localStorage.getItem(SEEN_RESOLVED_STORAGE_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return new Set();
+    const ids = new Set<number>();
+    for (const v of parsed) {
+      const n = Number(v);
+      if (Number.isInteger(n) && n > 0) ids.add(n);
+    }
+    return ids;
+  } catch {
+    return new Set();
+  }
+}
+
+export function markLocallySeenResolvedIds(ids: number[]): void {
+  if (typeof window === "undefined" || ids.length === 0) return;
+  try {
+    const existing = getLocallySeenResolvedIds();
+    for (const id of ids) {
+      if (Number.isInteger(id) && id > 0) existing.add(id);
+    }
+    const trimmed = Array.from(existing).slice(-MAX_LOCAL_SEEN_RESOLVED);
+    localStorage.setItem(SEEN_RESOLVED_STORAGE_KEY, JSON.stringify(trimmed));
+  } catch {
+    // ignore storage quota or privacy mode errors
+  }
+}

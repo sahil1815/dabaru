@@ -29,6 +29,65 @@ function normalizeRating(raw: unknown): number | null {
   return num;
 }
 
+export async function GET(req: NextRequest) {
+  if (!isDbConfigured()) {
+    return NextResponse.json({ ok: true, dbConnected: false, resolvedItems: [] });
+  }
+
+  try {
+    await ensureSchema();
+    const pool = getPool();
+
+    const userSession = await getSessionFromCookies(pool, "user");
+    const queryPlayerId = req.nextUrl.searchParams.get("playerId")?.trim().slice(0, 64) || "";
+
+    let rows: RowDataPacket[] = [];
+    if (userSession?.playerId) {
+      const [res] = await pool.query<RowDataPacket[]>(
+        `SELECT id, category, message, admin_note, created_at, resolved_at
+         FROM user_feedback
+         WHERE player_id = ?
+           AND status = 'resolved'
+           AND user_notified_at IS NULL
+         ORDER BY COALESCE(resolved_at, created_at) DESC, id DESC
+         LIMIT 5`,
+        [userSession.playerId]
+      );
+      rows = res;
+    } else if (queryPlayerId) {
+      const [res] = await pool.query<RowDataPacket[]>(
+        `SELECT id, category, message, admin_note, created_at, resolved_at
+         FROM user_feedback
+         WHERE player_id = ?
+           AND is_registered = 0
+           AND status = 'resolved'
+           AND user_notified_at IS NULL
+         ORDER BY COALESCE(resolved_at, created_at) DESC, id DESC
+         LIMIT 5`,
+        [queryPlayerId]
+      );
+      rows = res;
+    }
+
+    const resolvedItems = rows.map((r) => ({
+      id: Number(r.id),
+      category: normalizeCategory(r.category),
+      message: String(r.message || ""),
+      adminNote: r.admin_note ? String(r.admin_note) : null,
+      createdAt: new Date(r.created_at).toISOString(),
+      resolvedAt: new Date(r.resolved_at || r.created_at).toISOString(),
+    }));
+
+    return NextResponse.json({ ok: true, dbConnected: true, resolvedItems });
+  } catch (err) {
+    console.error("[/api/feedback GET] error:", err);
+    return NextResponse.json(
+      { ok: false, dbConnected: true, resolvedItems: [] },
+      { status: 500 }
+    );
+  }
+}
+
 export async function POST(req: NextRequest) {
   if (!isDbConfigured()) {
     return NextResponse.json(
@@ -151,6 +210,9 @@ export async function POST(req: NextRequest) {
             Number(row.wins ?? 0) + Number(row.losses ?? 0) + Number(row.draws ?? 0);
           resolvedMatchesPlayed = Math.max(dbMatches, bodyMatchesPlayed);
         }
+      } else if (!userSession?.playerId) {
+        // Brand-new guest not yet persisted to players table: keep guest player_id so resolved notice still reaches them
+        resolvedPlayerId = effectivePlayerId;
       }
     }
 
@@ -200,7 +262,7 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ ok: true, dbConnected: false });
   }
 
-  let body: { playerId?: unknown } = {};
+  let body: { playerId?: unknown; ackResolvedIds?: unknown } = {};
   try {
     body = await req.json();
   } catch {
@@ -211,6 +273,53 @@ export async function PATCH(req: NextRequest) {
     await ensureSchema();
     const pool = getPool();
 
+    const userSession = await getSessionFromCookies(pool, "user");
+    const bodyPlayerId =
+      typeof body.playerId === "string" ? body.playerId.trim().slice(0, 64) : "";
+
+    if (Array.isArray(body.ackResolvedIds)) {
+      const rl = await checkRateLimit(pool, {
+        scope: "feedback_ack",
+        key: getClientIpHash(req),
+        limit: 30,
+        windowSec: 3600,
+      });
+      if (!rl.allowed) {
+        return rateLimitResponse(rl.retryAfterSec);
+      }
+
+      const cleanIds = Array.from(
+        new Set(
+          body.ackResolvedIds
+            .map((v) => Number(v))
+            .filter((n) => Number.isInteger(n) && n > 0)
+        )
+      ).slice(0, 20);
+
+      if (cleanIds.length === 0) {
+        return NextResponse.json({ ok: true, acknowledged: 0 });
+      }
+
+      const placeholders = cleanIds.map(() => "?").join(",");
+      if (userSession?.playerId) {
+        await pool.query(
+          `UPDATE user_feedback
+           SET user_notified_at = COALESCE(user_notified_at, NOW())
+           WHERE player_id = ? AND status = 'resolved' AND id IN (${placeholders})`,
+          [userSession.playerId, ...cleanIds]
+        );
+      } else if (bodyPlayerId) {
+        await pool.query(
+          `UPDATE user_feedback
+           SET user_notified_at = COALESCE(user_notified_at, NOW())
+           WHERE player_id = ? AND is_registered = 0 AND status = 'resolved' AND id IN (${placeholders})`,
+          [bodyPlayerId, ...cleanIds]
+        );
+      }
+
+      return NextResponse.json({ ok: true, acknowledged: cleanIds.length });
+    }
+
     const rl = await checkRateLimit(pool, {
       scope: "feedback_dismiss",
       key: getClientIpHash(req),
@@ -220,10 +329,6 @@ export async function PATCH(req: NextRequest) {
     if (!rl.allowed) {
       return rateLimitResponse(rl.retryAfterSec);
     }
-
-    const userSession = await getSessionFromCookies(pool, "user");
-    const bodyPlayerId =
-      typeof body.playerId === "string" ? body.playerId.trim().slice(0, 64) : "";
 
     if (userSession?.playerId) {
       await pool.query(

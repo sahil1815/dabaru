@@ -42,7 +42,8 @@ export async function GET() {
     const todayBst = getDhakaDateString();
     const [rows] = await pool.query<RowDataPacket[]>(
       `SELECT id, player_id, player_name, zilla_id, is_registered, category, rating,
-              message, source, matches_played, status, page_context, user_agent, created_at
+              message, source, matches_played, status, admin_note, resolved_at,
+              user_notified_at, page_context, user_agent, created_at
        FROM user_feedback
        ORDER BY created_at DESC, id DESC
        LIMIT 500`
@@ -103,6 +104,9 @@ export async function GET() {
         source,
         matchesPlayed: Math.max(0, Number(r.matches_played ?? 0)),
         status,
+        adminNote: r.admin_note ? String(r.admin_note) : null,
+        resolvedAt: r.resolved_at ? new Date(r.resolved_at).toISOString() : null,
+        userNotifiedAt: r.user_notified_at ? new Date(r.user_notified_at).toISOString() : null,
         pageContext: r.page_context ? String(r.page_context) : null,
         userAgent: r.user_agent ? String(r.user_agent) : null,
         createdAt: created.toISOString(),
@@ -150,6 +154,7 @@ export async function PATCH(req: NextRequest) {
       markAllRead?: boolean;
       id?: unknown;
       status?: unknown;
+      adminNote?: unknown;
     };
 
     if (body.markAllRead === true) {
@@ -165,7 +170,29 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ ok: false, error: "Invalid status value" }, { status: 400 });
     }
 
-    await pool.query("UPDATE user_feedback SET status = ? WHERE id = ?", [body.status, id]);
+    if (body.status === "resolved") {
+      const adminNote =
+        typeof body.adminNote === "string" ? body.adminNote.trim().slice(0, 500) || null : null;
+      await pool.query(
+        `UPDATE user_feedback
+         SET status = 'resolved',
+             admin_note = ?,
+             resolved_at = COALESCE(resolved_at, NOW()),
+             user_notified_at = NULL
+         WHERE id = ?`,
+        [adminNote, id]
+      );
+    } else {
+      await pool.query(
+        `UPDATE user_feedback
+         SET status = ?,
+             resolved_at = IF(? = 'new', NULL, resolved_at),
+             user_notified_at = IF(? = 'new', NULL, user_notified_at),
+             admin_note = IF(? = 'new', NULL, admin_note)
+         WHERE id = ?`,
+        [body.status, body.status, body.status, body.status, id]
+      );
+    }
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error("[/api/admin/feedback PATCH] error:", err);

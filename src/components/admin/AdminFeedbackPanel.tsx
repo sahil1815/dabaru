@@ -32,6 +32,9 @@ interface FeedbackItem {
   source: "auto_prompt" | "corner_button";
   matchesPlayed: number;
   status: FeedbackStatus;
+  adminNote: string | null;
+  resolvedAt: string | null;
+  userNotifiedAt: string | null;
   pageContext: string | null;
   userAgent: string | null;
   createdAt: string;
@@ -135,6 +138,8 @@ export function AdminFeedbackPanel({
   const [busyId, setBusyId] = useState<number | null>(null);
   const [markingAll, setMarkingAll] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [resolvingId, setResolvingId] = useState<number | null>(null);
+  const [resolveNote, setResolveNote] = useState("");
 
   const loadFeedback = useCallback(async () => {
     setLoading(true);
@@ -169,19 +174,34 @@ export function AdminFeedbackPanel({
     void loadFeedback();
   }, [loadFeedback, refreshKey]);
 
-  const handleUpdateStatus = async (id: number, status: FeedbackStatus) => {
+  const handleUpdateStatus = async (
+    id: number,
+    status: FeedbackStatus,
+    adminNote?: string | null
+  ) => {
     setBusyId(id);
     try {
+      const payload: { id: number; status: FeedbackStatus; adminNote?: string | null } = {
+        id,
+        status,
+      };
+      if (status === "resolved") {
+        payload.adminNote = adminNote ?? null;
+      }
       const res = await fetch("/api/admin/feedback", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id, status }),
+        body: JSON.stringify(payload),
       });
       if (res.status === 401) {
         onUnauthorized();
         return;
       }
       if (res.ok) {
+        if (status === "resolved") {
+          setResolvingId(null);
+          setResolveNote("");
+        }
         await loadFeedback();
       }
     } finally {
@@ -487,12 +507,99 @@ export function AdminFeedbackPanel({
                     {item.message}
                   </p>
 
+                  {/* Admin reply shown to player when resolved */}
+                  {item.status === "resolved" && item.adminNote && (
+                    <div className="rounded-lg bg-[#16271C] border border-[#81B64C]/35 px-3.5 py-2 text-xs text-[#D9F99D] space-y-0.5">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#9AE05E]">
+                        Your note to player
+                      </div>
+                      <p className="font-bangla whitespace-pre-wrap break-words text-[#ECFCCB]">
+                        {item.adminNote}
+                      </p>
+                    </div>
+                  )}
+
+                  {/* Inline Resolve & Notify panel */}
+                  {resolvingId === item.id && (
+                    <div className="rounded-lg bg-[#1A241D] border border-[#81B64C]/45 p-3 space-y-2.5">
+                      <label
+                        htmlFor={`resolve-note-${item.id}`}
+                        className="block text-[11px] font-bold text-[#B8E16F]"
+                      >
+                        Notify player on next visit (optional message)
+                      </label>
+                      <input
+                        id={`resolve-note-${item.id}`}
+                        type="text"
+                        maxLength={500}
+                        autoFocus
+                        value={resolveNote}
+                        onChange={(e) => setResolveNote(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" && !isBusy) {
+                            e.preventDefault();
+                            void handleUpdateStatus(item.id, "resolved", resolveNote.trim() || null);
+                          } else if (e.key === "Escape") {
+                            setResolvingId(null);
+                            setResolveNote("");
+                          }
+                        }}
+                        placeholder='Optional reply shown to the player (e.g. "Fixed! Added ±100 ELO matchmaking")'
+                        className="font-bangla w-full px-3 py-2 rounded-lg bg-[#111512] border border-[#3E4F42] text-xs text-white placeholder:text-[#7E8C80] focus:outline-none focus:border-[#81B64C]"
+                      />
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setResolvingId(null);
+                            setResolveNote("");
+                          }}
+                          className="px-2.5 py-1.5 rounded-md bg-[#262421] hover:bg-[#35322E] border border-[#3F3D38] text-[11px] font-semibold text-[#BABABA] cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() =>
+                            void handleUpdateStatus(item.id, "resolved", resolveNote.trim() || null)
+                          }
+                          className="px-3 py-1.5 rounded-md bg-[#81B64C] hover:bg-[#93C95D] disabled:opacity-50 text-[11px] font-extrabold text-[#111A09] inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          {isBusy ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <CheckCircle2 className="w-3 h-3" />
+                          )}
+                          Confirm Resolve &amp; Notify
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   {/* Footer Actions */}
                   <div className="flex items-center justify-between gap-2 flex-wrap pt-0.5">
-                    <div className="text-[11px] font-mono text-[#9B9892]">
-                      {timeAgo(item.createdAt)} · {formatBstTimestamp(item.createdAt)} BST
-                      {item.pageContext && (
-                        <span className="ml-2 text-[#6E6B66]">({item.pageContext})</span>
+                    <div className="flex items-center gap-2 flex-wrap text-[11px] font-mono text-[#9B9892]">
+                      <span>
+                        {timeAgo(item.createdAt)} · {formatBstTimestamp(item.createdAt)} BST
+                        {item.pageContext && (
+                          <span className="ml-2 text-[#6E6B66]">({item.pageContext})</span>
+                        )}
+                      </span>
+                      {item.status === "resolved" && (
+                        item.userNotifiedAt ? (
+                          <span className="px-2 py-0.5 rounded-full bg-[#81B64C]/18 border border-[#81B64C]/40 text-[#9AE05E] font-sans text-[10px] font-bold">
+                            Player saw it · {timeAgo(item.userNotifiedAt)}
+                          </span>
+                        ) : item.playerId ? (
+                          <span className="px-2 py-0.5 rounded-full bg-[#F5B731]/16 border border-[#F5B731]/35 text-[#FDE68A] font-sans text-[10px] font-bold">
+                            Will notify on next visit
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full bg-[#383531] border border-[#4A4741] text-[#9B9892] font-sans text-[10px] font-semibold">
+                            No player ID
+                          </span>
+                        )
                       )}
                     </div>
 
@@ -511,7 +618,15 @@ export function AdminFeedbackPanel({
                         <button
                           type="button"
                           disabled={isBusy}
-                          onClick={() => handleUpdateStatus(item.id, "resolved")}
+                          onClick={() => {
+                            if (resolvingId === item.id) {
+                              setResolvingId(null);
+                              setResolveNote("");
+                            } else {
+                              setResolvingId(item.id);
+                              setResolveNote(item.adminNote || "");
+                            }
+                          }}
                           className="px-2.5 py-1 rounded-md bg-[#81B64C]/18 hover:bg-[#81B64C]/28 border border-[#81B64C]/40 text-[11px] font-bold text-[#B8E16F] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                         >
                           <CheckCircle2 className="w-3 h-3" /> Resolve
