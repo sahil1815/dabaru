@@ -601,7 +601,8 @@ export const ChessBoard = React.memo(function ChessBoard({
 
                 {/* Staunton SVG Piece (with smooth GPU slide on click/AI/remote moves) */}
                 {displayPiece && (() => {
-                  const disableSlideForPremove = canPremove && premoves.length > 0;
+                  const disableSlideForPremove =
+                    canPremove && premoves.length > 0 && premoveSquareState.has(sq);
                   const slide = disableSlideForPremove ? undefined : slideSources.get(sq);
                   return (
                     <div

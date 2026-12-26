@@ -27,6 +27,8 @@ interface ZillaSelectorModalProps {
   challengeBanner?: { hostName: string; hostZillaName: string; timeControl: TimeControlId } | null;
   onOpenAuth?: () => void;
   onConfirmAndPlay?: (zillaId: string, nickname: string, tc: TimeControlId) => void;
+  premovesEnabled?: boolean;
+  onTogglePremoves?: (enabled: boolean) => void;
 }
 
 export function ZillaSelectorModal({
@@ -36,6 +38,8 @@ export function ZillaSelectorModal({
   challengeBanner = null,
   onOpenAuth,
   onConfirmAndPlay,
+  premovesEnabled,
+  onTogglePremoves,
 }: ZillaSelectorModalProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const { profile, playerId, rankedZillas, completeOnboarding } = useDabaru();
@@ -555,6 +559,47 @@ export function ZillaSelectorModal({
                   );
                 })}
               </div>
+            </div>
+          )}
+
+          {/* Premoves ON/OFF Toggle — shown in Settings (after onboarding) */}
+          {isOnboarded && typeof premovesEnabled === "boolean" && onTogglePremoves && (
+            <div className="flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl bg-[#22252B] border border-white/[0.08]">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div
+                  className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 transition-colors ${
+                    premovesEnabled
+                      ? "bg-[#22C55E]/14 border-[#22C55E]/35 text-[#4ADE80]"
+                      : "bg-white/[0.04] border-white/[0.1] text-[#6B7280]"
+                  }`}
+                >
+                  <Zap className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-white leading-tight">Premoves</div>
+                  <div className="text-[11px] text-[#9096A2] leading-snug truncate">
+                    Queue moves during opponent&apos;s turn
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={premovesEnabled}
+                aria-label="Toggle premoves"
+                onClick={() => onTogglePremoves(!premovesEnabled)}
+                className={`relative w-12 h-6.5 rounded-full border transition-colors cursor-pointer shrink-0 ${
+                  premovesEnabled
+                    ? "bg-[#22C55E] border-[#4ADE80]/60"
+                    : "bg-[#131518] border-white/[0.16]"
+                }`}
+              >
+                <span
+                  className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform duration-150 ${
+                    premovesEnabled ? "left-[24px]" : "left-0.5"
+                  }`}
+                />
+              </button>
             </div>
           )}
         </div>

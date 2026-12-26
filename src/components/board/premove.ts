@@ -3,6 +3,25 @@ import { Chess, type Color, type PieceSymbol, type Square } from "chess.js";
 const FILES = ["a", "b", "c", "d", "e", "f", "g", "h"] as const;
 
 export const MAX_PREMOVES = 8;
+export const PREMOVES_ENABLED_KEY = "dabaru_premoves_enabled_v1";
+
+export function readPremovesEnabled(): boolean {
+  if (typeof window === "undefined") return true;
+  try {
+    return window.localStorage.getItem(PREMOVES_ENABLED_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+
+export function writePremovesEnabled(enabled: boolean): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(PREMOVES_ENABLED_KEY, enabled ? "1" : "0");
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export interface PremoveItem {
   from: Square;

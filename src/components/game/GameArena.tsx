@@ -25,7 +25,12 @@ import {
   Check,
 } from "lucide-react";
 import { ChessBoard, type KingOutcomeBadges, type MoveMeta } from "@/components/board/ChessBoard";
-import { MAX_PREMOVES, type PremoveItem } from "@/components/board/premove";
+import {
+  MAX_PREMOVES,
+  readPremovesEnabled,
+  writePremovesEnabled,
+  type PremoveItem,
+} from "@/components/board/premove";
 import { EvalBar } from "@/components/board/EvalBar";
 import { BangladeshMap } from "@/components/map/BangladeshMap";
 import { ZillaLeaderboard } from "@/components/map/ZillaLeaderboard";
@@ -275,7 +280,8 @@ export function GameArena() {
   const confirmResignTimerRef = useRef<number | null>(null);
   const [abortCountdownSec, setAbortCountdownSec] = useState<number | null>(null);
 
-  // Chess.com-style Multi-Premove Queue state
+  // Chess.com-style Multi-Premove Queue state & ON/OFF preference
+  const [premovesEnabled, setPremovesEnabled] = useState(true);
   const [premoves, setPremoves] = useState<PremoveItem[]>([]);
   const premovesRef = useRef<PremoveItem[]>([]);
   const handlePlayerMoveRef = useRef<
@@ -300,6 +306,17 @@ export function GameArena() {
     if (premovesRef.current.length === 0) return;
     updatePremoves([]);
   }, [updatePremoves]);
+
+  const handleTogglePremoves = useCallback(
+    (next: boolean) => {
+      setPremovesEnabled(next);
+      writePremovesEnabled(next);
+      if (!next) {
+        clearPremoves();
+      }
+    },
+    [clearPremoves]
+  );
 
   // Live refs so polling callbacks & clock loops NEVER read stale React closures
   const roomIdRef = useRef<string | null>(null);
@@ -346,6 +363,7 @@ export function GameArena() {
   useEffect(() => {
     if (!hydrated) return;
     setMuted(soundEngine.isMuted());
+    setPremovesEnabled(readPremovesEnabled());
     setQueueTc(profile.preferredTimeControl);
     setFeedbackClientState(readFeedbackClientState());
     if (!profile.onboarded) {
@@ -2499,7 +2517,7 @@ export function GameArena() {
                     reviewBadge={activeReviewBadge}
                     bestMoveArrow={activeBestMoveArrow}
                     interactive={canMoveNow}
-                    canPremove={phase === "playing" && isAtLivePly && chessRef.current.turn() !== playerColor}
+                    canPremove={premovesEnabled && phase === "playing" && isAtLivePly && chessRef.current.turn() !== playerColor}
                     premoves={premoves}
                     onEnqueuePremove={enqueuePremove}
                     onClearPremoves={clearPremoves}
@@ -2526,46 +2544,44 @@ export function GameArena() {
             {/* Bottom Player Clock Bar (You) — ONLY during active match or review */}
             {showClocks && <PlayerClockBar {...getSideProps("bottom")} />}
 
-            {/* Multi-premove queue indicator & mobile cancel pill */}
-            {isPlaying && premoves.length > 0 && (
-              <div className="mx-3 sm:mx-0 mt-1 flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-[#DC2626]/14 border border-[#DC2626]/35 text-[11px] font-semibold text-[#FCA5A5]">
-                <span className="truncate">
-                  {premoves.length} {premoves.length === 1 ? "premove" : "premoves"} queued
-                  {premoves.length >= MAX_PREMOVES ? ` · max ${MAX_PREMOVES}` : ""}
-                </span>
-                <button
-                  type="button"
-                  onClick={clearPremoves}
-                  className="shrink-0 px-2 py-0.5 rounded bg-[#DC2626]/25 hover:bg-[#DC2626]/40 text-white font-bold text-[10px] uppercase tracking-wider cursor-pointer transition-colors"
-                >
-                  Cancel
-                </button>
+            {/* Reserved fixed-height status strip (prevents board jump/shake when premove or abort pills appear) */}
+            {isPlaying && (
+              <div className="mx-3 sm:mx-0 mt-1 h-[34px] flex items-center">
+                {premoves.length > 0 ? (
+                  <div className="w-full h-full flex items-center justify-between gap-2 px-3 rounded-lg bg-[#DC2626]/14 border border-[#DC2626]/35 text-[11px] font-semibold text-[#FCA5A5]">
+                    <span className="truncate">
+                      {premoves.length} {premoves.length === 1 ? "premove" : "premoves"} queued
+                      {premoves.length >= MAX_PREMOVES ? ` · max ${MAX_PREMOVES}` : ""}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={clearPremoves}
+                      className="shrink-0 px-2 py-0.5 rounded bg-[#DC2626]/25 hover:bg-[#DC2626]/40 text-white font-bold text-[10px] uppercase tracking-wider cursor-pointer transition-colors"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : !isAtLivePly ? (
+                  <button
+                    type="button"
+                    onClick={() => setViewPly(movesSan.length)}
+                    className="w-full h-full px-3 rounded-lg bg-[#F5B731]/15 border border-[#F5B731]/40 text-[#F5B731] text-xs font-semibold cursor-pointer text-center"
+                  >
+                    Viewing move {viewPly} — tap to jump live
+                  </button>
+                ) : movesSan.length < 2 && abortCountdownSec !== null ? (
+                  <div className="w-full h-full flex items-center justify-between gap-2 px-3 rounded-lg bg-[#F5B731]/12 border border-[#F5B731]/30 text-[11px] font-semibold text-[#F5D07A]">
+                    <span className="truncate">
+                      {chessRef.current.turn() === playerColor
+                        ? "Make your first move"
+                        : "Waiting for opponent's first move"}
+                    </span>
+                    <span className="font-mono font-bold text-[#F5B731] tabular-nums shrink-0">
+                      Auto-abort {abortCountdownSec}s
+                    </span>
+                  </div>
+                ) : null}
               </div>
-            )}
-
-            {/* Move-1/2 auto-abort countdown pill */}
-            {isPlaying && movesSan.length < 2 && abortCountdownSec !== null && (
-              <div className="mx-3 sm:mx-0 mt-1 flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-[#F5B731]/12 border border-[#F5B731]/30 text-[11px] font-semibold text-[#F5D07A]">
-                <span>
-                  {chessRef.current.turn() === playerColor
-                    ? "Make your first move"
-                    : "Waiting for opponent's first move"}
-                </span>
-                <span className="font-mono font-bold text-[#F5B731] tabular-nums">
-                  Auto-abort {abortCountdownSec}s
-                </span>
-              </div>
-            )}
-
-            {/* Review-mode banner (only when stepping backward through moves) */}
-            {isPlaying && !isAtLivePly && (
-              <button
-                type="button"
-                onClick={() => setViewPly(movesSan.length)}
-                className="mx-3 sm:mx-0 mt-1 py-1.5 px-3 rounded-lg bg-[#F5B731]/15 border border-[#F5B731]/40 text-[#F5B731] text-xs font-semibold cursor-pointer"
-              >
-                Viewing move {viewPly} — tap to jump live
-              </button>
             )}
 
             {/* MOBILE LOBBY CARDS (below unobstructed board; pushes footer below the fold) */}
@@ -2804,6 +2820,20 @@ export function GameArena() {
                 <>
                   <div className="flex items-center gap-2">
                     <ReactionBar onSend={handleSendReaction} variant="popover" />
+                    <button
+                      type="button"
+                      aria-pressed={premovesEnabled}
+                      onClick={() => handleTogglePremoves(!premovesEnabled)}
+                      title={premovesEnabled ? "Turn premoves off" : "Turn premoves on"}
+                      className={`py-2.5 px-2.5 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer transition-colors shrink-0 ${
+                        premovesEnabled
+                          ? "bg-[#22C55E]/14 border-[#22C55E]/35 text-[#4ADE80]"
+                          : "bg-[#22252B] border-white/[0.08] text-[#9096A2]"
+                      }`}
+                    >
+                      <Zap className="w-3.5 h-3.5 shrink-0" />
+                      <span>{premovesEnabled ? "On" : "Off"}</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => setOrientation((o) => (o === "w" ? "b" : "w"))}
@@ -3247,28 +3277,54 @@ export function GameArena() {
 
                   {/* In-Game Actions */}
                   {isPlaying && (
-                    <div className="grid grid-cols-2 gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => setOrientation((o) => (o === "w" ? "b" : "w"))}
-                        className="btn-chess-secondary py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <RotateCw className="w-3.5 h-3.5" /> Flip Board
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleResign}
-                        className={`py-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                          movesSan.length < 2
-                            ? "bg-[#F5B731]/14 hover:bg-[#F5B731]/22 border-[#F5B731]/35 text-[#F5D07A]"
-                            : confirmResign
-                              ? "bg-[#EF4444]/30 hover:bg-[#EF4444]/40 border-[#EF4444] text-white animate-pulse"
-                              : "bg-[#EF4444]/12 hover:bg-[#EF4444]/20 border-[#EF4444]/28 text-[#FCA5A5]"
-                        }`}
-                      >
-                        <Flag className="w-3.5 h-3.5" />
-                        {movesSan.length < 2 ? "Abort" : confirmResign ? "Confirm?" : "Resign"}
-                      </button>
+                    <div className="flex flex-col gap-2 pt-1">
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setOrientation((o) => (o === "w" ? "b" : "w"))}
+                          className="btn-chess-secondary py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <RotateCw className="w-3.5 h-3.5" /> Flip Board
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleResign}
+                          className={`py-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                            movesSan.length < 2
+                              ? "bg-[#F5B731]/14 hover:bg-[#F5B731]/22 border-[#F5B731]/35 text-[#F5D07A]"
+                              : confirmResign
+                                ? "bg-[#EF4444]/30 hover:bg-[#EF4444]/40 border-[#EF4444] text-white animate-pulse"
+                                : "bg-[#EF4444]/12 hover:bg-[#EF4444]/20 border-[#EF4444]/28 text-[#FCA5A5]"
+                          }`}
+                        >
+                          <Flag className="w-3.5 h-3.5" />
+                          {movesSan.length < 2 ? "Abort" : confirmResign ? "Confirm?" : "Resign"}
+                        </button>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#131518] border border-white/[0.06]">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#D1D5DB]">
+                          <Zap className={`w-3.5 h-3.5 ${premovesEnabled ? "text-[#4ADE80]" : "text-[#6B7280]"}`} />
+                          Premoves
+                        </span>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={premovesEnabled}
+                          aria-label="Toggle premoves"
+                          onClick={() => handleTogglePremoves(!premovesEnabled)}
+                          className={`relative w-10 h-5.5 rounded-full border transition-colors cursor-pointer shrink-0 ${
+                            premovesEnabled
+                              ? "bg-[#22C55E] border-[#4ADE80]/60"
+                              : "bg-[#22252B] border-white/[0.14]"
+                          }`}
+                        >
+                          <span
+                            className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform duration-150 ${
+                              premovesEnabled ? "left-[20px]" : "left-0.5"
+                            }`}
+                          />
+                        </button>
+                      </div>
                     </div>
                   )}
 
@@ -3494,6 +3550,8 @@ export function GameArena() {
         open={selectorOpen}
         canClose={profile.onboarded}
         onClose={() => setSelectorOpen(false)}
+        premovesEnabled={premovesEnabled}
+        onTogglePremoves={handleTogglePremoves}
         challengeBanner={
           pendingChallenge
             ? {
