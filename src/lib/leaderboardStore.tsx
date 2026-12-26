@@ -101,6 +101,10 @@ const PROFILE_KEY = "dabaru_profile_v1";
 const STANDINGS_KEY = "dabaru_standings_v1";
 const TICKER_KEY = "dabaru_ticker_v1";
 const SYNC_CHANNEL = "dabaru_sync";
+const AUTO_RELOAD_GUARD_KEY = "dabaru_auto_reload_v1";
+const AUTO_RELOAD_COOLDOWN_MS = 30_000;
+const AUTO_RELOAD_SAME_BUILD_SUPPRESS_MS = 5 * 60_000;
+const VERSION_CHECK_THROTTLE_MS = 10_000;
 
 function randomId(prefix: string): string {
   const rand =
@@ -199,6 +203,8 @@ interface DabaruContextValue {
   ticker: TickerItem[];
   onlineCount: number;
   lastSyncError: string | null;
+  updateAvailable: boolean;
+  applyPendingUpdate: () => boolean;
   selectedMapZillaId: string | null;
   setSelectedMapZillaId: (id: string | null) => void;
   updateProfile: (patch: Partial<PlayerProfile>) => void;
@@ -238,6 +244,7 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
   const [standings, setStandings] = useState<Record<string, ZillaStanding>>(buildBaselineStandings);
   const [ticker, setTicker] = useState<TickerItem[]>([]);
   const [onlineCount, setOnlineCount] = useState(1);
+  const [updateAvailable, setUpdateAvailable] = useState(false);
   const [selectedMapZillaId, setSelectedMapZillaId] = useState<string | null>(null);
 
   const channelRef = useRef<BroadcastChannel | null>(null);
@@ -251,6 +258,10 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
   const savingMatchRef = useRef(false);
   const autoHealedProfileRef = useRef(false);
   const activityRef = useRef<PlayerActivity>("lobby");
+  const initialBuildIdRef = useRef<string | null>(null);
+  const latestBuildIdRef = useRef<string | null>(null);
+  const lastVersionCheckRef = useRef(0);
+  const reloadingRef = useRef(false);
 
   useEffect(() => {
     profileRef.current = profile;
@@ -361,22 +372,89 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
     };
   }, [persistProfile]);
 
+  const observeServerBuildId = useCallback((serverBuildId?: string | null) => {
+    const clean = typeof serverBuildId === "string" ? serverBuildId.trim() : "";
+    if (!clean || clean === "development") return;
+    if (initialBuildIdRef.current === null) {
+      initialBuildIdRef.current = clean;
+      return;
+    }
+    if (clean !== initialBuildIdRef.current) {
+      latestBuildIdRef.current = clean;
+      setUpdateAvailable(true);
+    }
+  }, []);
+
+  const checkForAppUpdate = useCallback(
+    async (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastVersionCheckRef.current < VERSION_CHECK_THROTTLE_MS) {
+        return;
+      }
+      lastVersionCheckRef.current = now;
+      try {
+        const res = await fetch("/api/version", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = (await res.json()) as { buildId?: string };
+        observeServerBuildId(data.buildId);
+      } catch {
+        // ignore transient network error
+      }
+    },
+    [observeServerBuildId]
+  );
+
+  const applyPendingUpdate = useCallback((): boolean => {
+    if (typeof window === "undefined") return false;
+    if (reloadingRef.current) return false;
+    const targetBuildId = latestBuildIdRef.current;
+    if (!targetBuildId || targetBuildId === initialBuildIdRef.current) return false;
+    if (activityRef.current !== "lobby" || savingMatchRef.current) return false;
+
+    const now = Date.now();
+    try {
+      const raw = sessionStorage.getItem(AUTO_RELOAD_GUARD_KEY);
+      if (raw) {
+        const prev = JSON.parse(raw) as { buildId?: string; at?: number };
+        const age = typeof prev.at === "number" ? now - prev.at : Infinity;
+        if (age < AUTO_RELOAD_COOLDOWN_MS) return false;
+        if (prev.buildId === targetBuildId && age < AUTO_RELOAD_SAME_BUILD_SUPPRESS_MS) {
+          return false;
+        }
+      }
+      sessionStorage.setItem(
+        AUTO_RELOAD_GUARD_KEY,
+        JSON.stringify({ buildId: targetBuildId, at: now })
+      );
+    } catch {
+      // If sessionStorage is unavailable, still allow a single in-memory guarded reload
+    }
+
+    reloadingRef.current = true;
+    window.location.reload();
+    return true;
+  }, []);
+
   const fetchServerState = useCallback(async (pid?: string) => {
     const idToUse = pid ?? playerIdRef.current;
     const startSeq = mutationSeqRef.current;
     try {
       const qs = idToUse ? `?playerId=${encodeURIComponent(idToUse)}` : "";
       const res = await fetch(`/api/state${qs}`, { cache: "no-store" });
-      if (!res.ok) return false;
-      const data = (await res.json()) as {
+      const data = (await res.json().catch(() => null)) as {
         dbConnected?: boolean;
+        buildId?: string;
         standings?: Record<string, ZillaStanding>;
         ticker?: TickerItem[];
         onlineCount?: number;
         totalMatches?: number;
         playerId?: string | null;
         profile?: PlayerProfile | null;
-      };
+      } | null;
+      if (data) {
+        observeServerBuildId(data.buildId);
+      }
+      if (!res.ok || !data) return false;
       if (!data.dbConnected) {
         setDbConnected(false);
         return false;
@@ -429,7 +507,7 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
       setDbConnected(false);
       return false;
     }
-  }, [persistProfile, persistStandings, persistTicker, syncProfileToDb]);
+  }, [observeServerBuildId, persistProfile, persistStandings, persistTicker, syncProfileToDb]);
 
   const sendHeartbeat = useCallback(async (sid?: string, zillaId?: string, actOverride?: PlayerActivity) => {
     const s = sid ?? sessionIdRef.current;
@@ -552,12 +630,41 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
     setSessionId(sid);
 
     fetchServerState(pid).then((connected) => {
+      if (initialBuildIdRef.current === null) {
+        void checkForAppUpdate(true);
+      }
       if (connected) {
         sendHeartbeat(sid, profileRef.current.zillaId);
       }
       setHydrated(true);
     });
-  }, [fetchServerState, sendHeartbeat]);
+  }, [fetchServerState, checkForAppUpdate, sendHeartbeat]);
+
+  // Check for newly deployed frontend builds when returning to the tab, bfcache, or network recovery
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        void checkForAppUpdate();
+      }
+    };
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        void checkForAppUpdate(true);
+      }
+    };
+    const onOnline = () => {
+      void checkForAppUpdate();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("pageshow", onPageShow);
+    window.addEventListener("online", onOnline);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("pageshow", onPageShow);
+      window.removeEventListener("online", onOnline);
+    };
+  }, [checkForAppUpdate]);
 
   // Periodic live refresh & heartbeat while tab is open (skip when hidden to conserve DB quota)
   useEffect(() => {
@@ -1040,6 +1147,8 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
       ticker,
       onlineCount,
       lastSyncError,
+      updateAvailable,
+      applyPendingUpdate,
       selectedMapZillaId,
       setSelectedMapZillaId,
       updateProfile,
@@ -1064,6 +1173,8 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
       ticker,
       onlineCount,
       lastSyncError,
+      updateAvailable,
+      applyPendingUpdate,
       selectedMapZillaId,
       updateProfile,
       completeOnboarding,

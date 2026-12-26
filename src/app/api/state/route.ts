@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { type RowDataPacket } from "mysql2/promise";
 import { DISTRICTS, DISTRICT_MAP } from "@/data/districts";
 import { getSessionFromCookies, mapPlayerRowToProfile } from "@/lib/auth";
+import { getServerBuildId } from "@/lib/buildId";
 import {
   ensureSchema,
   getDhakaDateString,
@@ -47,8 +48,13 @@ declare global {
 }
 
 export async function GET(req: NextRequest) {
+  const buildId = getServerBuildId();
+
   if (!isDbConfigured()) {
-    return NextResponse.json({ dbConnected: false, dbConfigured: false });
+    return NextResponse.json(
+      { dbConnected: false, dbConfigured: false, buildId },
+      { headers: { "Cache-Control": "no-store" } }
+    );
   }
 
   try {
@@ -158,18 +164,25 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    return NextResponse.json({
-      dbConnected: true,
-      dbConfigured: true,
-      standings,
-      ticker,
-      onlineCount,
-      totalMatches,
-      playerId: effectivePlayerId,
-      profile,
-    });
+    return NextResponse.json(
+      {
+        dbConnected: true,
+        dbConfigured: true,
+        buildId,
+        standings,
+        ticker,
+        onlineCount,
+        totalMatches,
+        playerId: effectivePlayerId,
+        profile,
+      },
+      { headers: { "Cache-Control": "no-store" } }
+    );
   } catch (err) {
     console.error("[/api/state] DB error:", err);
-    return NextResponse.json({ dbConnected: false, dbConfigured: true, error: "Query failed" }, { status: 500 });
+    return NextResponse.json(
+      { dbConnected: false, dbConfigured: true, buildId, error: "Query failed" },
+      { status: 500, headers: { "Cache-Control": "no-store" } }
+    );
   }
 }

@@ -120,6 +120,8 @@ export function GameArena() {
     ticker,
     onlineCount,
     lastSyncError,
+    updateAvailable,
+    applyPendingUpdate,
     updateProfile,
     setActivity,
     recordMatchResult,
@@ -1694,6 +1696,7 @@ export function GameArena() {
     if (
       !hydrated ||
       !profile.onboarded ||
+      updateAvailable ||
       phase !== "idle" ||
       desktopView !== "play" ||
       mobileTab !== "arena" ||
@@ -1719,6 +1722,7 @@ export function GameArena() {
   }, [
     hydrated,
     profile.onboarded,
+    updateAvailable,
     phase,
     desktopView,
     mobileTab,
@@ -1760,6 +1764,7 @@ export function GameArena() {
     if (
       !hydrated ||
       !profile.onboarded ||
+      updateAvailable ||
       phase !== "idle" ||
       desktopView !== "play" ||
       mobileTab !== "arena" ||
@@ -1797,6 +1802,7 @@ export function GameArena() {
     hydrated,
     profile.onboarded,
     profile.feedbackPromptSeen,
+    updateAvailable,
     phase,
     desktopView,
     mobileTab,
@@ -1812,6 +1818,41 @@ export function GameArena() {
     feedbackClientState.matchesSinceFeature,
     feedbackClientState.promptShown,
     playerId,
+  ]);
+
+  // Silently reload to pick up newly deployed frontend builds ONLY when calm in the lobby
+  useEffect(() => {
+    if (
+      !hydrated ||
+      !updateAvailable ||
+      phase !== "idle" ||
+      selectorOpen ||
+      authModalOpen ||
+      tcPickerOpen ||
+      challengeModalOpen ||
+      postGameOpen ||
+      shareOpen ||
+      pendingChallenge ||
+      feedbackModalOpen ||
+      resolvedModalOpen
+    ) {
+      return;
+    }
+    applyPendingUpdate();
+  }, [
+    hydrated,
+    updateAvailable,
+    phase,
+    selectorOpen,
+    authModalOpen,
+    tcPickerOpen,
+    challengeModalOpen,
+    postGameOpen,
+    shareOpen,
+    pendingChallenge,
+    feedbackModalOpen,
+    resolvedModalOpen,
+    applyPendingUpdate,
   ]);
 
   const handleStartGameReview = useCallback(async () => {
