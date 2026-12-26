@@ -49,33 +49,31 @@ const RATING_OPTIONS: Array<{ value: 1 | 2 | 3 | 4 | 5; label: string }> = [
   { value: 5, label: "Brilliant!" },
 ];
 
-function HexKnightBadge({ className = "w-11 h-11" }: { className?: string }) {
+function HexFeedbackBadge({ className = "w-11 h-11" }: { className?: string }) {
   return (
-    <svg
-      viewBox="0 0 48 48"
-      className={`${className} drop-shadow-[0_0_12px_rgba(74,222,128,0.45)] shrink-0`}
+    <div
+      className={`relative ${className} flex items-center justify-center shrink-0 drop-shadow-[0_0_12px_rgba(74,222,128,0.45)]`}
       aria-hidden="true"
     >
-      <polygon
-        points="24,2.5 43,13.5 43,34.5 24,45.5 5,34.5 5,13.5"
-        fill="#10241C"
-        stroke="#5EE89A"
-        strokeWidth="2.4"
-        strokeLinejoin="round"
-      />
-      <polygon
-        points="24,6.5 39.5,15.5 39.5,32.5 24,41.5 8.5,32.5 8.5,15.5"
-        fill="none"
-        stroke="#5EE89A"
-        strokeOpacity="0.32"
-        strokeWidth="1.2"
-        strokeLinejoin="round"
-      />
-      <path
-        fill="#6EE7A8"
-        d="M17.2 33.5h14.4c.5 0 .9-.4.9-.9v-1.2c0-.5-.4-.9-.9-.9h-1.4c.3-3 .2-6.8-.9-9.8-1-2.8-3.3-5.2-6.7-6.1l-.8-.2-.7-1.6c-.2-.4-.7-.5-1-.2l-1.2 1.2c-1.5.5-2.6 1.5-3.4 2.7l-2.3 3.2c-.3.4-.3 1 0 1.4.4.5 1 .7 1.7.5l2.7-.7c-.1.7-.4 1.3-.9 1.8l-1.9 1.9c-1.1 1.1-1.6 2.5-1.6 4.1v1.7c0 .5.4.9.9.9h1.1v1.2c0 .5.4.9.9.9zm3.4-14.2a1.1 1.1 0 1 1 0-2.2 1.1 1.1 0 0 1 0 2.2z"
-      />
-    </svg>
+      <svg viewBox="0 0 48 48" className="absolute inset-0 w-full h-full">
+        <polygon
+          points="24,2.5 43,13.5 43,34.5 24,45.5 5,34.5 5,13.5"
+          fill="#10241C"
+          stroke="#5EE89A"
+          strokeWidth="2.4"
+          strokeLinejoin="round"
+        />
+        <polygon
+          points="24,6.5 39.5,15.5 39.5,32.5 24,41.5 8.5,32.5 8.5,15.5"
+          fill="none"
+          stroke="#5EE89A"
+          strokeOpacity="0.32"
+          strokeWidth="1.2"
+          strokeLinejoin="round"
+        />
+      </svg>
+      <MessageSquareHeart className="relative w-5 h-5 text-[#6EE7A8]" />
+    </div>
   );
 }
 
@@ -134,11 +132,14 @@ function ChessRatingPiece({ level, className }: { level: 1 | 2 | 3 | 4 | 5; clas
         </svg>
       );
     case 2:
-      // Knight
+      // Knight (Staunton silhouette)
       return (
-        <svg viewBox="0 0 32 32" className={`${className} fill-current`} aria-hidden="true">
-          <path d="M9 24.4h14.6c.5 0 .9-.4.9-.9v-1c0-.5-.4-.9-.9-.9h-1.1c.3-3.4-.1-7.4-1.5-10.7-1.2-2.9-3.9-5.3-7.6-6.2l-.7-.2L12 3.1c-.2-.5-.8-.6-1.2-.2l-1.5 1.4c-1.7.6-3.1 1.7-4 3.2l-2.3 3.4c-.3.5-.3 1.1.1 1.6.5.5 1.2.7 1.9.5l3-.8c-.1.8-.5 1.5-1.1 2.1l-2.1 2C3.6 17.5 3 19.2 3 20.9v2.6c0 .5.4.9.9.9h5.1zm4.6-14.2a1.1 1.1 0 1 1 0-2.2 1.1 1.1 0 0 1 0 2.2z" transform="translate(2.2 0)" />
-          <rect x="7" y="26.4" width="18" height="2.6" rx="1.2" />
+        <svg viewBox="0 0 45 45" className={`${className} fill-current`} aria-hidden="true">
+          <path
+            fillRule="evenodd"
+            d="M13.6 31.8 C13.9 27.6 15.3 23.4 19.8 20.3 C16.9 21.2 15.0 22.2 13.1 23.7 C11.5 25.0 9.6 24.5 9.0 22.9 C8.4 21.5 9.0 19.7 10.4 18.3 L14.5 14.2 C15.2 12.6 15.6 10.6 15.8 9.4 C17.1 8.9 18.6 9.3 19.5 10.4 C20.3 7.9 21.8 6.4 23.4 5.6 C23.8 7.2 23.6 8.6 23.1 9.7 C29.2 10.6 33.7 15.4 34.0 23.2 C34.1 26.4 33.2 29.3 31.7 31.8 Z M17.2 13.6 a1.35 1.35 0 1 0 0 2.7 a1.35 1.35 0 1 0 0 -2.7 Z"
+          />
+          <path d="M10.5 39.5 H34.5 V36.6 C34.5 35.1 33.0 34.2 31.2 34.0 H13.8 C12.0 34.2 10.5 35.1 10.5 36.6 Z" />
         </svg>
       );
     case 3:
@@ -536,7 +537,7 @@ export function FeedbackWidget({
               {/* Header */}
               <div className="relative px-4 sm:px-6 py-4 border-b border-white/[0.08] bg-[#192026]/80 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
-                  <HexKnightBadge className="w-11 h-11" />
+                  <HexFeedbackBadge className="w-11 h-11" />
                   <div className="min-w-0">
                     <h1
                       id="feedback-dialog-title"
