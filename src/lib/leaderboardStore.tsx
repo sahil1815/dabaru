@@ -50,6 +50,11 @@ export interface PlayerProfile {
 
 export type PlayerActivity = "lobby" | "searching" | "playing";
 
+export interface ActivityMeta {
+  timeControl?: TimeControlId | null;
+  isAi?: boolean;
+}
+
 export interface AuthActionResult {
   ok: boolean;
   error?: string;
@@ -235,7 +240,7 @@ interface DabaruContextValue {
   }) => Promise<AuthActionResult>;
   loginAccount: (payload: { identifier: string; password: string }) => Promise<AuthActionResult>;
   logoutAccount: () => Promise<void>;
-  setActivity: (activity: PlayerActivity) => void;
+  setActivity: (activity: PlayerActivity, meta?: ActivityMeta) => void;
   recordMatchResult: (
     outcome: MatchOutcome,
     opponentElo: number,
@@ -276,6 +281,10 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
   const savingMatchRef = useRef(false);
   const autoHealedProfileRef = useRef(false);
   const activityRef = useRef<PlayerActivity>("lobby");
+  const activityMetaRef = useRef<{ timeControl: TimeControlId | null; isAi: boolean }>({
+    timeControl: null,
+    isAi: false,
+  });
   const initialBuildIdRef = useRef<string | null>(null);
   const latestBuildIdRef = useRef<string | null>(null);
   const lastVersionCheckRef = useRef(0);
@@ -549,37 +558,59 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
     }
   }, [observeServerBuildId, persistProfile, persistStandings, persistTicker, syncProfileToDb]);
 
-  const sendHeartbeat = useCallback(async (sid?: string, zillaId?: string, actOverride?: PlayerActivity) => {
-    const s = sid ?? sessionIdRef.current;
-    const z = zillaId ?? profileRef.current.zillaId;
-    const act = actOverride ?? activityRef.current;
-    if (!s) return;
-    try {
-      const res = await fetch("/api/heartbeat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          sessionId: s,
-          zillaId: z,
-          playerId: playerIdRef.current || undefined,
-          activity: act,
-        }),
-      });
-      if (!res.ok) return;
-      const data = (await res.json()) as { dbConnected?: boolean; onlineCount?: number };
-      if (data.dbConnected && typeof data.onlineCount === "number") {
-        setOnlineCount(Math.max(1, data.onlineCount));
+  const sendHeartbeat = useCallback(
+    async (
+      sid?: string,
+      zillaId?: string,
+      actOverride?: PlayerActivity,
+      metaOverride?: { timeControl: TimeControlId | null; isAi: boolean }
+    ) => {
+      const s = sid ?? sessionIdRef.current;
+      const z = zillaId ?? profileRef.current.zillaId;
+      const act = actOverride ?? activityRef.current;
+      const meta = metaOverride ?? activityMetaRef.current;
+      if (!s) return;
+      try {
+        const res = await fetch("/api/heartbeat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            sessionId: s,
+            zillaId: z,
+            playerId: playerIdRef.current || undefined,
+            activity: act,
+            timeControl: act === "playing" ? meta.timeControl : null,
+            isAi: act === "playing" ? meta.isAi : false,
+          }),
+        });
+        if (!res.ok) return;
+        const data = (await res.json()) as { dbConnected?: boolean; onlineCount?: number };
+        if (data.dbConnected && typeof data.onlineCount === "number") {
+          setOnlineCount(Math.max(1, data.onlineCount));
+        }
+      } catch {
+        // ignore transient blip
       }
-    } catch {
-      // ignore transient blip
-    }
-  }, []);
+    },
+    []
+  );
 
   const setActivity = useCallback(
-    (activity: PlayerActivity) => {
-      if (activityRef.current === activity) return;
+    (activity: PlayerActivity, meta?: ActivityMeta) => {
+      const nextMeta = {
+        timeControl: activity === "playing" ? (meta?.timeControl ?? null) : null,
+        isAi: activity === "playing" && Boolean(meta?.isAi),
+      };
+      if (
+        activityRef.current === activity &&
+        activityMetaRef.current.timeControl === nextMeta.timeControl &&
+        activityMetaRef.current.isAi === nextMeta.isAi
+      ) {
+        return;
+      }
       activityRef.current = activity;
-      sendHeartbeat(sessionIdRef.current, profileRef.current.zillaId, activity);
+      activityMetaRef.current = nextMeta;
+      sendHeartbeat(sessionIdRef.current, profileRef.current.zillaId, activity, nextMeta);
     },
     [sendHeartbeat]
   );

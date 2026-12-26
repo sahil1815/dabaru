@@ -129,6 +129,8 @@ async function runSchemaBootstrap(): Promise<void> {
          (SELECT zilla_changes_used FROM players LIMIT 1) AS p_chk,
          (SELECT recorded FROM live_rooms LIMIT 1) AS r_chk,
          (SELECT activity FROM active_sessions LIMIT 1) AS s_chk,
+         (SELECT time_control FROM active_sessions LIMIT 1) AS s_tc_chk,
+         (SELECT is_ai FROM active_sessions LIMIT 1) AS s_ai_chk,
          (SELECT hit_count FROM rate_limits LIMIT 1) AS rl_chk,
          (SELECT token_hash FROM auth_sessions LIMIT 1) AS a_chk,
          (SELECT room_id FROM matches LIMIT 1) AS m_chk,
@@ -427,6 +429,8 @@ async function runSchemaBootstrap(): Promise<void> {
   await ensureColumn(pool, "players", "last_seen", "TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP");
   await ensureColumn(pool, "active_sessions", "player_id", "VARCHAR(64) NULL");
   await ensureColumn(pool, "active_sessions", "activity", "VARCHAR(16) NOT NULL DEFAULT 'lobby'");
+  await ensureColumn(pool, "active_sessions", "time_control", "VARCHAR(8) NULL");
+  await ensureColumn(pool, "active_sessions", "is_ai", "TINYINT(1) NOT NULL DEFAULT 0");
 
   // Backfill & deduplicate players.username_lower BEFORE adding unique index
   const [missingLower] = await pool.query<RowDataPacket[]>(

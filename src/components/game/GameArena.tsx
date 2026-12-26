@@ -391,11 +391,15 @@ export function GameArena() {
     }
   }, [lastSyncError, showToast]);
 
-  // Keep real-time player activity synced for /admin analytics
+  // Keep real-time player activity synced for /admin analytics & live time-control counts
   useEffect(() => {
     if (!hydrated) return;
-    setActivity(phase === "playing" ? "playing" : phase === "searching" ? "searching" : "lobby");
-  }, [hydrated, phase, setActivity]);
+    if (phase === "playing") {
+      setActivity("playing", { timeControl: activeTc, isAi: !isHumanMatch });
+    } else {
+      setActivity(phase === "searching" ? "searching" : "lobby");
+    }
+  }, [hydrated, phase, activeTc, isHumanMatch, setActivity]);
   // Keep live game refs synced (clock refs are updated synchronously to avoid render lag overwrite)
   useEffect(() => {
     roomIdRef.current = roomId;

@@ -77,18 +77,32 @@ export async function GET(req: NextRequest) {
       );
 
       const [sessionRows] = await pool.query<RowDataPacket[]>(
-        `SELECT zilla_id, COUNT(*) AS cnt
+        `SELECT zilla_id, activity, is_ai, time_control
          FROM active_sessions
-         WHERE last_seen >= (NOW() - INTERVAL 90 SECOND)
-         GROUP BY zilla_id`
+         WHERE last_seen >= (NOW() - INTERVAL 90 SECOND)`
       );
 
       const activeByZilla: Record<string, number> = {};
+      const aiPlayingByTc: Record<TimeControlId, number> = {
+        "1+0": 0,
+        "3+0": 0,
+        "5+0": 0,
+        "10+0": 0,
+      };
       let totalOnline = 0;
       for (const r of sessionRows) {
-        const cnt = Number(r.cnt ?? 0);
-        activeByZilla[String(r.zilla_id)] = cnt;
-        totalOnline += cnt;
+        const zillaId = String(r.zilla_id);
+        activeByZilla[zillaId] = (activeByZilla[zillaId] ?? 0) + 1;
+        totalOnline += 1;
+        if (
+          String(r.activity || "") === "playing" &&
+          Number(r.is_ai ?? 0) === 1 &&
+          typeof r.time_control === "string" &&
+          r.time_control
+        ) {
+          const tc = normalizeTimeControl(r.time_control);
+          aiPlayingByTc[tc] = (aiPlayingByTc[tc] ?? 0) + 1;
+        }
       }
 
       const [matchCountRows] = await pool.query<RowDataPacket[]>(
@@ -117,6 +131,9 @@ export async function GET(req: NextRequest) {
         const tc = normalizeTimeControl(r.time_control);
         queueActivity[tc].waiting += Number(r.waiting_cnt ?? 0);
         queueActivity[tc].playing += Number(r.playing_cnt ?? 0);
+      }
+      for (const tc of TIME_CONTROL_IDS) {
+        queueActivity[tc].playing += aiPlayingByTc[tc] ?? 0;
       }
 
       const ticker = tickerRows.map((t) => ({
