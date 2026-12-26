@@ -1,0 +1,229 @@
+"use client";
+
+import React, { useEffect, useRef } from "react";
+import { Clock, Flame, Timer, X, Zap } from "lucide-react";
+import { TIME_CONTROLS, TIME_CONTROL_IDS, type TimeControlId } from "@/lib/leaderboardStore";
+
+interface TimeControlPickerModalProps {
+  open: boolean;
+  zillaName: string;
+  zillaBnName: string;
+  onSelect: (tc: TimeControlId) => void;
+  onClose: () => void;
+}
+
+const MODE_STYLE: Record<
+  TimeControlId,
+  {
+    iconBg: string;
+    iconColor: string;
+    badgeBg: string;
+    badgeText: string;
+    hoverBorder: string;
+    hoverBg: string;
+    notationText: string;
+  }
+> = {
+  "1+0": {
+    iconBg: "bg-[#F5B731]/14 border-[#F5B731]/30",
+    iconColor: "text-[#F5B731]",
+    badgeBg: "bg-[#F5B731]/12 border-[#F5B731]/25",
+    badgeText: "text-[#F5D07A]",
+    hoverBorder: "hover:border-[#F5B731]/70",
+    hoverBg: "hover:bg-[#F5B731]/[0.08]",
+    notationText: "text-[#F5B731]",
+  },
+  "3+0": {
+    iconBg: "bg-[#22C55E]/14 border-[#22C55E]/30",
+    iconColor: "text-[#22C55E]",
+    badgeBg: "bg-[#22C55E]/12 border-[#22C55E]/25",
+    badgeText: "text-[#4ADE80]",
+    hoverBorder: "hover:border-[#22C55E]/70",
+    hoverBg: "hover:bg-[#22C55E]/[0.08]",
+    notationText: "text-[#4ADE80]",
+  },
+  "5+0": {
+    iconBg: "bg-[#2DD4BF]/14 border-[#2DD4BF]/30",
+    iconColor: "text-[#2DD4BF]",
+    badgeBg: "bg-[#2DD4BF]/12 border-[#2DD4BF]/25",
+    badgeText: "text-[#5EEAD4]",
+    hoverBorder: "hover:border-[#2DD4BF]/70",
+    hoverBg: "hover:bg-[#2DD4BF]/[0.08]",
+    notationText: "text-[#5EEAD4]",
+  },
+  "10+0": {
+    iconBg: "bg-[#38BDF8]/14 border-[#38BDF8]/30",
+    iconColor: "text-[#38BDF8]",
+    badgeBg: "bg-[#38BDF8]/12 border-[#38BDF8]/25",
+    badgeText: "text-[#7DD3FC]",
+    hoverBorder: "hover:border-[#38BDF8]/70",
+    hoverBg: "hover:bg-[#38BDF8]/[0.08]",
+    notationText: "text-[#7DD3FC]",
+  },
+};
+
+function renderModeIcon(id: TimeControlId, className: string) {
+  switch (id) {
+    case "1+0":
+      return <Zap className={className} />;
+    case "3+0":
+      return <Flame className={className} />;
+    case "5+0":
+      return <Clock className={className} />;
+    case "10+0":
+      return <Timer className={className} />;
+  }
+}
+
+export function TimeControlPickerModal({
+  open,
+  zillaName,
+  zillaBnName,
+  onSelect,
+  onClose,
+}: TimeControlPickerModalProps) {
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
+
+  // Sync native modal open/close state
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (open && !dialog.open) {
+      dialog.showModal();
+    } else if (!open && dialog.open) {
+      dialog.close();
+    }
+  }, [open]);
+
+  // Safari fallback for <dialog closedby="any"> light-dismiss
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (typeof HTMLDialogElement === "undefined" || "closedBy" in HTMLDialogElement.prototype) {
+      return;
+    }
+
+    const isOutside = (e: PointerEvent) => {
+      const rect = dialog.getBoundingClientRect();
+      return (
+        e.clientX < rect.left ||
+        e.clientX > rect.right ||
+        e.clientY < rect.top ||
+        e.clientY > rect.bottom
+      );
+    };
+
+    let pressedOutside = false;
+    const onPointerDown = (e: PointerEvent) => {
+      pressedOutside = isOutside(e);
+    };
+    const onPointerUp = (e: PointerEvent) => {
+      if (pressedOutside && isOutside(e) && dialog.open) {
+        dialog.close();
+      }
+      pressedOutside = false;
+    };
+
+    dialog.addEventListener("pointerdown", onPointerDown);
+    dialog.addEventListener("pointerup", onPointerUp);
+    return () => {
+      dialog.removeEventListener("pointerdown", onPointerDown);
+      dialog.removeEventListener("pointerup", onPointerUp);
+    };
+  }, []);
+
+  return (
+    <dialog
+      ref={dialogRef}
+      {...({ closedby: "any" } as React.DialogHTMLAttributes<HTMLDialogElement>)}
+      aria-labelledby="tc-picker-title"
+      onClose={() => {
+        if (open) onClose();
+      }}
+      className="w-[min(480px,calc(100vw-1.25rem))] rounded-2xl bg-[#191B1F] text-white border border-white/[0.08] shadow-[0_28px_72px_rgba(0,0,0,0.82)] overflow-hidden"
+    >
+      {/* Header */}
+      <div className="px-5 pt-5 pb-4 bg-[#131518] border-b border-white/[0.08] flex items-start justify-between gap-3">
+        <div className="flex items-start gap-3 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-[#22C55E]/15 border border-[#22C55E]/35 flex items-center justify-center shrink-0 mt-0.5">
+            <Timer className="w-4.5 h-4.5 text-[#4ADE80]" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#4ADE80]">
+              Choose Your Pace
+            </div>
+            <h1 id="tc-picker-title" className="text-xl font-bold text-white leading-tight mt-0.5">
+              Pick Game Time
+            </h1>
+            <p className="text-xs text-[#9096A2] mt-0.5 truncate">
+              Playing for <span className="text-[#E5E7EB] font-semibold">{zillaName}</span>{" "}
+              <span className="font-bangla text-[#9096A2]">({zillaBnName})</span>
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close time control picker"
+          className="p-1.5 rounded-lg text-[#9096A2] hover:text-white hover:bg-[#22252B] transition-colors cursor-pointer shrink-0"
+        >
+          <X className="w-4.5 h-4.5" />
+        </button>
+      </div>
+
+      {/* 2x2 Time Control Cards */}
+      <div className="p-4 sm:p-5">
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+          {TIME_CONTROL_IDS.map((id, idx) => {
+            const cfg = TIME_CONTROLS[id];
+            const style = MODE_STYLE[id];
+            return (
+              <button
+                key={id}
+                type="button"
+                autoFocus={idx === 0}
+                onClick={() => onSelect(id)}
+                className={`group p-3.5 sm:p-4 rounded-xl bg-[#22252B]/90 border border-white/[0.08] text-left transition-all duration-150 cursor-pointer hover:-translate-y-0.5 active:translate-y-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#22C55E] ${style.hoverBorder} ${style.hoverBg}`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div
+                    className={`w-9 h-9 rounded-lg border flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:scale-105 ${style.iconBg}`}
+                  >
+                    {renderModeIcon(id, `w-4.5 h-4.5 ${style.iconColor}`)}
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase tracking-wider ${style.badgeBg} ${style.badgeText}`}
+                  >
+                    {cfg.modeName}
+                  </span>
+                </div>
+
+                <div className="font-display text-lg sm:text-xl font-bold text-white leading-tight mt-3.5 tracking-tight">
+                  {cfg.fullLabel}
+                </div>
+
+                <div className="mt-1.5 flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-medium text-[#9096A2] group-hover:text-[#D1D5DB] transition-colors truncate">
+                    {cfg.tagline}
+                  </span>
+                  <span
+                    className={`font-mono text-[11px] font-bold px-1.5 py-0.5 rounded bg-[#131518] border border-white/[0.06] shrink-0 ${style.notationText}`}
+                  >
+                    {cfg.label}
+                  </span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Footer note */}
+      <div className="px-5 pb-4 pt-0 text-center">
+        <p className="text-[11px] text-[#9096A2]">
+          Tap any mode to start matchmaking immediately
+        </p>
+      </div>
+    </dialog>
+  );
+}

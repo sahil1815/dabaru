@@ -11,6 +11,10 @@ export interface TimeControlConfig {
   id: TimeControlId;
   label: string;
   bnLabel: string;
+  minutes: number;
+  shortLabel: string;
+  fullLabel: string;
+  tagline: string;
   initialMs: number;
   incrementMs: number;
   modeName: "Bullet" | "Blitz" | "Rapid";
@@ -22,6 +26,10 @@ export const TIME_CONTROLS: Record<TimeControlId, TimeControlConfig> = {
     id: "1+0",
     label: "1+0",
     bnLabel: "১+০ বুলেট",
+    minutes: 1,
+    shortLabel: "1 min",
+    fullLabel: "1 Minute",
+    tagline: "Lightning-fast",
     initialMs: 60_000,
     incrementMs: 0,
     modeName: "Bullet",
@@ -31,6 +39,10 @@ export const TIME_CONTROLS: Record<TimeControlId, TimeControlConfig> = {
     id: "3+0",
     label: "3+0",
     bnLabel: "৩+০ ব্লিটজ",
+    minutes: 3,
+    shortLabel: "3 min",
+    fullLabel: "3 Minutes",
+    tagline: "Fast & tactical",
     initialMs: 180_000,
     incrementMs: 0,
     modeName: "Blitz",
@@ -40,6 +52,10 @@ export const TIME_CONTROLS: Record<TimeControlId, TimeControlConfig> = {
     id: "5+0",
     label: "5+0",
     bnLabel: "৫+০ ব্লিটজ",
+    minutes: 5,
+    shortLabel: "5 min",
+    fullLabel: "5 Minutes",
+    tagline: "Classic blitz",
     initialMs: 300_000,
     incrementMs: 0,
     modeName: "Blitz",
@@ -49,6 +65,10 @@ export const TIME_CONTROLS: Record<TimeControlId, TimeControlConfig> = {
     id: "10+0",
     label: "10+0",
     bnLabel: "১০+০ র‍্যাপিড",
+    minutes: 10,
+    shortLabel: "10 min",
+    fullLabel: "10 Minutes",
+    tagline: "Calm & deep",
     initialMs: 600_000,
     incrementMs: 0,
     modeName: "Rapid",

@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Chess, type Color, type PieceSymbol, type Square } from "chess.js";
 import {
+  Clock,
   Flag,
   Flame,
   Link2,
@@ -11,11 +12,13 @@ import {
   RotateCw,
   Share2,
   Swords,
+  Timer,
   Trophy,
   UserCheck,
   UserPlus,
   Volume2,
   VolumeX,
+  Zap,
   Check,
 } from "lucide-react";
 import { ChessBoard, type KingOutcomeBadges, type MoveMeta } from "@/components/board/ChessBoard";
@@ -30,6 +33,7 @@ import { PlayerClockBar } from "./PlayerClockBar";
 import { PostGameModal } from "./PostGameModal";
 import { ReactionBar } from "./ReactionBar";
 import { ShareCardModal } from "./ShareCardModal";
+import { TimeControlPickerModal } from "./TimeControlPickerModal";
 import { getDistrictById } from "@/data/districts";
 import { AI_OPPONENT_ZILLA_ID, pickContextualAIReaction, type ReactionChip } from "@/data/rivals";
 import { engineController } from "@/engine/engineController";
@@ -123,7 +127,10 @@ export function GameArena() {
   const [challengeNotice, setChallengeNotice] = useState<string | null>(null);
 
   // Matchmaking state
+  const [selectedTc, setSelectedTc] = useState<TimeControlId | null>(null);
   const [queueTc, setQueueTc] = useState<TimeControlId>("1+0");
+  const [tcPickerOpen, setTcPickerOpen] = useState(false);
+  const pendingLaunchRef = useRef<{ zillaId?: string; nickname?: string } | null>(null);
   const [queueStatus, setQueueStatus] = useState("Scanning 64 Zillas...");
   const [queueElapsedSec, setQueueElapsedSec] = useState(0);
   const queueAbortRef = useRef<AbortController | null>(null);
@@ -238,14 +245,14 @@ export function GameArena() {
   // Preview selected time control on clocks while idle
   useEffect(() => {
     if (phase !== "idle") return;
-    const initMs = TIME_CONTROLS[queueTc].initialMs;
+    const initMs = TIME_CONTROLS[selectedTc ?? queueTc].initialMs;
     whiteMsRef.current = initMs;
     blackMsRef.current = initMs;
     lastWhiteBucketRef.current = getClockDisplayBucket(initMs);
     lastBlackBucketRef.current = getClockDisplayBucket(initMs);
     setWhiteMs(initMs);
     setBlackMs(initMs);
-  }, [phase, queueTc]);
+  }, [phase, selectedTc, queueTc]);
 
   // Show database sync error if a match fails to persist
   useEffect(() => {
@@ -1383,9 +1390,30 @@ export function GameArena() {
     ]
   );
 
+  const handlePlayClick = useCallback(() => {
+    if (phase === "searching") return;
+    if (selectedTc) {
+      void startMatchmaking(selectedTc);
+    } else {
+      pendingLaunchRef.current = null;
+      setTcPickerOpen(true);
+    }
+  }, [phase, selectedTc, startMatchmaking]);
+
+  const handleSelectTimeControlFromModal = useCallback(
+    (tc: TimeControlId) => {
+      setTcPickerOpen(false);
+      setSelectedTc(tc);
+      const pending = pendingLaunchRef.current;
+      pendingLaunchRef.current = null;
+      void startMatchmaking(tc, pending?.zillaId, pending?.nickname);
+    },
+    [startMatchmaking]
+  );
+
   const handleCopyChallenge = useCallback(() => {
-    createAndWaitForFriend(queueTc);
-  }, [createAndWaitForFriend, queueTc]);
+    createAndWaitForFriend(selectedTc ?? profile.preferredTimeControl);
+  }, [createAndWaitForFriend, selectedTc, profile.preferredTimeControl]);
 
   const handleResign = useCallback(() => {
     if (phase !== "playing" || gameOverLockedRef.current) return;
@@ -1422,7 +1450,7 @@ export function GameArena() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      if (selectorOpen || postGameOpen || shareOpen) return;
+      if (selectorOpen || postGameOpen || shareOpen || tcPickerOpen) return;
       if (e.key === "ArrowLeft") {
         setViewPly((p) => Math.max(0, p - 1));
       } else if (e.key === "ArrowRight") {
@@ -1500,31 +1528,114 @@ export function GameArena() {
     ? "max-w-[min(100vw,640px)] lg:max-w-[min(600px,calc(100dvh-210px))]"
     : "max-w-[min(100vw,560px)] lg:max-w-[min(600px,calc(100dvh-132px))]";
 
-  const renderTimeControlGrid = () => (
-    <div className="grid grid-cols-4 gap-1.5">
-      {TIME_CONTROL_IDS.map((id) => {
-        const cfg = TIME_CONTROLS[id];
-        const active = queueTc === id;
-        return (
-          <button
-            key={id}
-            type="button"
-            onClick={() => setQueueTc(id)}
-            className={`py-2.5 px-1.5 rounded-lg border text-center transition-colors cursor-pointer ${
-              active
-                ? "bg-[#22C55E]/14 border-[#22C55E] text-white"
-                : "bg-[#22252B] border-white/[0.08] text-[#9096A2] hover:text-white hover:border-white/[0.15]"
-            }`}
-          >
-            <div className="font-mono text-xs font-bold leading-none">{cfg.label}</div>
-            <div className="text-[10px] font-medium mt-1 opacity-80 leading-none">
-              {cfg.modeName}
-            </div>
-          </button>
-        );
-      })}
+  const renderTimeControlHeader = () => (
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-[11px] font-semibold uppercase tracking-wider text-[#9096A2]">
+        Time Control
+      </span>
+      {selectedTc ? (
+        <span className="text-[11px] font-semibold text-[#4ADE80]">
+          Selected: {TIME_CONTROLS[selectedTc].shortLabel}
+        </span>
+      ) : (
+        <span className="text-[10px] font-medium text-[#6B7280]">
+          Optional · Pick or press Play
+        </span>
+      )}
     </div>
   );
+
+  const renderTimeControlGrid = () => {
+    const modeAccent: Record<
+      TimeControlId,
+      { iconWrap: string; iconColor: string; activeBox: string; activeText: string; checkBg: string }
+    > = {
+      "1+0": {
+        iconWrap: "bg-[#F5B731]/14 border-[#F5B731]/30",
+        iconColor: "text-[#F5B731]",
+        activeBox: "bg-[#F5B731]/14 border-[#F5B731]",
+        activeText: "text-[#F5D07A]",
+        checkBg: "bg-[#F5B731] text-[#111215]",
+      },
+      "3+0": {
+        iconWrap: "bg-[#22C55E]/14 border-[#22C55E]/30",
+        iconColor: "text-[#22C55E]",
+        activeBox: "bg-[#22C55E]/14 border-[#22C55E]",
+        activeText: "text-[#4ADE80]",
+        checkBg: "bg-[#22C55E] text-[#062010]",
+      },
+      "5+0": {
+        iconWrap: "bg-[#2DD4BF]/14 border-[#2DD4BF]/30",
+        iconColor: "text-[#2DD4BF]",
+        activeBox: "bg-[#2DD4BF]/14 border-[#2DD4BF]",
+        activeText: "text-[#5EEAD4]",
+        checkBg: "bg-[#2DD4BF] text-[#042F2E]",
+      },
+      "10+0": {
+        iconWrap: "bg-[#38BDF8]/14 border-[#38BDF8]/30",
+        iconColor: "text-[#38BDF8]",
+        activeBox: "bg-[#38BDF8]/14 border-[#38BDF8]",
+        activeText: "text-[#7DD3FC]",
+        checkBg: "bg-[#38BDF8] text-[#082F49]",
+      },
+    };
+
+    return (
+      <div className="grid grid-cols-2 gap-2">
+        {TIME_CONTROL_IDS.map((id) => {
+          const cfg = TIME_CONTROLS[id];
+          const active = selectedTc === id;
+          const accent = modeAccent[id];
+          return (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={active}
+              onClick={() => setSelectedTc((prev) => (prev === id ? null : id))}
+              className={`px-3 py-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-2.5 ${
+                active
+                  ? `${accent.activeBox} text-white`
+                  : "bg-[#22252B] border-white/[0.08] text-[#E5E7EB] hover:border-white/[0.18] hover:bg-[#272B33]"
+              }`}
+            >
+              <div
+                className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 ${accent.iconWrap}`}
+              >
+                {id === "1+0" ? (
+                  <Zap className={`w-4 h-4 ${accent.iconColor}`} />
+                ) : id === "3+0" ? (
+                  <Flame className={`w-4 h-4 ${accent.iconColor}`} />
+                ) : id === "5+0" ? (
+                  <Clock className={`w-4 h-4 ${accent.iconColor}`} />
+                ) : (
+                  <Timer className={`w-4 h-4 ${accent.iconColor}`} />
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="font-display text-sm font-bold leading-tight text-white">
+                  {cfg.shortLabel}
+                </div>
+                <div
+                  className={`text-[10.5px] font-medium mt-0.5 leading-tight truncate ${
+                    active ? accent.activeText : "text-[#9096A2]"
+                  }`}
+                >
+                  {cfg.modeName} · {cfg.label}
+                </div>
+              </div>
+              {active && (
+                <span
+                  className={`w-4.5 h-4.5 rounded-full flex items-center justify-center shrink-0 ${accent.checkBg}`}
+                >
+                  <Check className="w-3 h-3 stroke-[3]" />
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+    );
+  };
 
   return (
     <div className="min-h-dvh flex flex-col bg-[#111215] text-[#F5F6F8]">
@@ -1703,7 +1814,7 @@ export function GameArena() {
                   type="button"
                   onClick={() => {
                     setDesktopView("play");
-                    if (phase === "idle") startMatchmaking(queueTc);
+                    if (phase === "idle") handlePlayClick();
                   }}
                   className="btn-chess-primary px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 cursor-pointer"
                 >
@@ -1835,14 +1946,19 @@ export function GameArena() {
                           {challengeNotice}
                         </div>
                       )}
-                      {renderTimeControlGrid()}
+                      <div className="space-y-2">
+                        {renderTimeControlHeader()}
+                        {renderTimeControlGrid()}
+                      </div>
                       <button
                         type="button"
-                        onClick={() => startMatchmaking(queueTc)}
+                        onClick={handlePlayClick}
                         className="btn-chess-primary w-full py-3.5 rounded-xl font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
                       >
                         <Swords className="w-4 h-4" />
-                        Play {queueTc} for {playerZilla.name}
+                        {selectedTc
+                          ? `Play ${TIME_CONTROLS[selectedTc].shortLabel} for ${playerZilla.name}`
+                          : `Play for ${playerZilla.name}`}
                       </button>
                       <div className="flex items-center justify-between text-xs pt-0.5">
                         <button
@@ -2205,9 +2321,7 @@ export function GameArena() {
                     )}
 
                     <div className="space-y-2">
-                      <div className="text-[11px] font-semibold uppercase tracking-wider text-[#9096A2]">
-                        Time Control
-                      </div>
+                      {renderTimeControlHeader()}
                       {renderTimeControlGrid()}
                     </div>
 
@@ -2215,13 +2329,15 @@ export function GameArena() {
                       <button
                         type="button"
                         disabled={phase === "searching"}
-                        onClick={() => startMatchmaking(queueTc)}
+                        onClick={handlePlayClick}
                         className="btn-chess-primary w-full py-3.5 rounded-xl font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
                       >
                         <Swords className="w-4 h-4" />
                         {phase === "searching"
                           ? "Finding Rival..."
-                          : `Play ${queueTc} for ${playerZilla.name}`}
+                          : selectedTc
+                            ? `Play ${TIME_CONTROLS[selectedTc].shortLabel} for ${playerZilla.name}`
+                            : `Play for ${playerZilla.name}`}
                       </button>
                       <button
                         type="button"
@@ -2435,7 +2551,10 @@ export function GameArena() {
                       )}
                       <button
                         type="button"
-                        onClick={() => setPhase("idle")}
+                        onClick={() => {
+                          setSelectedTc(null);
+                          setPhase("idle");
+                        }}
                         className="py-1.5 text-xs font-medium text-[#9096A2] hover:text-white transition-colors cursor-pointer"
                       >
                         Back to Lobby
@@ -2560,12 +2679,24 @@ export function GameArena() {
           setAuthInitialTab("login");
           setAuthModalOpen(true);
         }}
-        onConfirmAndPlay={(zillaId, nickname, tc) => {
+        onConfirmAndPlay={(zillaId, nickname) => {
           if (pendingChallenge) {
             acceptFriendChallenge(pendingChallenge.roomId, zillaId, nickname);
           } else if (phase === "idle") {
-            startMatchmaking(tc, zillaId, nickname);
+            pendingLaunchRef.current = { zillaId, nickname };
+            setTcPickerOpen(true);
           }
+        }}
+      />
+
+      <TimeControlPickerModal
+        open={tcPickerOpen}
+        zillaName={playerZilla.name}
+        zillaBnName={playerZilla.bnName}
+        onSelect={handleSelectTimeControlFromModal}
+        onClose={() => {
+          pendingLaunchRef.current = null;
+          setTcPickerOpen(false);
         }}
       />
 
