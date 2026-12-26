@@ -2,10 +2,11 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Chess, type Color, type Move, type PieceSymbol, type Square } from "chess.js";
-import { Crown, Flag, Clock } from "lucide-react";
+import { Crown, Flag, Clock, BookOpen } from "lucide-react";
 import { StauntonPiece } from "./StauntonPieces";
 import { PromotionPicker } from "./PromotionPicker";
 import { getPremoveTargets } from "./premove";
+import { CLASSIFICATION_META, type MoveClassification } from "@/engine/gameReviewer";
 
 const FILES = ["a", "b", "c", "d", "e", "f", "g", "h"] as const;
 const RANKS = ["8", "7", "6", "5", "4", "3", "2", "1"] as const;
@@ -52,6 +53,8 @@ interface ChessBoardProps {
   lastMoveMeta?: MoveMeta | null;
   moveSeq?: number;
   kingBadges?: KingOutcomeBadges | null;
+  reviewBadge?: { square: Square; classification: MoveClassification } | null;
+  bestMoveArrow?: { from: Square; to: Square } | null;
   interactive: boolean;
   canPremove?: boolean;
   premove?: { from: Square; to: Square } | null;
@@ -100,6 +103,48 @@ function getSlideOffset(
   };
 }
 
+function squareToVisualCenter(sq: Square, orientation: Color): { x: number; y: number } {
+  const { rankIdx, fileIdx } = squareToIndices(sq);
+  const visCol = orientation === "w" ? fileIdx : 7 - fileIdx;
+  const visRow = orientation === "w" ? rankIdx : 7 - rankIdx;
+  return { x: visCol * 100 + 50, y: visRow * 100 + 50 };
+}
+
+function buildBestMoveArrowPoints(
+  from: Square,
+  to: Square,
+  orientation: Color
+): { x1: number; y1: number; x2: number; y2: number; headPoints: string } | null {
+  if (from === to) return null;
+  const start = squareToVisualCenter(from, orientation);
+  const end = squareToVisualCenter(to, orientation);
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const len = Math.hypot(dx, dy);
+  if (len < 10) return null;
+  const ux = dx / len;
+  const uy = dy / len;
+  const px = -uy;
+  const py = ux;
+
+  // Start slightly off-center and end cleanly before target square center
+  const x1 = start.x + ux * 16;
+  const y1 = start.y + uy * 16;
+  const tipX = end.x - ux * 10;
+  const tipY = end.y - uy * 10;
+  const baseX = tipX - ux * 34;
+  const baseY = tipY - uy * 34;
+  const wing = 22;
+
+  const headPoints = [
+    `${tipX.toFixed(1)},${tipY.toFixed(1)}`,
+    `${(baseX + px * wing).toFixed(1)},${(baseY + py * wing).toFixed(1)}`,
+    `${(baseX - px * wing).toFixed(1)},${(baseY - py * wing).toFixed(1)}`,
+  ].join(" ");
+
+  return { x1, y1, x2: baseX + ux * 3, y2: baseY + uy * 3, headPoints };
+}
+
 export const ChessBoard = React.memo(function ChessBoard({
   fen,
   orientation,
@@ -108,6 +153,8 @@ export const ChessBoard = React.memo(function ChessBoard({
   lastMoveMeta = null,
   moveSeq = 0,
   kingBadges = null,
+  reviewBadge = null,
+  bestMoveArrow = null,
   interactive,
   canPremove = false,
   premove = null,
@@ -567,6 +614,30 @@ export const ChessBoard = React.memo(function ChessBoard({
                   );
                 })()}
 
+                {/* On-board Review Classification Badge */}
+                {reviewBadge &&
+                  reviewBadge.square === sq &&
+                  !(kingBadges && piece && piece.type === "k") && (() => {
+                    const meta = CLASSIFICATION_META[reviewBadge.classification];
+                    return (
+                      <div
+                        key={`rb-${sq}-${reviewBadge.classification}`}
+                        title={meta.label}
+                        className={`king-badge-anim absolute ${visRow === 0 ? "top-[3%]" : "-top-[7%]"} ${visCol === 7 ? "right-[3%]" : "-right-[7%]"} z-30 w-[38%] h-[38%] min-w-[18px] min-h-[18px] rounded-full flex items-center justify-center font-black text-[10px] sm:text-[11px] leading-none shadow-[0_3px_10px_rgba(0,0,0,0.62)] ring-2 ring-[#111215] pointer-events-none`}
+                        style={{
+                          backgroundColor: meta.color,
+                          color: meta.badgeTextColor,
+                        }}
+                      >
+                        {reviewBadge.classification === "book" ? (
+                          <BookOpen className="w-[56%] h-[56%]" />
+                        ) : (
+                          <span>{meta.shortSymbol}</span>
+                        )}
+                      </div>
+                    );
+                  })()}
+
                 {/* Legal move indicator dots & hollow capture rings */}
                 {isLegal && !isCapture && (
                   <div
@@ -603,6 +674,35 @@ export const ChessBoard = React.memo(function ChessBoard({
             );
           })
         )}
+
+        {/* Green Best-Move Arrow overlay (Game Review) */}
+        {bestMoveArrow && (() => {
+          const arrow = buildBestMoveArrowPoints(bestMoveArrow.from, bestMoveArrow.to, orientation);
+          if (!arrow) return null;
+          return (
+            <svg
+              viewBox="0 0 800 800"
+              className="absolute inset-0 w-full h-full pointer-events-none z-20"
+              aria-hidden="true"
+            >
+              <line
+                x1={arrow.x1}
+                y1={arrow.y1}
+                x2={arrow.x2}
+                y2={arrow.y2}
+                stroke="#22C55E"
+                strokeOpacity="0.82"
+                strokeWidth="16"
+                strokeLinecap="round"
+              />
+              <polygon
+                points={arrow.headPoints}
+                fill="#22C55E"
+                fillOpacity="0.9"
+              />
+            </svg>
+          );
+        })()}
 
       </div>
 

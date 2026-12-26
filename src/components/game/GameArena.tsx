@@ -11,6 +11,7 @@ import {
   Map as MapIcon,
   RotateCw,
   Share2,
+  Sparkles,
   Swords,
   Timer,
   Trophy,
@@ -22,11 +23,13 @@ import {
   Check,
 } from "lucide-react";
 import { ChessBoard, type KingOutcomeBadges, type MoveMeta } from "@/components/board/ChessBoard";
+import { EvalBar } from "@/components/board/EvalBar";
 import { BangladeshMap } from "@/components/map/BangladeshMap";
 import { ZillaLeaderboard } from "@/components/map/ZillaLeaderboard";
 import { AuthModal } from "@/components/auth/AuthModal";
 import { ZillaSelectorModal } from "@/components/onboarding/ZillaSelectorModal";
 import { ChallengeFriendModal } from "./ChallengeFriendModal";
+import { GameReviewPanel } from "./GameReviewPanel";
 import { MatchmakingOverlay } from "./MatchmakingOverlay";
 import { MoveHistory } from "./MoveHistory";
 import { PlayerClockBar } from "./PlayerClockBar";
@@ -37,6 +40,12 @@ import { TimeControlPickerModal } from "./TimeControlPickerModal";
 import { getDistrictById } from "@/data/districts";
 import { AI_OPPONENT_ZILLA_ID, pickContextualAIReaction, type ReactionChip } from "@/data/rivals";
 import { engineController } from "@/engine/engineController";
+import {
+  analyzeGame,
+  type GameReviewReport,
+  type ReviewProgress,
+} from "@/engine/gameReviewer";
+import { stockfishBridge } from "@/engine/stockfishBridge";
 import { computeCapturedMaterial, type MatchOutcome } from "@/lib/elo";
 import {
   TIME_CONTROLS,
@@ -181,6 +190,38 @@ export function GameArena() {
   const [endReason, setEndReason] = useState<string>("");
   const [postGameOpen, setPostGameOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+
+  // Client-side Game Review state (Stockfish 19 WASM)
+  const [reviewActive, setReviewActive] = useState(false);
+  const [reviewLoading, setReviewLoading] = useState(false);
+  const [reviewProgress, setReviewProgress] = useState<ReviewProgress>({
+    completed: 0,
+    total: 0,
+    partialEvals: [],
+  });
+  const [reviewReport, setReviewReport] = useState<GameReviewReport | null>(null);
+  const reviewAbortRef = useRef<AbortController | null>(null);
+
+  const cancelAndResetReview = useCallback(() => {
+    if (reviewAbortRef.current) {
+      reviewAbortRef.current.abort();
+      reviewAbortRef.current = null;
+    }
+    stockfishBridge.stopAnalysis();
+    setReviewActive(false);
+    setReviewLoading(false);
+    setReviewReport(null);
+    setReviewProgress({ completed: 0, total: 0, partialEvals: [] });
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (reviewAbortRef.current) {
+        reviewAbortRef.current.abort();
+      }
+      stockfishBridge.stopAnalysis();
+    };
+  }, []);
 
   // Safety & Abort controls
   const [confirmResign, setConfirmResign] = useState(false);
@@ -922,6 +963,7 @@ export function GameArena() {
 
       const ctrl = new AbortController();
       queueAbortRef.current = ctrl;
+      cancelAndResetReview();
       setPostGameOpen(false);
       setShareOpen(false);
       setPhase("searching");
@@ -1045,6 +1087,7 @@ export function GameArena() {
       };
       setPendingChallenge(null);
       setChallengeNotice(null);
+      cancelAndResetReview();
       setPhase("searching");
       setQueueStatus("Connecting to friend's 1v1 room...");
 
@@ -1303,6 +1346,7 @@ export function GameArena() {
       setChallengeCreating(true);
       setChallengeError(null);
       setChallengeRoomId(null);
+      cancelAndResetReview();
       setPostGameOpen(false);
       soundEngine.unlock();
 
@@ -1461,12 +1505,84 @@ export function GameArena() {
     return () => window.removeEventListener("keydown", onKey);
   }, [movesSan.length, selectorOpen, postGameOpen, shareOpen]);
 
+  const handleStartGameReview = useCallback(async () => {
+    if (movesSan.length < 4) return;
+    setPostGameOpen(false);
+    setDesktopView("play");
+    setMobileTab("arena");
+    setReviewActive(true);
+
+    if (reviewReport && reviewReport.moves.length === movesSan.length) {
+      return;
+    }
+
+    if (reviewAbortRef.current) {
+      reviewAbortRef.current.abort();
+    }
+    const ctrl = new AbortController();
+    reviewAbortRef.current = ctrl;
+    setReviewLoading(true);
+    setReviewReport(null);
+    setReviewProgress({ completed: 0, total: movesSan.length, partialEvals: [] });
+    setViewPly(movesSan.length);
+
+    try {
+      const report = await analyzeGame({
+        fenHistory,
+        movesSan,
+        lastMovesHistory,
+        onProgress: (prog) => {
+          if (!ctrl.signal.aborted) {
+            setReviewProgress(prog);
+          }
+        },
+        signal: ctrl.signal,
+      });
+      if (!ctrl.signal.aborted && report) {
+        setReviewReport(report);
+      }
+    } finally {
+      if (!ctrl.signal.aborted) {
+        setReviewLoading(false);
+      }
+      if (reviewAbortRef.current === ctrl) {
+        reviewAbortRef.current = null;
+      }
+    }
+  }, [fenHistory, movesSan, lastMovesHistory, reviewReport]);
+
   // Derived view state
   const displayFen = fenHistory[viewPly] ?? START_FEN;
   const displayLastMove = lastMovesHistory[viewPly] ?? null;
   const isAtLivePly = viewPly === movesSan.length;
   const canMoveNow = phase === "playing" && isAtLivePly && chessRef.current.turn() === playerColor;
   const captured = useMemo(() => computeCapturedMaterial(displayFen), [displayFen]);
+
+  // Active Game Review overlays
+  const showReviewMode = phase === "ended" && reviewActive;
+  const currentReviewEval = showReviewMode
+    ? (reviewReport?.evalsByPly[viewPly] ??
+        reviewProgress.partialEvals[viewPly] ??
+        reviewProgress.partialEvals[reviewProgress.partialEvals.length - 1] ?? {
+          whiteCp: 20,
+          whiteMate: null,
+          whiteWinPct: 51.8,
+        })
+    : null;
+  const currentAnalyzedMove =
+    showReviewMode && reviewReport && viewPly > 0 ? reviewReport.moves[viewPly - 1] ?? null : null;
+  const activeReviewBadge = currentAnalyzedMove
+    ? { square: currentAnalyzedMove.to, classification: currentAnalyzedMove.classification }
+    : null;
+  const activeBestMoveArrow =
+    currentAnalyzedMove &&
+    (currentAnalyzedMove.classification === "inaccuracy" ||
+      currentAnalyzedMove.classification === "mistake" ||
+      currentAnalyzedMove.classification === "blunder") &&
+    currentAnalyzedMove.bestMoveFrom &&
+    currentAnalyzedMove.bestMoveTo
+      ? { from: currentAnalyzedMove.bestMoveFrom, to: currentAnalyzedMove.bestMoveTo }
+      : null;
 
   const topColor: Color = orientation === "w" ? "b" : "w";
   const bottomColor: Color = orientation === "w" ? "w" : "b";
@@ -1842,36 +1958,56 @@ export function GameArena() {
             {/* Top Player Clock Bar (Opponent) — ONLY during active match or review */}
             {showClocks && <PlayerClockBar {...getSideProps("top")} />}
 
-            {/* Chessboard Container (breathing padding in mobile idle, edge-to-edge in-game) */}
-            <div className={`relative w-full ${isPlaying || phase === "ended" ? "px-0" : "px-3 sm:px-0"}`}>
-              <div className="relative w-full">
-                <ChessBoard
-                  fen={displayFen}
-                  orientation={orientation}
-                  playerColor={playerColor}
-                  lastMove={displayLastMove}
-                  lastMoveMeta={displayLastMove}
-                  moveSeq={isAtLivePly ? moveSeq : viewPly}
-                  kingBadges={isAtLivePly ? kingBadges : null}
-                  interactive={canMoveNow}
-                  canPremove={phase === "playing" && isAtLivePly && chessRef.current.turn() !== playerColor}
-                  premove={premove}
-                  onSetPremove={updatePremove}
-                  onMove={handlePlayerMove}
-                />
-
-                {/* Matchmaking Queue Overlay */}
-                {phase === "searching" && (
-                  <MatchmakingOverlay
-                    zillaName={playerZilla.name}
-                    zillaBnName={playerZilla.bnName}
-                    timeControl={queueTc}
-                    onlineCount={onlineCount}
-                    statusMessage={queueStatus}
-                    elapsedSec={queueElapsedSec}
-                    onCancel={cancelMatchmaking}
+            {/* Chessboard Container (breathing padding in mobile idle, edge-to-edge in-game, EvalBar in review) */}
+            <div
+              className={`relative w-full ${
+                showReviewMode
+                  ? "px-1.5 sm:px-0"
+                  : isPlaying || phase === "ended"
+                    ? "px-0"
+                    : "px-3 sm:px-0"
+              }`}
+            >
+              <div className={showReviewMode ? "flex items-stretch gap-1.5 sm:gap-2 w-full" : "relative w-full"}>
+                {showReviewMode && currentReviewEval && (
+                  <EvalBar
+                    whiteCp={currentReviewEval.whiteCp}
+                    whiteMate={currentReviewEval.whiteMate}
+                    whiteWinPct={currentReviewEval.whiteWinPct}
+                    orientation={orientation}
                   />
                 )}
+                <div className={showReviewMode ? "relative flex-1 min-w-0" : "relative w-full"}>
+                  <ChessBoard
+                    fen={displayFen}
+                    orientation={orientation}
+                    playerColor={playerColor}
+                    lastMove={displayLastMove}
+                    lastMoveMeta={displayLastMove}
+                    moveSeq={isAtLivePly ? moveSeq : viewPly}
+                    kingBadges={isAtLivePly ? kingBadges : null}
+                    reviewBadge={activeReviewBadge}
+                    bestMoveArrow={activeBestMoveArrow}
+                    interactive={canMoveNow}
+                    canPremove={phase === "playing" && isAtLivePly && chessRef.current.turn() !== playerColor}
+                    premove={premove}
+                    onSetPremove={updatePremove}
+                    onMove={handlePlayerMove}
+                  />
+
+                  {/* Matchmaking Queue Overlay */}
+                  {phase === "searching" && (
+                    <MatchmakingOverlay
+                      zillaName={playerZilla.name}
+                      zillaBnName={playerZilla.bnName}
+                      timeControl={queueTc}
+                      onlineCount={onlineCount}
+                      statusMessage={queueStatus}
+                      elapsedSec={queueElapsedSec}
+                      onCancel={cancelMatchmaking}
+                    />
+                  )}
+                </div>
               </div>
             </div>
 
@@ -2130,6 +2266,7 @@ export function GameArena() {
                   movesSan={movesSan}
                   viewPly={viewPly}
                   onSelectPly={setViewPly}
+                  classifications={showReviewMode && reviewReport ? reviewReport.classificationsByPly : undefined}
                   compact
                 />
               )}
@@ -2188,34 +2325,76 @@ export function GameArena() {
               )}
 
               {phase === "ended" && (
-                <div className="flex flex-col gap-2">
-                  {!matchImpact && (
-                    <div className="rounded-lg bg-[#191B1F] border border-[#F5B731]/30 px-3 py-2 text-center">
-                      <div className="text-xs font-bold text-[#F5B731]">
-                        {endReason || "Game Aborted"}
+                showReviewMode ? (
+                  <GameReviewPanel
+                    loading={reviewLoading}
+                    progress={reviewProgress}
+                    report={reviewReport}
+                    viewPly={viewPly}
+                    playerColor={playerColor}
+                    playerName={profile.nickname}
+                    opponentName={opponent?.nickname ?? "Opponent"}
+                    onSelectPly={setViewPly}
+                    onCloseReview={() => {
+                      if (reviewAbortRef.current) {
+                        reviewAbortRef.current.abort();
+                        reviewAbortRef.current = null;
+                      }
+                      stockfishBridge.stopAnalysis();
+                      setReviewLoading(false);
+                      setReviewActive(false);
+                    }}
+                    onPlayNext={() => startMatchmaking(activeTc)}
+                    onOpenShareCard={matchImpact ? () => setShareOpen(true) : undefined}
+                    compact
+                  />
+                ) : (
+                  <div className="flex flex-col gap-2">
+                    {!matchImpact && (
+                      <div className="rounded-lg bg-[#191B1F] border border-[#F5B731]/30 px-3 py-2 text-center">
+                        <div className="text-xs font-bold text-[#F5B731]">
+                          {endReason || "Game Aborted"}
+                        </div>
+                        <div className="text-[11px] text-[#9096A2]">No ELO change</div>
                       </div>
-                      <div className="text-[11px] text-[#9096A2]">No ELO change</div>
-                    </div>
-                  )}
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => startMatchmaking(activeTc)}
-                      className="btn-chess-primary flex-1 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <Swords className="w-4 h-4" /> Play Next Rival
-                    </button>
-                    {matchImpact && (
+                    )}
+                    {movesSan.length >= 4 && (
                       <button
                         type="button"
-                        onClick={() => setShareOpen(true)}
-                        className="btn-chess-secondary px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                        onClick={handleStartGameReview}
+                        className="w-full py-2.5 px-3 rounded-xl bg-[#191B1F] hover:bg-[#1E2522] border border-[#22C55E]/40 text-[#4ADE80] text-xs font-bold flex items-center justify-between gap-2 cursor-pointer transition-colors"
                       >
-                        <Share2 className="w-3.5 h-3.5 text-[#F5B731]" /> Share
+                        <span className="inline-flex items-center gap-1.5">
+                          <Sparkles className="w-3.5 h-3.5" />
+                          <span>Game Review</span>
+                        </span>
+                        <span className="font-mono text-[10px] text-[#86EFAC]">
+                          {reviewReport
+                            ? `${(playerColor === "w" ? reviewReport.white.accuracy : reviewReport.black.accuracy).toFixed(1)}%`
+                            : "SF19"}
+                        </span>
                       </button>
                     )}
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => startMatchmaking(activeTc)}
+                        className="btn-chess-primary flex-1 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Swords className="w-4 h-4" /> Play Next Rival
+                      </button>
+                      {matchImpact && (
+                        <button
+                          type="button"
+                          onClick={() => setShareOpen(true)}
+                          className="btn-chess-secondary px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <Share2 className="w-3.5 h-3.5 text-[#F5B731]" /> Share
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
+                )
               )}
             </div>
           </section>
@@ -2447,6 +2626,37 @@ export function GameArena() {
                 )
               ) : (
                 /* ACTIVE MATCH / POST-GAME PANEL */
+                showReviewMode ? (
+                  <div className="flex flex-col gap-3">
+                    <GameReviewPanel
+                      loading={reviewLoading}
+                      progress={reviewProgress}
+                      report={reviewReport}
+                      viewPly={viewPly}
+                      playerColor={playerColor}
+                      playerName={profile.nickname}
+                      opponentName={opponent?.nickname ?? "Opponent"}
+                      onSelectPly={setViewPly}
+                      onCloseReview={() => {
+                        if (reviewAbortRef.current) {
+                          reviewAbortRef.current.abort();
+                          reviewAbortRef.current = null;
+                        }
+                        stockfishBridge.stopAnalysis();
+                        setReviewLoading(false);
+                        setReviewActive(false);
+                      }}
+                      onPlayNext={() => startMatchmaking(activeTc)}
+                      onOpenShareCard={matchImpact ? () => setShareOpen(true) : undefined}
+                    />
+                    <MoveHistory
+                      movesSan={movesSan}
+                      viewPly={viewPly}
+                      onSelectPly={setViewPly}
+                      classifications={reviewReport ? reviewReport.classificationsByPly : undefined}
+                    />
+                  </div>
+                ) : (
                 <div className="flex flex-col gap-4">
                   <div className="flex items-center justify-between gap-2 pb-3 border-b border-white/[0.08]">
                     <div className="min-w-0">
@@ -2540,6 +2750,23 @@ export function GameArena() {
                       >
                         <Swords className="w-4 h-4" /> Play Next Rival
                       </button>
+                      {movesSan.length >= 4 && (
+                        <button
+                          type="button"
+                          onClick={handleStartGameReview}
+                          className="w-full py-2.5 px-3.5 rounded-xl bg-[#131518] hover:bg-[#1E2522] border border-[#22C55E]/40 text-[#4ADE80] text-xs font-bold flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                        >
+                          <span className="inline-flex items-center gap-1.5">
+                            <Sparkles className="w-3.5 h-3.5" />
+                            <span>Game Review</span>
+                          </span>
+                          <span className="font-mono text-[10px] text-[#86EFAC]">
+                            {reviewReport
+                              ? `${(playerColor === "w" ? reviewReport.white.accuracy : reviewReport.black.accuracy).toFixed(1)}%`
+                              : "SF19"}
+                          </span>
+                        </button>
+                      )}
                       {matchImpact && (
                         <button
                           type="button"
@@ -2552,6 +2779,7 @@ export function GameArena() {
                       <button
                         type="button"
                         onClick={() => {
+                          cancelAndResetReview();
                           setSelectedTc(null);
                           setPhase("idle");
                         }}
@@ -2562,6 +2790,7 @@ export function GameArena() {
                     </div>
                   )}
                 </div>
+                )
               )}
             </div>
           </aside>
@@ -2743,6 +2972,15 @@ export function GameArena() {
             }}
             onCopyChallenge={handleCopyChallenge}
             onReviewBoard={() => setPostGameOpen(false)}
+            canReviewGame={movesSan.length >= 4}
+            playerAccuracy={
+              reviewReport
+                ? playerColor === "w"
+                  ? reviewReport.white.accuracy
+                  : reviewReport.black.accuracy
+                : null
+            }
+            onStartGameReview={handleStartGameReview}
             showSaveAccountPrompt={!profile.isRegistered}
             onOpenSignup={() => {
               setPostGameOpen(false);

@@ -2,8 +2,9 @@
 
 import React, { useEffect, useRef } from "react";
 import { type Color, type PieceSymbol } from "chess.js";
-import { ChevronFirst, ChevronLast, ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronFirst, ChevronLast, ChevronLeft, ChevronRight, BookOpen } from "lucide-react";
 import { StauntonPiece } from "@/components/board/StauntonPieces";
+import { CLASSIFICATION_META, type MoveClassification } from "@/engine/gameReviewer";
 
 interface MoveHistoryProps {
   movesSan: string[];
@@ -11,6 +12,34 @@ interface MoveHistoryProps {
   viewPly: number;
   onSelectPly: (ply: number) => void;
   compact?: boolean;
+  classifications?: Record<number, MoveClassification>;
+}
+
+function MoveClassBadge({ classification }: { classification?: MoveClassification }) {
+  if (!classification) return null;
+  const meta = CLASSIFICATION_META[classification];
+  if (classification === "good" || classification === "excellent") {
+    return (
+      <span
+        className="w-1.5 h-1.5 rounded-full shrink-0"
+        style={{ backgroundColor: meta.color }}
+        title={meta.label}
+      />
+    );
+  }
+  return (
+    <span
+      className="inline-flex items-center justify-center min-w-[15px] h-[15px] px-[3px] rounded-full text-[8.5px] font-black leading-none shrink-0"
+      style={{ backgroundColor: meta.color, color: meta.badgeTextColor }}
+      title={meta.label}
+    >
+      {classification === "book" ? (
+        <BookOpen className="w-[9px] h-[9px]" />
+      ) : (
+        meta.shortSymbol
+      )}
+    </span>
+  );
 }
 
 const PIECE_MAP: Record<string, PieceSymbol> = {
@@ -73,6 +102,7 @@ export function MoveHistory({
   viewPly,
   onSelectPly,
   compact = false,
+  classifications,
 }: MoveHistoryProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const activeRef = useRef<HTMLButtonElement | null>(null);
@@ -119,7 +149,7 @@ export function MoveHistory({
                 type="button"
                 ref={viewPly === r.wPly ? activeRef : null}
                 onClick={() => onSelectPly(r.wPly)}
-                className={`px-1.5 py-1 rounded-md cursor-pointer transition-colors ${
+                className={`px-1.5 py-1 rounded-md cursor-pointer transition-colors inline-flex items-center gap-1 ${
                   r.wPly === latestPly ? "move-chip-enter" : ""
                 } ${
                   viewPly === r.wPly
@@ -128,6 +158,7 @@ export function MoveHistory({
                 }`}
               >
                 <FigurineSan san={r.wSan} color="w" isActive={viewPly === r.wPly} />
+                <MoveClassBadge classification={classifications?.[r.wPly]} />
               </button>
               {r.bSan && r.bPly && (
                 <button
@@ -135,7 +166,7 @@ export function MoveHistory({
                   type="button"
                   ref={viewPly === r.bPly ? activeRef : null}
                   onClick={() => onSelectPly(r.bPly!)}
-                  className={`px-1.5 py-1 rounded-md cursor-pointer transition-colors ${
+                  className={`px-1.5 py-1 rounded-md cursor-pointer transition-colors inline-flex items-center gap-1 ${
                     r.bPly === latestPly ? "move-chip-enter" : ""
                   } ${
                     viewPly === r.bPly
@@ -144,6 +175,7 @@ export function MoveHistory({
                   }`}
                 >
                   <FigurineSan san={r.bSan} color="b" isActive={viewPly === r.bPly} />
+                  <MoveClassBadge classification={classifications?.[r.bPly]} />
                 </button>
               )}
             </div>
@@ -200,7 +232,7 @@ export function MoveHistory({
                 type="button"
                 ref={viewPly === r.wPly ? activeRef : null}
                 onClick={() => onSelectPly(r.wPly)}
-                className={`py-1.5 px-2 text-left rounded-md transition-colors cursor-pointer ${
+                className={`py-1.5 px-2 text-left rounded-md transition-colors cursor-pointer flex items-center justify-between gap-1 ${
                   r.wPly === latestPly ? "move-chip-enter" : ""
                 } ${
                   viewPly === r.wPly
@@ -209,6 +241,7 @@ export function MoveHistory({
                 }`}
               >
                 <FigurineSan san={r.wSan} color="w" isActive={viewPly === r.wPly} />
+                <MoveClassBadge classification={classifications?.[r.wPly]} />
               </button>
               {r.bSan && r.bPly ? (
                 <button
@@ -216,7 +249,7 @@ export function MoveHistory({
                   type="button"
                   ref={viewPly === r.bPly ? activeRef : null}
                   onClick={() => onSelectPly(r.bPly!)}
-                  className={`py-1.5 px-2 text-left rounded-md transition-colors cursor-pointer ${
+                  className={`py-1.5 px-2 text-left rounded-md transition-colors cursor-pointer flex items-center justify-between gap-1 ${
                     r.bPly === latestPly ? "move-chip-enter" : ""
                   } ${
                     viewPly === r.bPly
@@ -225,6 +258,7 @@ export function MoveHistory({
                   }`}
                 >
                   <FigurineSan san={r.bSan} color="b" isActive={viewPly === r.bPly} />
+                  <MoveClassBadge classification={classifications?.[r.bPly]} />
                 </button>
               ) : (
                 <span />

@@ -11,6 +11,7 @@ import {
   Flame,
   Link2,
   Share2,
+  Sparkles,
   Swords,
   X,
 } from "lucide-react";
@@ -32,6 +33,9 @@ interface PostGameModalProps {
   onOpenShareCard: () => void;
   onCopyChallenge: () => void;
   onReviewBoard: () => void;
+  canReviewGame?: boolean;
+  playerAccuracy?: number | null;
+  onStartGameReview?: () => void;
   showSaveAccountPrompt?: boolean;
   onOpenSignup?: () => void;
 }
@@ -110,6 +114,9 @@ export function PostGameModal({
   onOpenShareCard,
   onCopyChallenge,
   onReviewBoard,
+  canReviewGame = false,
+  playerAccuracy = null,
+  onStartGameReview,
   showSaveAccountPrompt = false,
   onOpenSignup,
 }: PostGameModalProps) {
@@ -361,6 +368,23 @@ export function PostGameModal({
             <Swords className="w-4 h-4" />
             Play Next Rival
           </button>
+
+          {/* Game Review CTA */}
+          {canReviewGame && onStartGameReview && (
+            <button
+              type="button"
+              onClick={onStartGameReview}
+              className="w-full py-2.5 px-3.5 rounded-xl bg-[#131518] hover:bg-[#1E2522] border border-[#22C55E]/40 text-[#4ADE80] text-xs font-bold flex items-center justify-between gap-2 cursor-pointer transition-colors"
+            >
+              <span className="inline-flex items-center gap-2">
+                <Sparkles className="w-4 h-4 shrink-0" />
+                <span>Game Review</span>
+              </span>
+              <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#22C55E]/15 border border-[#22C55E]/30 text-[#86EFAC]">
+                {playerAccuracy !== null ? `${playerAccuracy.toFixed(1)}% Accuracy` : "Accuracy & Blunders"}
+              </span>
+            </button>
+          )}
 
           {/* Secondary actions */}
           <div className="grid grid-cols-2 gap-2">

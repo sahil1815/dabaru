@@ -7,10 +7,25 @@ export interface StockfishResult {
   promotion?: string;
 }
 
+export interface AnalysisEval {
+  /** Centipawns from side-to-move's perspective */
+  cp: number;
+  /** Mate in N from side-to-move's perspective (positive = winning mate, negative = getting mated) */
+  mate: number | null;
+  /** Best move in UCI format (e.g. "e2e4", "e7e8q") */
+  bestUci: string;
+  /** Second-best move (when multiPv >= 2) */
+  secondBestUci?: string;
+  secondCp?: number;
+  secondMate?: number | null;
+  depth: number;
+}
+
 interface PvCandidate {
   uci: string;
   cp: number;
   mate: number | null;
+  depth: number;
 }
 
 function getStrengthConfig(targetElo: number, moveTimeMs: number) {
@@ -100,6 +115,7 @@ class StockfishBridge {
   private initPromise: Promise<boolean> | null = null;
   private failed = false;
   private pendingResolve: ((res: StockfishResult | null) => void) | null = null;
+  private pendingAnalysisResolve: ((res: AnalysisEval | null) => void) | null = null;
   private pendingTimeout: number | null = null;
   private pendingTargetElo = 1200;
   private pendingMultiPv = 1;
@@ -164,7 +180,7 @@ class StockfishBridge {
             settled = true;
             window.clearTimeout(timer);
             resolve(true);
-          } else if (line.startsWith("info ") && line.includes(" multipv ") && line.includes(" pv ")) {
+          } else if (line.startsWith("info ") && line.includes(" pv ") && line.includes(" score ")) {
             this.parseInfoLine(line);
           } else if (line.startsWith("bestmove")) {
             this.handleBestMove(line);
@@ -192,10 +208,12 @@ class StockfishBridge {
   private parseInfoLine(line: string): void {
     const pvIdxMatch = line.match(/\bmultipv\s+(\d+)\b/);
     const pvMoveMatch = line.match(/\bpv\s+([a-h][1-8][a-h][1-8][qrbn]?)/);
-    if (!pvIdxMatch || !pvMoveMatch) return;
+    if (!pvMoveMatch) return;
 
-    const pvIdx = Number(pvIdxMatch[1]);
+    const pvIdx = pvIdxMatch ? Number(pvIdxMatch[1]) : 1;
     const uci = pvMoveMatch[1];
+    const depthMatch = line.match(/\bdepth\s+(\d+)\b/);
+    const depth = depthMatch ? Number(depthMatch[1]) : 0;
 
     const mateMatch = line.match(/\bscore\s+mate\s+(-?\d+)\b/);
     const cpMatch = line.match(/\bscore\s+cp\s+(-?\d+)\b/);
@@ -211,7 +229,10 @@ class StockfishBridge {
       return;
     }
 
-    this.pvCandidates.set(pvIdx, { uci, cp, mate });
+    const existing = this.pvCandidates.get(pvIdx);
+    if (!existing || depth >= existing.depth) {
+      this.pvCandidates.set(pvIdx, { uci, cp, mate, depth });
+    }
   }
 
   private pickHumanizedUci(fallbackUci: string): string {
@@ -309,17 +330,44 @@ class StockfishBridge {
     return best.uci;
   }
 
+  private buildAnalysisResult(fallbackUci?: string): AnalysisEval | null {
+    const first = this.pvCandidates.get(1);
+    const second = this.pvCandidates.get(2);
+    const bestUci = first?.uci || (fallbackUci && fallbackUci !== "(none)" && fallbackUci.length >= 4 ? fallbackUci : "");
+    if (!first && !bestUci) return null;
+    return {
+      cp: first?.cp ?? 0,
+      mate: first?.mate ?? null,
+      bestUci,
+      secondBestUci: second?.uci,
+      secondCp: second?.cp,
+      secondMate: second?.mate ?? null,
+      depth: first?.depth ?? 0,
+    };
+  }
+
   private handleBestMove(line: string) {
     if (this.pendingTimeout !== null) {
       window.clearTimeout(this.pendingTimeout);
       this.pendingTimeout = null;
     }
+
+    const parts = line.trim().split(/\s+/);
+    const rawUci = parts[1];
+
+    if (this.pendingAnalysisResolve) {
+      const resolveAnalysis = this.pendingAnalysisResolve;
+      this.pendingAnalysisResolve = null;
+      const result = this.buildAnalysisResult(rawUci);
+      this.pvCandidates.clear();
+      resolveAnalysis(result);
+      return;
+    }
+
     const resolve = this.pendingResolve;
     this.pendingResolve = null;
     if (!resolve) return;
 
-    const parts = line.trim().split(/\s+/);
-    const rawUci = parts[1];
     if (!rawUci || rawUci === "(none)" || rawUci.length < 4) {
       this.pvCandidates.clear();
       resolve(null);
@@ -336,6 +384,65 @@ class StockfishBridge {
     });
   }
 
+  public stopAnalysis(): void {
+    if (this.pendingAnalysisResolve) {
+      if (this.pendingTimeout !== null) {
+        window.clearTimeout(this.pendingTimeout);
+        this.pendingTimeout = null;
+      }
+      const r = this.pendingAnalysisResolve;
+      this.pendingAnalysisResolve = null;
+      this.pvCandidates.clear();
+      this.worker?.postMessage("stop");
+      r(null);
+    }
+  }
+
+  public async analyzePosition(
+    fen: string,
+    opts?: { depth?: number; moveTimeMs?: number; multiPv?: number }
+  ): Promise<AnalysisEval | null> {
+    const ok = await this.ensureReady();
+    if (!ok || !this.worker) return null;
+
+    // Cancel any stale search cleanly
+    if (this.pendingResolve) {
+      this.worker.postMessage("stop");
+      const r = this.pendingResolve;
+      this.pendingResolve = null;
+      r(null);
+    }
+    if (this.pendingAnalysisResolve) {
+      this.stopAnalysis();
+    }
+
+    const depth = Math.max(4, Math.min(14, opts?.depth ?? 10));
+    const moveTimeMs = Math.max(40, Math.min(1200, opts?.moveTimeMs ?? 110));
+    const multiPv = Math.max(1, Math.min(3, opts?.multiPv ?? 2));
+    this.pendingMultiPv = multiPv;
+    this.pvCandidates.clear();
+
+    return new Promise((resolve) => {
+      this.pendingAnalysisResolve = resolve;
+      this.pendingTimeout = window.setTimeout(() => {
+        if (this.pendingAnalysisResolve) {
+          this.worker?.postMessage("stop");
+          const r = this.pendingAnalysisResolve;
+          this.pendingAnalysisResolve = null;
+          const result = this.buildAnalysisResult();
+          this.pvCandidates.clear();
+          r(result);
+        }
+      }, moveTimeMs + 1800);
+
+      this.worker!.postMessage("setoption name UCI_LimitStrength value false");
+      this.worker!.postMessage("setoption name Skill Level value 20");
+      this.worker!.postMessage(`setoption name MultiPV value ${multiPv}`);
+      this.worker!.postMessage(`position fen ${fen}`);
+      this.worker!.postMessage(`go depth ${depth} movetime ${moveTimeMs}`);
+    });
+  }
+
   public async findMove(
     fen: string,
     targetElo: number,
@@ -344,7 +451,10 @@ class StockfishBridge {
     const ok = await this.ensureReady();
     if (!ok || !this.worker) return null;
 
-    // Cancel any stale search
+    // Cancel any stale search or analysis
+    if (this.pendingAnalysisResolve) {
+      this.stopAnalysis();
+    }
     if (this.pendingResolve) {
       this.worker.postMessage("stop");
       this.pendingResolve(null);
@@ -387,6 +497,7 @@ class StockfishBridge {
       this.pendingTimeout = null;
     }
     this.pendingResolve = null;
+    this.pendingAnalysisResolve = null;
     this.pvCandidates.clear();
     this.worker?.terminate();
     this.worker = null;
