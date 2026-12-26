@@ -3,6 +3,12 @@ import { type Pool, type RowDataPacket } from "mysql2/promise";
 import { DISTRICT_MAP, getDistrictById } from "@/data/districts";
 import { getSessionFromCookies } from "@/lib/auth";
 import { ensureSchema, getPool, isDbConfigured } from "@/lib/db";
+import {
+  clampPlayerElo,
+  getQueueEloRange,
+  isFairQueueMatch,
+  MAX_QUEUE_ELO_DIFF,
+} from "@/lib/elo";
 import { getTimeControlInitialMs, normalizeTimeControl } from "@/lib/timeControls";
 
 export const runtime = "nodejs";
@@ -77,23 +83,133 @@ async function resolveLockedIdentity(
 ): Promise<{ playerId: string; nickname: string; zillaId: string; elo: number }> {
   const userSession = await getSessionFromCookies(pool, "user");
   const playerId = (userSession?.playerId || reqPlayerId).trim().slice(0, 64);
+  const safeFallbackElo = clampPlayerElo(fallbackElo);
   if (!playerId) {
-    return { playerId: "", nickname: fallbackNick, zillaId: fallbackZillaId, elo: fallbackElo };
+    return { playerId: "", nickname: fallbackNick, zillaId: fallbackZillaId, elo: safeFallbackElo };
   }
   const [rows] = await pool.query<RowDataPacket[]>(
-    "SELECT nickname, zilla_id, personal_elo FROM players WHERE id = ? LIMIT 1",
+    "SELECT nickname, zilla_id, personal_elo, is_registered FROM players WHERE id = ? LIMIT 1",
     [playerId]
   );
   if (rows.length > 0) {
-    const dbZilla = String(rows[0].zilla_id || "");
-    return {
-      playerId,
-      nickname: String(rows[0].nickname || fallbackNick).slice(0, 22),
-      zillaId: DISTRICT_MAP[dbZilla] ? dbZilla : fallbackZillaId,
-      elo: Math.max(400, Math.min(2800, Math.round(Number(rows[0].personal_elo) || fallbackElo))),
-    };
+    const isRegistered = Number(rows[0].is_registered ?? 0) === 1;
+    // Never let an unauthenticated guest borrow a registered account's rating/identity
+    if (!isRegistered || userSession?.playerId === playerId) {
+      const dbZilla = String(rows[0].zilla_id || "");
+      return {
+        playerId,
+        nickname: String(rows[0].nickname || fallbackNick).slice(0, 22),
+        zillaId: DISTRICT_MAP[dbZilla] ? dbZilla : fallbackZillaId,
+        elo: clampPlayerElo(Number(rows[0].personal_elo) || safeFallbackElo),
+      };
+    }
   }
-  return { playerId, nickname: fallbackNick, zillaId: fallbackZillaId, elo: fallbackElo };
+  return { playerId, nickname: fallbackNick, zillaId: fallbackZillaId, elo: safeFallbackElo };
+}
+
+async function tryPairWaitingQueueRoom(
+  pool: Pool,
+  currentRoom: RoomRow,
+  playerId: string
+): Promise<RoomRow | null> {
+  if (
+    currentRoom.status !== "waiting" ||
+    currentRoom.mode !== "queue" ||
+    currentRoom.host_id !== playerId
+  ) {
+    return null;
+  }
+
+  const myElo = clampPlayerElo(Number(currentRoom.host_elo));
+  const { min: minElo, max: maxElo } = getQueueEloRange(myElo, MAX_QUEUE_ELO_DIFF);
+
+  // Fast read to see if a compatible waiting queue room exists before opening a transaction
+  const [candidates] = await pool.query<RowDataPacket[]>(
+    `SELECT room_id FROM live_rooms
+     WHERE room_id <> ?
+       AND status = 'waiting'
+       AND mode = 'queue'
+       AND time_control = ?
+       AND host_id <> ?
+       AND host_zilla_id <> ?
+       AND host_elo BETWEEN ? AND ?
+       AND updated_at >= (NOW() - INTERVAL 20 SECOND)
+     ORDER BY ABS(host_elo - ?) ASC, updated_at ASC
+     LIMIT 1`,
+    [
+      currentRoom.room_id,
+      currentRoom.time_control,
+      currentRoom.host_id,
+      currentRoom.host_zilla_id,
+      minElo,
+      maxElo,
+      myElo,
+    ]
+  );
+
+  if (candidates.length === 0) return null;
+  const otherRoomId = String(candidates[0].room_id);
+  if (!otherRoomId || otherRoomId === currentRoom.room_id) return null;
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+
+    // Lock both rooms in deterministic sorted order to make deadlocks impossible
+    const [lockedRows] = await conn.query<RoomRow[]>(
+      "SELECT * FROM live_rooms WHERE room_id IN (?, ?) ORDER BY room_id ASC FOR UPDATE",
+      [currentRoom.room_id, otherRoomId]
+    );
+    const byId = new Map(lockedRows.map((r) => [r.room_id, r]));
+    const myRoom = byId.get(currentRoom.room_id);
+    const otherRoom = byId.get(otherRoomId);
+
+    if (!myRoom) {
+      await conn.commit();
+      return null;
+    }
+    if (myRoom.status !== "waiting") {
+      await conn.commit();
+      return myRoom;
+    }
+
+    if (
+      otherRoom &&
+      otherRoom.status === "waiting" &&
+      otherRoom.mode === "queue" &&
+      otherRoom.time_control === myRoom.time_control &&
+      otherRoom.host_id !== myRoom.host_id &&
+      otherRoom.host_zilla_id !== myRoom.host_zilla_id &&
+      isFairQueueMatch(Number(otherRoom.host_elo), Number(myRoom.host_elo), MAX_QUEUE_ELO_DIFF)
+    ) {
+      await conn.query(
+        `UPDATE live_rooms
+         SET status = 'playing', guest_id = ?, guest_name = ?, guest_zilla_id = ?, guest_elo = ?
+         WHERE room_id = ?`,
+        [myRoom.host_id, myRoom.host_name, myRoom.host_zilla_id, myRoom.host_elo, otherRoom.room_id]
+      );
+      // Delete ONLY my waiting room so the other player's poll seamlessly sees otherRoom.status === 'playing'
+      await conn.query("DELETE FROM live_rooms WHERE room_id = ?", [myRoom.room_id]);
+      await conn.commit();
+
+      return {
+        ...otherRoom,
+        status: "playing",
+        guest_id: myRoom.host_id,
+        guest_name: myRoom.host_name,
+        guest_zilla_id: myRoom.host_zilla_id,
+        guest_elo: Number(myRoom.host_elo),
+      };
+    }
+
+    await conn.commit();
+    return null;
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
 }
 
 export async function POST(req: NextRequest) {
@@ -118,9 +234,10 @@ export async function POST(req: NextRequest) {
       const reqPlayerId = String(body.playerId || "").slice(0, 64);
       const reqNickname = String(body.nickname || "Player").slice(0, 22);
       const reqZillaId = DISTRICT_MAP[String(body.zillaId)] ? String(body.zillaId) : "dhaka";
-      const reqElo = Math.max(400, Math.min(2800, Math.round(Number(body.elo) || 1200)));
+      const reqElo = clampPlayerElo(Number(body.elo) || 1200);
       const ident = await resolveLockedIdentity(pool, reqPlayerId, reqNickname, reqZillaId, reqElo);
       const { playerId, nickname, zillaId, elo } = ident;
+      const { min: minElo, max: maxElo } = getQueueEloRange(elo, MAX_QUEUE_ELO_DIFF);
       const tc = normalizeTimeControl(body.timeControl);
       const initMs = getTimeControlInitialMs(tc);
 
@@ -129,15 +246,29 @@ export async function POST(req: NextRequest) {
       const conn = await pool.getConnection();
       try {
         await conn.beginTransaction();
+        // Remove any stale duplicate waiting queue rooms owned by this player
+        await conn.query(
+          "DELETE FROM live_rooms WHERE host_id = ? AND mode = 'queue' AND status = 'waiting'",
+          [playerId]
+        );
         const [waiting] = await conn.query<RoomRow[]>(
           `SELECT * FROM live_rooms
-           WHERE status = 'waiting' AND mode = 'queue' AND time_control = ?
-             AND host_id <> ? AND host_zilla_id <> ? AND updated_at >= (NOW() - INTERVAL 20 SECOND)
-           ORDER BY ABS(host_elo - ?) ASC, updated_at ASC LIMIT 1 FOR UPDATE`,
-          [tc, playerId, zillaId, elo]
+           WHERE status = 'waiting'
+             AND mode = 'queue'
+             AND time_control = ?
+             AND host_id <> ?
+             AND host_zilla_id <> ?
+             AND host_elo BETWEEN ? AND ?
+             AND updated_at >= (NOW() - INTERVAL 20 SECOND)
+           ORDER BY ABS(host_elo - ?) ASC, updated_at ASC
+           LIMIT 1 FOR UPDATE`,
+          [tc, playerId, zillaId, minElo, maxElo, elo]
         );
 
-        if (waiting.length > 0) {
+        if (
+          waiting.length > 0 &&
+          isFairQueueMatch(Number(waiting[0].host_elo), elo, MAX_QUEUE_ELO_DIFF)
+        ) {
           const room = waiting[0];
           await conn.query(
             `UPDATE live_rooms
@@ -176,7 +307,15 @@ export async function POST(req: NextRequest) {
           [roomId, tc, playerId, nickname, zillaId, elo, hostColor, initMs, initMs]
         );
         await conn.commit();
-        return NextResponse.json({ ok: true, status: "waiting", roomId, hostColor, timeControl: tc });
+        return NextResponse.json({
+          ok: true,
+          status: "waiting",
+          roomId,
+          hostColor,
+          timeControl: tc,
+          elo,
+          eloRange: { min: minElo, max: maxElo },
+        });
       } catch (err) {
         await conn.rollback();
         throw err;
@@ -660,12 +799,19 @@ export async function GET(req: NextRequest) {
     if (rows.length === 0) {
       return NextResponse.json({ ok: true, status: "ended" });
     }
-    const room = rows[0];
-    const isHost = room.host_id === playerId;
+    let room = rows[0];
+    let isHost = room.host_id === playerId;
 
-    // Keep waiting room alive while host actively polls
+    // Keep waiting room alive while host actively polls, and resolve simultaneous queue seeks
     if (isHost && room.status === "waiting") {
       await pool.query("UPDATE live_rooms SET updated_at = NOW() WHERE room_id = ?", [roomId]);
+      if (room.mode === "queue") {
+        const paired = await tryPairWaitingQueueRoom(pool, room, playerId);
+        if (paired) {
+          room = paired;
+          isHost = room.host_id === playerId;
+        }
+      }
     }
 
     const moves = parseJsonArray<StoredMove>(room.moves_json).map((m, idx) => ({

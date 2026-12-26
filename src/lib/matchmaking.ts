@@ -6,7 +6,7 @@
 
 import { type Color } from "chess.js";
 import { pickRivalForMatch, type ReactionChip } from "@/data/rivals";
-import { INITIAL_AI_RATING } from "./elo";
+import { getQueueEloRange, INITIAL_AI_RATING, MAX_QUEUE_ELO_DIFF } from "./elo";
 import { type TimeControlId } from "./leaderboardStore";
 
 export interface PlayerSummary {
@@ -381,10 +381,14 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
 
       signal.addEventListener("abort", onAbort, { once: true });
 
-      callbacks.onStatus?.(`Searching live ${timeControl} players across 64 Zillas...`);
+    const { min: minElo, max: maxElo } = getQueueEloRange(player.elo, MAX_QUEUE_ELO_DIFF);
+
+      callbacks.onStatus?.(
+        `Searching ${timeControl} players rated ${minElo}–${maxElo} ELO (±${MAX_QUEUE_ELO_DIFF})...`
+      );
       timers.push(
         window.setTimeout(() => {
-          if (!settled) callbacks.onStatus?.(`Matching skill rating near ${player.elo} ELO...`);
+          if (!settled) callbacks.onStatus?.(`Matching closest skill rating near ${player.elo} ELO...`);
         }, 2200)
       );
       if (hasOtherPlayersOnline) {
@@ -392,7 +396,7 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
           window.setTimeout(() => {
             if (!settled) {
               callbacks.onStatus?.(
-                `${onlineCount} players online — searching for a live human match...`
+                `${onlineCount} online — searching for a fair match (${minElo}–${maxElo} ELO)...`
               );
             }
           }, 5500)
@@ -400,14 +404,20 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
         timers.push(
           window.setTimeout(() => {
             if (!settled) {
-              callbacks.onStatus?.("Final check for a human opponent before starting...");
+              callbacks.onStatus?.(
+                `No human in ${minElo}–${maxElo} ELO yet — final check...`
+              );
             }
           }, 9200)
         );
       } else {
         timers.push(
           window.setTimeout(() => {
-            if (!settled) callbacks.onStatus?.("Pairing with an available opponent (or AI bot)...");
+            if (!settled) {
+              callbacks.onStatus?.(
+                `No rival in ${minElo}–${maxElo} ELO — pairing calibrated AI...`
+              );
+            }
           }, 3600)
         );
       }
@@ -463,13 +473,14 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
                   );
                   if (!pr.ok) return;
                   const pd = (await pr.json()) as {
+                    roomId?: string;
                     status?: string;
                     playerColor?: Color;
                     opponent?: PlayerSummary | null;
                   };
                   if (!settled && pd.status === "playing" && pd.opponent) {
                     settled = true;
-                    const rid = waitingRoomId;
+                    const rid = pd.roomId || waitingRoomId;
                     waitingRoomId = null;
                     cleanupTimers();
                     this.startRoomPolling(rid, player.id);

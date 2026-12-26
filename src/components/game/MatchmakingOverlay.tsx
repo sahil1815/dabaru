@@ -1,13 +1,15 @@
 "use client";
 
 import React from "react";
-import { Clock, Radio, Timer, Users, X, Zap } from "lucide-react";
+import { Clock, Radio, ShieldCheck, Timer, Users, X, Zap } from "lucide-react";
+import { getQueueEloRange, MAX_QUEUE_ELO_DIFF } from "@/lib/elo";
 import { TIME_CONTROLS, type TimeControlId } from "@/lib/leaderboardStore";
 
 interface MatchmakingOverlayProps {
   zillaName: string;
   zillaBnName: string;
   timeControl: TimeControlId;
+  playerElo: number;
   onlineCount: number;
   statusMessage: string;
   elapsedSec: number;
@@ -18,11 +20,14 @@ export function MatchmakingOverlay({
   zillaName,
   zillaBnName,
   timeControl,
+  playerElo,
   onlineCount,
   statusMessage,
   elapsedSec,
   onCancel,
 }: MatchmakingOverlayProps) {
+  const { min: minElo, max: maxElo } = getQueueEloRange(playerElo, MAX_QUEUE_ELO_DIFF);
+
   return (
     <div className="absolute inset-0 z-30 rounded-none sm:rounded-[6px] bg-[#111215]/92 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center">
       {/* Radar rings */}
@@ -52,13 +57,22 @@ export function MatchmakingOverlay({
         Defending <span className="text-[#F5B731]">{zillaName}</span>{" "}
         <span className="font-bangla text-base text-[#9096A2]">({zillaBnName})</span>
       </h2>
-      <p className="text-xs sm:text-sm text-[#9096A2] mt-1.5 max-w-[280px]">
+      <p className="text-xs sm:text-sm text-[#9096A2] mt-1.5 max-w-[300px]">
         {statusMessage}
       </p>
 
-      <div className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#D1D5DB] bg-[#191B1F] px-3 py-1.5 rounded-full border border-white/[0.08]">
-        <Users className="w-3.5 h-3.5 text-[#22C55E]" />
-        <span className="font-mono">{onlineCount}</span> players online across 64 Zillas
+      <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+        <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#86EFAC] bg-[#22C55E]/10 px-3 py-1.5 rounded-full border border-[#22C55E]/30">
+          <ShieldCheck className="w-3.5 h-3.5 text-[#4ADE80] shrink-0" />
+          <span className="font-mono">
+            Fair Match: {minElo}–{maxElo} ELO (±{MAX_QUEUE_ELO_DIFF})
+          </span>
+        </div>
+
+        <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#D1D5DB] bg-[#191B1F] px-3 py-1.5 rounded-full border border-white/[0.08]">
+          <Users className="w-3.5 h-3.5 text-[#22C55E]" />
+          <span className="font-mono">{onlineCount}</span> online across 64 Zillas
+        </div>
       </div>
 
       <button

@@ -2077,6 +2077,7 @@ export function GameArena() {
                       zillaName={playerZilla.name}
                       zillaBnName={playerZilla.bnName}
                       timeControl={queueTc}
+                      playerElo={profile.personalElo}
                       onlineCount={onlineCount}
                       statusMessage={queueStatus}
                       elapsedSec={queueElapsedSec}

@@ -6,6 +6,36 @@ export const INITIAL_AI_RATING = 350;
 export const MIN_AI_RATING = 200;
 export const MAX_AI_RATING = 2200;
 
+export const MAX_QUEUE_ELO_DIFF = 100;
+export const MIN_PLAYER_ELO = 400;
+export const MAX_PLAYER_ELO = 2800;
+
+export function clampPlayerElo(elo: number): number {
+  if (!Number.isFinite(elo)) return 1200;
+  return Math.max(MIN_PLAYER_ELO, Math.min(MAX_PLAYER_ELO, Math.round(elo)));
+}
+
+export function getQueueEloRange(
+  playerElo: number,
+  maxDiff: number = MAX_QUEUE_ELO_DIFF
+): { min: number; max: number } {
+  const clamped = clampPlayerElo(playerElo);
+  const safeDiff = Math.max(0, Math.round(maxDiff));
+  return {
+    min: Math.max(MIN_PLAYER_ELO, clamped - safeDiff),
+    max: Math.min(MAX_PLAYER_ELO, clamped + safeDiff),
+  };
+}
+
+export function isFairQueueMatch(
+  eloA: number,
+  eloB: number,
+  maxDiff: number = MAX_QUEUE_ELO_DIFF
+): boolean {
+  const safeDiff = Math.max(0, Math.round(maxDiff));
+  return Math.abs(clampPlayerElo(eloA) - clampPlayerElo(eloB)) <= safeDiff;
+}
+
 export function computeNextAiRating(currentAiRating: number, outcome: MatchOutcome): number {
   const safeCurrent = Number.isFinite(currentAiRating)
     ? Math.max(MIN_AI_RATING, Math.min(MAX_AI_RATING, Math.round(currentAiRating)))
