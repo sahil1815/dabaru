@@ -272,6 +272,7 @@ export function mapPlayerRowToProfile(
     losses: Number(p.losses),
     draws: Number(p.draws),
     preferredTimeControl: normalizeTimeControl(p.preferred_tc),
+    feedbackPromptSeen: Number(p.feedback_prompt_seen ?? 0) === 1,
     onboarded: true,
     isRegistered: Number(p.is_registered ?? 0) === 1,
     email: p.email ? String(p.email) : null,

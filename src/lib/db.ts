@@ -134,7 +134,9 @@ async function runSchemaBootstrap(): Promise<void> {
          (SELECT room_id FROM matches LIMIT 1) AS m_chk,
          (SELECT match_mode FROM matches LIMIT 1) AS m_mode_chk,
          (SELECT opponent_id FROM matches LIMIT 1) AS m_opp_chk,
-         (SELECT status FROM friend_room_logs LIMIT 1) AS frl_chk`
+         (SELECT status FROM friend_room_logs LIMIT 1) AS frl_chk,
+         (SELECT feedback_prompt_seen FROM players LIMIT 1) AS p_fb_chk,
+         (SELECT status FROM user_feedback LIMIT 1) AS fb_chk`
     );
     if (Number(fast[0]?.d_cnt ?? 0) >= DISTRICTS.length) {
       return;
@@ -175,6 +177,7 @@ async function runSchemaBootstrap(): Promise<void> {
       losses INT NOT NULL DEFAULT 0,
       draws INT NOT NULL DEFAULT 0,
       preferred_tc VARCHAR(8) NOT NULL DEFAULT '1+0',
+      feedback_prompt_seen TINYINT(1) NOT NULL DEFAULT 0,
       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -298,6 +301,28 @@ async function runSchemaBootstrap(): Promise<void> {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
   `);
 
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS user_feedback (
+      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      player_id VARCHAR(64) NULL,
+      player_name VARCHAR(32) NOT NULL DEFAULT 'Guest',
+      zilla_id VARCHAR(40) NULL,
+      is_registered TINYINT(1) NOT NULL DEFAULT 0,
+      category ENUM('suggestion','bug','praise','other') NOT NULL DEFAULT 'suggestion',
+      rating TINYINT NULL,
+      message TEXT NOT NULL,
+      source ENUM('auto_prompt','corner_button') NOT NULL DEFAULT 'auto_prompt',
+      matches_played INT NOT NULL DEFAULT 0,
+      status ENUM('new','read','resolved') NOT NULL DEFAULT 'new',
+      page_context VARCHAR(32) NULL,
+      user_agent VARCHAR(255) NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_feedback_created (created_at),
+      INDEX idx_feedback_status (status),
+      INDEX idx_feedback_player (player_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  `);
+
   // Idempotent column migrations for pre-existing tables
   await ensureColumn(pool, "matches", "room_id", "VARCHAR(32) NULL");
   await ensureColumn(pool, "matches", "opponent_id", "VARCHAR(64) NULL");
@@ -366,6 +391,7 @@ async function runSchemaBootstrap(): Promise<void> {
   await ensureColumn(pool, "players", "is_registered", "TINYINT(1) NOT NULL DEFAULT 0");
   await ensureColumn(pool, "players", "ai_rating", "INT NOT NULL DEFAULT 350");
   await ensureColumn(pool, "players", "zilla_changes_used", "TINYINT NOT NULL DEFAULT 0");
+  await ensureColumn(pool, "players", "feedback_prompt_seen", "TINYINT(1) NOT NULL DEFAULT 0");
   await ensureColumn(pool, "players", "last_seen", "TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP");
   await ensureColumn(pool, "active_sessions", "player_id", "VARCHAR(64) NULL");
   await ensureColumn(pool, "active_sessions", "activity", "VARCHAR(16) NOT NULL DEFAULT 'lobby'");
@@ -415,6 +441,12 @@ async function runSchemaBootstrap(): Promise<void> {
     "players",
     "uq_players_email",
     "CREATE UNIQUE INDEX uq_players_email ON players (email)"
+  );
+  await ensureIndex(
+    pool,
+    "players",
+    "idx_players_leaderboard",
+    "CREATE INDEX idx_players_leaderboard ON players (personal_elo, wins)"
   );
 
   // Seed all 64 Bangladesh districts at clean REAL baseline (1200 ELO, 0W-0L-0D)
@@ -474,6 +506,7 @@ export interface DbPlayerRow extends RowDataPacket {
   losses: number;
   draws: number;
   preferred_tc: string;
+  feedback_prompt_seen?: number;
 }
 
 export interface DbTickerRow extends RowDataPacket {

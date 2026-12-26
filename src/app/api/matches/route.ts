@@ -161,7 +161,7 @@ export async function POST(req: NextRequest) {
 
     const [pRows] = await conn.query<DbPlayerRow[]>(
       `SELECT id, nickname, email, is_registered, zilla_id, zilla_changes_used, personal_elo, ai_rating, win_streak, best_streak,
-              today_zilla_elo, today_date, wins, losses, draws, preferred_tc
+              today_zilla_elo, today_date, wins, losses, draws, preferred_tc, feedback_prompt_seen
        FROM players WHERE id = ? FOR UPDATE`,
       [effectivePlayerId]
     );
@@ -502,6 +502,7 @@ export async function POST(req: NextRequest) {
 
     await conn.commit();
     (globalThis as { __dabaruSharedStateCache?: unknown }).__dabaruSharedStateCache = undefined;
+    (globalThis as { __dabaruTopPlayersCache?: unknown }).__dabaruTopPlayersCache = undefined;
 
     // Fetch fresh summary using the already-held connection (avoids pool exhaustion under concurrent match finishes)
     const [sessionRows] = await conn.query<RowDataPacket[]>(
@@ -572,6 +573,7 @@ export async function POST(req: NextRequest) {
         losses: finalLosses,
         draws: finalDraws,
         preferredTimeControl: tc,
+        feedbackPromptSeen: Number(player.feedback_prompt_seen ?? 0) === 1,
         onboarded: true,
         isRegistered: Number(player.is_registered ?? 0) === 1,
         email: player.email ? String(player.email) : null,

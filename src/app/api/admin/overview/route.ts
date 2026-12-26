@@ -697,10 +697,22 @@ export async function GET() {
       effectiveFriendRoomsJoinedToday
     );
 
+    const [mcRows] = await pool.query<RowDataPacket[]>(
+      `SELECT COUNT(*) AS total_feedback,
+              SUM(CASE WHEN status = 'new' THEN 1 ELSE 0 END) AS unread_feedback
+       FROM user_feedback`
+    );
+    const fbRow = mcRows[0] ?? {};
+    const feedbackSummary = {
+      total: Number(fbRow.total_feedback ?? 0),
+      unread: Number(fbRow.unread_feedback ?? 0),
+    };
+
     return NextResponse.json({
       ok: true,
       generatedAt: new Date().toISOString(),
       timezone: "Asia/Dhaka (BST, UTC+6)",
+      feedbackSummary,
       live: {
         onlineNow: activeRows.length,
         playingNow,

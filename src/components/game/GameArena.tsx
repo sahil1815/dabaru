@@ -26,7 +26,9 @@ import { ChessBoard, type KingOutcomeBadges, type MoveMeta } from "@/components/
 import { EvalBar } from "@/components/board/EvalBar";
 import { BangladeshMap } from "@/components/map/BangladeshMap";
 import { ZillaLeaderboard } from "@/components/map/ZillaLeaderboard";
+import { LeaderboardSection } from "@/components/map/LeaderboardSection";
 import { AuthModal } from "@/components/auth/AuthModal";
+import { FeedbackWidget } from "@/components/feedback/FeedbackWidget";
 import { ZillaSelectorModal } from "@/components/onboarding/ZillaSelectorModal";
 import { ChallengeFriendModal } from "./ChallengeFriendModal";
 import { GameReviewPanel } from "./GameReviewPanel";
@@ -47,6 +49,13 @@ import {
 } from "@/engine/gameReviewer";
 import { stockfishBridge } from "@/engine/stockfishBridge";
 import { computeCapturedMaterial, type MatchOutcome } from "@/lib/elo";
+import {
+  incrementMatchesSinceFeature,
+  markFeedbackPromptShown,
+  readFeedbackClientState,
+  recordFeedbackSubmitted,
+  type FeedbackClientState,
+} from "@/lib/feedbackStore";
 import {
   TIME_CONTROLS,
   TIME_CONTROL_IDS,
@@ -191,6 +200,17 @@ export function GameArena() {
   const [postGameOpen, setPostGameOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
 
+  // One-time post-first-match feedback state
+  const [feedbackClientState, setFeedbackClientState] = useState<FeedbackClientState>({
+    matchesSinceFeature: 0,
+    promptShown: false,
+    submittedCount: 0,
+    lastSubmittedAt: null,
+  });
+  const [feedbackModalOpen, setFeedbackModalOpen] = useState(false);
+  const [feedbackSource, setFeedbackSource] = useState<"auto_prompt" | "corner_button">("auto_prompt");
+  const autoFeedbackScheduledRef = useRef(false);
+
   // Client-side Game Review state (Stockfish 19 WASM)
   const [reviewActive, setReviewActive] = useState(false);
   const [reviewLoading, setReviewLoading] = useState(false);
@@ -277,6 +297,7 @@ export function GameArena() {
     if (!hydrated) return;
     setMuted(soundEngine.isMuted());
     setQueueTc(profile.preferredTimeControl);
+    setFeedbackClientState(readFeedbackClientState());
     if (!profile.onboarded) {
       setSelectorOpen(true);
     }
@@ -488,6 +509,7 @@ export function GameArena() {
         new Promise<void>((resolve) => window.setTimeout(resolve, 850)),
       ]);
       setMatchImpact(impact);
+      setFeedbackClientState(incrementMatchesSinceFeature());
       setPostGameOpen(true);
 
       if (opp?.isAI) {
@@ -1494,7 +1516,7 @@ export function GameArena() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      if (selectorOpen || postGameOpen || shareOpen || tcPickerOpen) return;
+      if (selectorOpen || postGameOpen || shareOpen || tcPickerOpen || feedbackModalOpen) return;
       if (e.key === "ArrowLeft") {
         setViewPly((p) => Math.max(0, p - 1));
       } else if (e.key === "ArrowRight") {
@@ -1503,7 +1525,64 @@ export function GameArena() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [movesSan.length, selectorOpen, postGameOpen, shareOpen]);
+  }, [movesSan.length, selectorOpen, postGameOpen, shareOpen, tcPickerOpen, feedbackModalOpen]);
+
+  // One-time post-first-match feedback prompt when player returns calmly to the lobby
+  useEffect(() => {
+    if (
+      !hydrated ||
+      !profile.onboarded ||
+      phase !== "idle" ||
+      desktopView !== "play" ||
+      mobileTab !== "arena" ||
+      selectorOpen ||
+      authModalOpen ||
+      tcPickerOpen ||
+      challengeModalOpen ||
+      postGameOpen ||
+      shareOpen ||
+      pendingChallenge ||
+      feedbackModalOpen ||
+      feedbackClientState.matchesSinceFeature < 1 ||
+      feedbackClientState.promptShown ||
+      profile.feedbackPromptSeen ||
+      autoFeedbackScheduledRef.current
+    ) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      autoFeedbackScheduledRef.current = true;
+      setFeedbackClientState(markFeedbackPromptShown());
+      void fetch("/api/feedback", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ playerId }),
+      }).catch(() => {});
+      setFeedbackSource("auto_prompt");
+      setFeedbackModalOpen(true);
+    }, 650);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    hydrated,
+    profile.onboarded,
+    profile.feedbackPromptSeen,
+    phase,
+    desktopView,
+    mobileTab,
+    selectorOpen,
+    authModalOpen,
+    tcPickerOpen,
+    challengeModalOpen,
+    postGameOpen,
+    shareOpen,
+    pendingChallenge,
+    feedbackModalOpen,
+    feedbackClientState.matchesSinceFeature,
+    feedbackClientState.promptShown,
+    playerId,
+  ]);
 
   const handleStartGameReview = useCallback(async () => {
     if (movesSan.length < 4) return;
@@ -1761,6 +1840,11 @@ export function GameArena() {
         <button
           type="button"
           onClick={() => {
+            if (phase === "ended") {
+              cancelAndResetReview();
+              setSelectedTc(null);
+              setPhase("idle");
+            }
             setDesktopView("play");
             setMobileTab("arena");
           }}
@@ -1784,7 +1868,7 @@ export function GameArena() {
           {[
             { id: "play" as const, label: "Play" },
             { id: "map" as const, label: "64-Zilla Map" },
-            { id: "leaderboard" as const, label: "Top 64" },
+            { id: "leaderboard" as const, label: "Rankings" },
           ].map((item) => {
             const active = desktopView === item.id;
             return (
@@ -1915,30 +1999,19 @@ export function GameArena() {
           </div>
         )}
 
-        {/* DEDICATED DESKTOP TOP 64 VIEW */}
+        {/* DEDICATED DESKTOP RANKINGS VIEW (64 Zillas default + Top 50 Players secondary) */}
         {desktopView === "leaderboard" && (
           <div className="hidden lg:block w-full max-w-[780px] mx-auto px-6">
             <div className="rounded-2xl bg-[#191B1F] border border-white/[0.08] p-5 flex flex-col gap-4">
-              <div className="flex items-center justify-between gap-4">
-                <div>
-                  <h2 className="text-lg font-bold tracking-tight text-white">64-Zilla Leaderboard</h2>
-                  <p className="text-xs text-[#9096A2] mt-0.5">
-                    Every match updates Bangladesh&rsquo;s district rankings
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDesktopView("play");
-                    if (phase === "idle") handlePlayClick();
-                  }}
-                  className="btn-chess-primary px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 cursor-pointer"
-                >
-                  <Swords className="w-3.5 h-3.5" />
-                  Play for {playerZilla.name}
-                </button>
-              </div>
-              <ZillaLeaderboard maxHeightClass="max-h-[580px]" />
+              <LeaderboardSection
+                variant="desktop"
+                maxHeightClass="max-h-[540px]"
+                playerZillaName={playerZilla.name}
+                onPlayClick={() => {
+                  setDesktopView("play");
+                  if (phase === "idle") handlePlayClick();
+                }}
+              />
             </div>
           </div>
         )}
@@ -2393,6 +2466,17 @@ export function GameArena() {
                         </button>
                       )}
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        cancelAndResetReview();
+                        setSelectedTc(null);
+                        setPhase("idle");
+                      }}
+                      className="py-1.5 text-xs font-medium text-[#9096A2] hover:text-white transition-colors cursor-pointer"
+                    >
+                      Back to Lobby
+                    </button>
                   </div>
                 )
               )}
@@ -2803,7 +2887,10 @@ export function GameArena() {
               {mobileTab === "map" ? (
                 <BangladeshMap />
               ) : (
-                <ZillaLeaderboard maxHeightClass="max-h-[calc(100dvh-300px)]" />
+                <LeaderboardSection
+                  variant="mobile"
+                  maxHeightClass="max-h-[calc(100dvh-340px)]"
+                />
               )}
             </div>
           </div>
@@ -2870,7 +2957,7 @@ export function GameArena() {
           {[
             { id: "arena" as const, label: "Play", icon: Swords },
             { id: "map" as const, label: "Map", icon: MapIcon },
-            { id: "leaderboard" as const, label: "Top 64", icon: Trophy },
+            { id: "leaderboard" as const, label: "Rankings", icon: Trophy },
           ].map((tab) => {
             const active = mobileTab === tab.id;
             return (
@@ -3004,6 +3091,33 @@ export function GameArena() {
           />
         </>
       )}
+
+      <FeedbackWidget
+        open={feedbackModalOpen}
+        source={feedbackSource}
+        hideCornerButton={isPlaying}
+        playerId={playerId}
+        playerName={profile.nickname}
+        zillaId={profile.zillaId}
+        matchesPlayed={profile.wins + profile.losses + profile.draws}
+        pageContext={
+          phase === "ended"
+            ? "post_game"
+            : desktopView !== "play"
+              ? desktopView
+              : mobileTab !== "arena"
+                ? mobileTab
+                : "lobby"
+        }
+        onOpenManual={() => {
+          setFeedbackSource("corner_button");
+          setFeedbackModalOpen(true);
+        }}
+        onClose={() => setFeedbackModalOpen(false)}
+        onSubmitted={() => {
+          setFeedbackClientState(recordFeedbackSubmitted());
+        }}
+      />
     </div>
   );
 }

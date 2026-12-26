@@ -18,6 +18,7 @@ import {
   Lock,
   LogOut,
   MapPin,
+  MessageSquareText,
   RefreshCw,
   Search,
   Shield,
@@ -32,6 +33,7 @@ import {
   Zap,
 } from "lucide-react";
 import { TIME_CONTROL_IDS, type TimeControlId } from "@/lib/timeControls";
+import { AdminFeedbackPanel } from "./AdminFeedbackPanel";
 
 interface OutcomeCounters {
   checkmate: number;
@@ -77,6 +79,10 @@ interface RecentMatchItem {
 interface AdminOverview {
   generatedAt: string;
   timezone: string;
+  feedbackSummary?: {
+    total: number;
+    unread: number;
+  };
   live: {
     onlineNow: number;
     playingNow: number;
@@ -414,7 +420,12 @@ export function AdminDashboard() {
   const [userSearch, setUserSearch] = useState("");
   const [matchModeFilter, setMatchModeFilter] = useState<"all" | "friend" | "queue" | "ai">("all");
   const [matchSearch, setMatchSearch] = useState("");
-  const [activeTab, setActiveTab] = useState<"overview" | "users" | "matches">("overview");
+  const [activeTab, setActiveTab] = useState<"overview" | "users" | "matches" | "feedback">("overview");
+  const [feedbackCounts, setFeedbackCounts] = useState<{ total: number; unread: number }>({
+    total: 0,
+    unread: 0,
+  });
+  const [feedbackRefreshKey, setFeedbackRefreshKey] = useState(0);
 
   const [resetOpen, setResetOpen] = useState(false);
   const [resetConfirmText, setResetConfirmText] = useState("");
@@ -444,6 +455,9 @@ export function AdminDashboard() {
       if (res.ok) {
         const json = (await res.json()) as AdminOverview;
         setData(json);
+        if (json.feedbackSummary) {
+          setFeedbackCounts(json.feedbackSummary);
+        }
       }
     } finally {
       setLoading(false);
@@ -689,7 +703,10 @@ export function AdminDashboard() {
 
           <button
             type="button"
-            onClick={loadOverview}
+            onClick={() => {
+              void loadOverview();
+              setFeedbackRefreshKey((k) => k + 1);
+            }}
             aria-label="Refresh telemetry"
             className="p-2 rounded-md bg-[#201E1B] hover:bg-[#383531] border border-[#3A3833] text-[#BABABA] hover:text-white cursor-pointer"
           >
@@ -719,9 +736,10 @@ export function AdminDashboard() {
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="flex rounded-lg bg-[#262421] border border-[#3A3833] p-0.5">
             {[
-              { id: "overview" as const, label: "Overview & Peak Hours", icon: Activity },
-              { id: "users" as const, label: `Users (${formatNumber(data?.usersSummary.totalUsers ?? 0)})`, icon: Users },
-              { id: "matches" as const, label: `Matches (${formatNumber(data?.matchesSummary.totalMatches ?? 0)})`, icon: Gamepad2 },
+              { id: "overview" as const, label: "Overview & Peak Hours", icon: Activity, unread: 0 },
+              { id: "users" as const, label: `Users (${formatNumber(data?.usersSummary.totalUsers ?? 0)})`, icon: Users, unread: 0 },
+              { id: "matches" as const, label: `Matches (${formatNumber(data?.matchesSummary.totalMatches ?? 0)})`, icon: Gamepad2, unread: 0 },
+              { id: "feedback" as const, label: `Feedback (${formatNumber(feedbackCounts.total)})`, icon: MessageSquareText, unread: feedbackCounts.unread },
             ].map((t) => (
               <button
                 key={t.id}
@@ -732,7 +750,12 @@ export function AdminDashboard() {
                 }`}
               >
                 <t.icon className="w-3.5 h-3.5" />
-                {t.label}
+                <span>{t.label}</span>
+                {t.unread > 0 && (
+                  <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-[#F5B731] text-[#1A1815] font-mono text-[10px] font-black leading-tight">
+                    {t.unread}
+                  </span>
+                )}
               </button>
             ))}
           </div>
@@ -1978,6 +2001,15 @@ export function AdminDashboard() {
               </table>
             </div>
           </div>
+        )}
+
+        {/* FEEDBACK TAB */}
+        {activeTab === "feedback" && (
+          <AdminFeedbackPanel
+            refreshKey={feedbackRefreshKey}
+            onSummaryChange={setFeedbackCounts}
+            onUnauthorized={() => setAuthenticated(false)}
+          />
         )}
       </main>
     </div>

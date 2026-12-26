@@ -42,6 +42,7 @@ export interface PlayerProfile {
   losses: number;
   draws: number;
   preferredTimeControl: TimeControlId;
+  feedbackPromptSeen?: boolean;
   onboarded: boolean;
   isRegistered?: boolean;
   email?: string | null;

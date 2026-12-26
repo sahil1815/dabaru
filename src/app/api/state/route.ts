@@ -130,7 +130,7 @@ export async function GET(req: NextRequest) {
     if (userSession?.playerId) {
       const [pRows] = await pool.query<DbPlayerRow[]>(
         `SELECT id, nickname, email, is_registered, zilla_id, zilla_changes_used, personal_elo, ai_rating, win_streak,
-                best_streak, today_zilla_elo, today_date, wins, losses, draws, preferred_tc
+                best_streak, today_zilla_elo, today_date, wins, losses, draws, preferred_tc, feedback_prompt_seen
          FROM players WHERE id = ? LIMIT 1`,
         [userSession.playerId]
       );
@@ -145,7 +145,7 @@ export async function GET(req: NextRequest) {
     if (!profile && queryPlayerId) {
       const [pRows] = await pool.query<DbPlayerRow[]>(
         `SELECT id, nickname, email, is_registered, zilla_id, zilla_changes_used, personal_elo, ai_rating, win_streak,
-                best_streak, today_zilla_elo, today_date, wins, losses, draws, preferred_tc
+                best_streak, today_zilla_elo, today_date, wins, losses, draws, preferred_tc, feedback_prompt_seen
          FROM players WHERE id = ? LIMIT 1`,
         [queryPlayerId]
       );
