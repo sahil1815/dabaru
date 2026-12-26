@@ -103,6 +103,7 @@ export function FeedbackWidget({
 
   const [category, setCategory] = useState<FeedbackCategory>("suggestion");
   const [rating, setRating] = useState<number | null>(null);
+  const [hoveredRating, setHoveredRating] = useState<number | null>(null);
   const [message, setMessage] = useState("");
   const [touched, setTouched] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -225,6 +226,7 @@ export function FeedbackWidget({
       dialog.style.removeProperty("--dock-y");
       setCategory("suggestion");
       setRating(null);
+      setHoveredRating(null);
       setMessage("");
       setTouched(false);
       setSubmitError(null);
@@ -279,6 +281,7 @@ export function FeedbackWidget({
   }, [triggerDockClose]);
 
   const trimmedLen = message.trim().length;
+  const displayRating = hoveredRating ?? rating;
   const validationError =
     touched && trimmedLen < 3 ? "Please write at least a few words before sending." : null;
 
@@ -387,170 +390,206 @@ export function FeedbackWidget({
             onClose();
           }
         }}
-        className="feedback-dialog w-[min(430px,calc(100vw-1.25rem))] rounded-2xl bg-[#191B1F] text-white border border-white/[0.1] shadow-[0_28px_72px_rgba(0,0,0,0.82)] overflow-hidden"
+        className="feedback-dialog w-[min(436px,calc(100vw-1.25rem))] rounded-2xl text-white overflow-visible"
       >
-        {submitted ? (
-          <div className="p-6 text-center space-y-4">
-            <div className="mx-auto w-14 h-14 rounded-2xl bg-[#22C55E]/16 border border-[#22C55E]/40 flex items-center justify-center king-badge-anim">
-              <Check className="w-7 h-7 text-[#4ADE80] stroke-[2.75]" />
-            </div>
+        {/* Solid opaque inner card wrapper (avoids unlayered dialog:modal { background: transparent } override) */}
+        <div className="relative rounded-2xl bg-[#15171C] border border-white/[0.12] shadow-[0_32px_80px_rgba(0,0,0,0.9),0_0_0_1px_rgba(255,255,255,0.04)_inset] overflow-hidden">
+          {/* Top emerald accent line & soft ambient glow */}
+          <div
+            aria-hidden="true"
+            className="h-[2px] w-full bg-gradient-to-r from-transparent via-[#22C55E] to-transparent opacity-85"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-[radial-gradient(ellipse_85%_70%_at_50%_0%,rgba(34,197,94,0.14),transparent_75%)]"
+          />
 
-            <div className="space-y-1">
-              <h1 id="feedback-dialog-title" className="text-xl font-bold text-white tracking-tight">
-                Thank you! <span className="font-bangla text-[#4ADE80] font-semibold">ধন্যবাদ!</span>
-              </h1>
-              <p className="text-xs text-[#9096A2] leading-relaxed max-w-[300px] mx-auto">
-                Your feedback helps make Dabaru better for all 64 Zillas. You can always reach us anytime from the Feedback button.
-              </p>
-            </div>
+          {submitted ? (
+            <div className="relative px-6 py-8 text-center space-y-4 bg-[#15171C]">
+              <div className="mx-auto w-14 h-14 rounded-2xl bg-gradient-to-br from-[#22C55E]/25 to-[#16A34A]/10 border border-[#22C55E]/45 shadow-[0_0_28px_rgba(34,197,94,0.24)] flex items-center justify-center king-badge-anim">
+                <Check className="w-7 h-7 text-[#4ADE80] stroke-[2.75]" />
+              </div>
 
-            <div className="w-full h-1 rounded-full bg-white/[0.08] overflow-hidden">
-              <div className="feedback-progress-drain h-full w-full bg-[#22C55E] rounded-full" />
-            </div>
-
-            <button
-              type="button"
-              onClick={triggerDockClose}
-              className="btn-chess-secondary px-4 py-2 rounded-xl text-xs font-semibold text-[#D1D5DB] hover:text-white cursor-pointer"
-            >
-              Done
-            </button>
-          </div>
-        ) : (
-          <form onSubmit={handleSubmit} noValidate>
-            {/* Header — clean single row, identical for first match and manual open */}
-            <div className="px-5 py-4 bg-[#131518] border-b border-white/[0.08] flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-8 h-8 rounded-xl bg-[#22C55E]/14 border border-[#22C55E]/35 flex items-center justify-center shrink-0">
-                  <MessageSquareHeart className="w-4 h-4 text-[#4ADE80]" />
-                </div>
-                <h1 id="feedback-dialog-title" className="text-base font-bold text-white leading-tight truncate">
-                  Share your feedback
+              <div className="space-y-1.5">
+                <h1 id="feedback-dialog-title" className="font-display text-xl font-bold text-white tracking-tight">
+                  Thank you! <span className="font-bangla text-[#4ADE80] font-semibold">ধন্যবাদ!</span>
                 </h1>
+                <p className="text-xs text-[#9096A2] leading-relaxed max-w-[300px] mx-auto">
+                  Your feedback helps make Dabaru better for all 64 Zillas. You can always reach us anytime from the Feedback button.
+                </p>
+              </div>
+
+              <div className="w-full h-1 rounded-full bg-white/[0.08] overflow-hidden">
+                <div className="feedback-progress-drain h-full w-full bg-[#22C55E] rounded-full" />
               </div>
 
               <button
                 type="button"
                 onClick={triggerDockClose}
-                aria-label="Close feedback"
-                className="p-1.5 rounded-lg text-[#9096A2] hover:text-white hover:bg-[#22252B] transition-colors cursor-pointer shrink-0"
+                className="btn-chess-secondary px-5 py-2 rounded-xl text-xs font-semibold text-[#D1D5DB] hover:text-white cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                Done
               </button>
             </div>
-
-            {/* Body */}
-            <div className="p-5 space-y-4">
-              {/* Optional 5-star Rating */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="font-semibold text-[#D1D5DB]">
-                    Experience <span className="font-normal text-[#6B7280]">(optional)</span>
-                  </span>
-                  <span className="text-[#F5B731] font-medium min-h-[16px]">
-                    {rating ? RATING_LABELS[rating] : ""}
-                  </span>
+          ) : (
+            <form onSubmit={handleSubmit} noValidate>
+              {/* Header — clean single row, identical for first match and manual open */}
+              <div className="relative px-5 py-4 border-b border-white/[0.08] flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#22C55E]/25 to-[#16A34A]/10 border border-[#22C55E]/40 shadow-[0_0_20px_rgba(34,197,94,0.18)] flex items-center justify-center shrink-0">
+                    <MessageSquareHeart className="w-4.5 h-4.5 text-[#4ADE80]" />
+                  </div>
+                  <h1 id="feedback-dialog-title" className="font-display text-lg font-bold tracking-tight text-white leading-tight truncate">
+                    Share your feedback
+                  </h1>
                 </div>
-                <div className="grid grid-cols-5 gap-2" role="group" aria-label="Rate your experience">
-                  {[1, 2, 3, 4, 5].map((star) => {
-                    const active = rating !== null && star <= rating;
-                    return (
-                      <button
-                        key={star}
-                        type="button"
-                        onClick={() => setRating((prev) => (prev === star ? null : star))}
-                        aria-label={`${star} star${star === 1 ? "" : "s"}`}
-                        aria-pressed={rating === star}
-                        className={`py-2 rounded-lg border flex items-center justify-center transition-all cursor-pointer ${
-                          active
-                            ? "bg-[#F5B731]/14 border-[#F5B731]/55 text-[#F5B731]"
-                            : "bg-[#22252B] border-white/[0.08] text-[#6B7280] hover:text-[#D1D5DB] hover:border-white/[0.16]"
-                        }`}
-                      >
-                        <Star className={`w-4.5 h-4.5 ${active ? "fill-[#F5B731]" : ""}`} />
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
 
-              {/* Category Chips */}
-              <div className="space-y-1.5">
-                <span className="block text-[11px] font-semibold text-[#D1D5DB]">Topic</span>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {CATEGORIES.map((cat) => {
-                    const active = category === cat.id;
-                    const Icon = cat.icon;
-                    return (
-                      <button
-                        key={cat.id}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => setCategory(cat.id)}
-                        className={`px-2 py-2 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
-                          active
-                            ? cat.activeClass
-                            : "bg-[#22252B] border-white/[0.08] text-[#9096A2] hover:text-white hover:border-white/[0.16]"
-                        }`}
-                      >
-                        <Icon className="w-3.5 h-3.5 shrink-0" />
-                        <span>{cat.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Message Textarea */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[11px]">
-                  <label htmlFor="feedback-message" className="font-semibold text-[#D1D5DB]">
-                    Message
-                  </label>
-                  <span className="font-mono text-[10px] text-[#6B7280]">
-                    {message.length}/{MAX_MESSAGE_LEN}
-                  </span>
-                </div>
-                <textarea
-                  id="feedback-message"
-                  rows={4}
-                  maxLength={MAX_MESSAGE_LEN}
-                  autoFocus={source === "corner_button"}
-                  value={message}
-                  onChange={(e) => {
-                    setMessage(e.target.value);
-                    if (submitError) setSubmitError(null);
-                  }}
-                  onBlur={() => setTouched(true)}
-                  aria-invalid={Boolean(validationError)}
-                  aria-describedby={validationError || submitError ? "feedback-error" : undefined}
-                  placeholder="Got an idea, spotted a bug, or just want to say hi?"
-                  className={`font-bangla w-full px-3.5 py-2.5 rounded-xl bg-[#111215] border text-sm text-white placeholder:text-[#6B7280] focus:outline-none transition-colors resize-none leading-relaxed ${
-                    validationError || submitError
-                      ? "border-[#EF4444]/70 focus:border-[#EF4444]"
-                      : "border-white/[0.1] focus:border-[#22C55E]"
-                  }`}
-                />
-                {(validationError || submitError) && (
-                  <p id="feedback-error" role="alert" className="text-[11px] font-medium text-[#FCA5A5]">
-                    {submitError || validationError}
-                  </p>
-                )}
-              </div>
-
-              {/* Actions */}
-              <div className="flex items-center justify-between gap-2.5 pt-1">
                 <button
                   type="button"
                   onClick={triggerDockClose}
-                  className="px-3 py-2.5 rounded-xl text-xs font-semibold text-[#9096A2] hover:text-white hover:bg-white/[0.05] transition-colors cursor-pointer"
+                  aria-label="Close feedback"
+                  className="w-8 h-8 rounded-full bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.08] text-[#9096A2] hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Body */}
+              <div className="relative px-5 py-4 space-y-4 bg-[#15171C]">
+                {/* Optional 5-star Rating */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="flex items-center gap-1.5 font-semibold text-[#D1D5DB]">
+                      <span>Rate your experience</span>
+                      <span className="px-1.5 py-0.5 rounded-full bg-white/[0.05] border border-white/[0.06] text-[10px] font-medium text-[#8A919E]">
+                        Optional
+                      </span>
+                    </span>
+                    {displayRating ? (
+                      <span className="px-2 py-0.5 rounded-full bg-[#F5B731]/14 border border-[#F5B731]/35 text-[#FCD34D] text-[10.5px] font-semibold">
+                        {RATING_LABELS[displayRating]} · {displayRating}/5
+                      </span>
+                    ) : (
+                      <span className="min-h-[20px]" aria-hidden="true" />
+                    )}
+                  </div>
+                  <div
+                    className="rounded-xl bg-[#0E1015] border border-white/[0.07] p-1.5 grid grid-cols-5 gap-1.5"
+                    role="group"
+                    aria-label="Rate your experience"
+                    onMouseLeave={() => setHoveredRating(null)}
+                  >
+                    {[1, 2, 3, 4, 5].map((star) => {
+                      const active = displayRating !== null && star <= displayRating;
+                      return (
+                        <button
+                          key={star}
+                          type="button"
+                          onClick={() => setRating((prev) => (prev === star ? null : star))}
+                          onMouseEnter={() => setHoveredRating(star)}
+                          onFocus={() => setHoveredRating(star)}
+                          onBlur={() => setHoveredRating(null)}
+                          aria-label={`${star} star${star === 1 ? "" : "s"}`}
+                          aria-pressed={rating === star}
+                          className={`py-2 rounded-lg border flex items-center justify-center transition-all duration-150 cursor-pointer hover:scale-105 active:scale-95 ${
+                            active
+                              ? "bg-[#F5B731]/16 border-[#F5B731]/55 text-[#F5B731] shadow-[0_0_14px_rgba(245,183,49,0.15)]"
+                              : "bg-transparent border-transparent text-[#5B616E] hover:text-[#D1D5DB] hover:bg-white/[0.04]"
+                          }`}
+                        >
+                          <Star className={`w-5 h-5 ${active ? "fill-[#F5B731]" : ""}`} />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Category Chips */}
+                <div className="space-y-2">
+                  <span className="block text-[11px] font-semibold uppercase tracking-wider text-[#9096A2]">
+                    Topic
+                  </span>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {CATEGORIES.map((cat) => {
+                      const active = category === cat.id;
+                      const Icon = cat.icon;
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setCategory(cat.id)}
+                          className={`px-2 py-2.5 rounded-xl border text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+                            active
+                              ? cat.activeClass
+                              : "bg-[#1C1F27] border-white/[0.08] text-[#9BA3B0] hover:text-white hover:bg-[#232732] hover:border-white/[0.15]"
+                          }`}
+                        >
+                          <Icon className="w-3.5 h-3.5 shrink-0" />
+                          <span>{cat.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Message Textarea */}
+                <div className="space-y-2">
+                  <label
+                    htmlFor="feedback-message"
+                    className="block text-[11px] font-semibold uppercase tracking-wider text-[#9096A2]"
+                  >
+                    Message
+                  </label>
+                  <div className="relative">
+                    <textarea
+                      id="feedback-message"
+                      rows={4}
+                      maxLength={MAX_MESSAGE_LEN}
+                      autoFocus={source === "corner_button"}
+                      value={message}
+                      onChange={(e) => {
+                        setMessage(e.target.value);
+                        if (submitError) setSubmitError(null);
+                      }}
+                      onBlur={() => setTouched(true)}
+                      aria-invalid={Boolean(validationError)}
+                      aria-describedby={validationError || submitError ? "feedback-error" : undefined}
+                      placeholder="Got an idea, spotted a bug, or just want to say hi?"
+                      className={`font-bangla w-full px-4 py-3 pb-7 rounded-xl bg-[#0E1015] border text-sm text-white placeholder:text-[#6B7280] focus:outline-none focus:ring-2 transition-colors resize-none leading-relaxed ${
+                        validationError || submitError
+                          ? "border-[#EF4444]/70 focus:border-[#EF4444] focus:ring-[#EF4444]/15"
+                          : "border-white/[0.1] focus:border-[#22C55E]/75 focus:ring-[#22C55E]/15"
+                      }`}
+                    />
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute right-3 bottom-2 font-mono text-[10px] text-[#5B616E]"
+                    >
+                      {message.length}/{MAX_MESSAGE_LEN}
+                    </span>
+                  </div>
+                  {(validationError || submitError) && (
+                    <p id="feedback-error" role="alert" className="text-[11px] font-medium text-[#FCA5A5]">
+                      {submitError || validationError}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* Action Footer */}
+              <div className="px-5 py-3.5 bg-[#101217] border-t border-white/[0.07] flex items-center justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={triggerDockClose}
+                  className="px-3 py-2 rounded-xl text-xs font-semibold text-[#9096A2] hover:text-white hover:bg-white/[0.05] transition-colors cursor-pointer"
                 >
                   Not now
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="btn-chess-primary flex-1 sm:flex-none px-5 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="btn-chess-primary px-5 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   {submitting ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -560,9 +599,9 @@ export function FeedbackWidget({
                   <span>{submitting ? "Sending..." : "Send Feedback"}</span>
                 </button>
               </div>
-            </div>
-          </form>
-        )}
+            </form>
+          )}
+        </div>
       </dialog>
     </>
   );
