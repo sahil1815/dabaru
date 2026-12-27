@@ -157,7 +157,7 @@ dialog[open]::backdrop {
 }
 
 .piece-slide-anim {
-  animation: piece-slide 115ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: piece-slide 85ms cubic-bezier(0.22, 1, 0.36, 1) both;
   will-change: transform;
 }
 

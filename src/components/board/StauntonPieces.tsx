@@ -17,7 +17,7 @@ interface StauntonPieceProps {
  * Black pieces: deep charcoal fill with crisp light interior detailing.
  * Strictly zero Unicode text glyphs.
  */
-export function StauntonPiece({ color, type, className = "w-full h-full" }: StauntonPieceProps) {
+export const StauntonPiece = React.memo(function StauntonPiece({ color, type, className = "w-full h-full" }: StauntonPieceProps) {
   const isWhite = color === "w";
   const fill = isWhite ? "#FFFFFF" : "#363431";
   const shade = isWhite ? "#EAE8DF" : "#21201D";
@@ -250,7 +250,7 @@ export function StauntonPiece({ color, type, className = "w-full h-full" }: Stau
         </svg>
       );
   }
-}
+});
 
 export function PieceByCode({ code, className }: { code: PieceCode; className?: string }) {
   const color = code[0] as Color;

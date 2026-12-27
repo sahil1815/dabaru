@@ -23,16 +23,25 @@ interface PendingPromotion {
   atTop: boolean;
 }
 
-interface DragState {
+interface DragSession {
   from: Square;
   color: Color;
   type: PieceSymbol;
-  clientX: number;
-  clientY: number;
   startX: number;
   startY: number;
+  lastX: number;
+  lastY: number;
   active: boolean;
   pointerId: number;
+  piecePx: number;
+}
+
+interface ActiveDragVisual {
+  from: Square;
+  color: Color;
+  type: PieceSymbol;
+  initialX: number;
+  initialY: number;
   piecePx: number;
 }
 
@@ -177,9 +186,13 @@ export const ChessBoard = React.memo(function ChessBoard({
   const draggedMoveKeyRef = useRef<string | null>(null);
 
   const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
-  const [dragState, setDragState] = useState<DragState | null>(null);
+  const [activeDrag, setActiveDrag] = useState<ActiveDragVisual | null>(null);
   const [hoverSquare, setHoverSquare] = useState<Square | null>(null);
   const [promotion, setPromotion] = useState<PendingPromotion | null>(null);
+
+  const dragRef = useRef<DragSession | null>(null);
+  const dragGhostRef = useRef<HTMLDivElement | null>(null);
+  const hoverSquareRef = useRef<Square | null>(null);
 
   useEffect(() => {
     if (!interactive) {
@@ -187,6 +200,16 @@ export const ChessBoard = React.memo(function ChessBoard({
       setSelectedSquare(null);
     }
   }, [fen, interactive]);
+
+  useEffect(() => {
+    if (!interactive && !canPremove) {
+      dragRef.current = null;
+      hoverSquareRef.current = null;
+      boardRectRef.current = null;
+      setActiveDrag(null);
+      setHoverSquare(null);
+    }
+  }, [interactive, canPremove]);
 
   const chess = useMemo(() => new Chess(fen), [fen]);
   const board = useMemo(() => chess.board(), [chess]);
@@ -244,7 +267,7 @@ export const ChessBoard = React.memo(function ChessBoard({
     return map;
   }, [lastMove, lastMoveMeta, moveSeq, orientation]);
 
-  const activeSourceSquare = dragState?.active ? dragState.from : selectedSquare;
+  const activeSourceSquare = activeDrag ? activeDrag.from : selectedSquare;
 
   const legalMovesForSource = useMemo<Move[]>(() => {
     if (!interactive || !activeSourceSquare) return [];
@@ -364,18 +387,18 @@ export const ChessBoard = React.memo(function ChessBoard({
           const rect = containerRef.current?.getBoundingClientRect() ?? null;
           boardRectRef.current = rect;
           setSelectedSquare(sq);
-          setDragState({
+          dragRef.current = {
             from: sq,
             color: piece.color,
             type: piece.type,
-            clientX: e.clientX,
-            clientY: e.clientY,
             startX: e.clientX,
             startY: e.clientY,
+            lastX: e.clientX,
+            lastY: e.clientY,
             active: false,
             pointerId: e.pointerId,
             piecePx: (rect?.width ?? 400) / 8,
-          });
+          };
         } else {
           setSelectedSquare(null);
         }
@@ -400,18 +423,18 @@ export const ChessBoard = React.memo(function ChessBoard({
         const rect = containerRef.current?.getBoundingClientRect() ?? null;
         boardRectRef.current = rect;
         setSelectedSquare(sq);
-        setDragState({
+        dragRef.current = {
           from: sq,
           color: virtualPiece.color,
           type: virtualPiece.type,
-          clientX: e.clientX,
-          clientY: e.clientY,
           startX: e.clientX,
           startY: e.clientY,
+          lastX: e.clientX,
+          lastY: e.clientY,
           active: false,
           pointerId: e.pointerId,
           piecePx: (rect?.width ?? 400) / 8,
-        });
+        };
       } else {
         setSelectedSquare(null);
         onClearPremoves?.();
@@ -438,25 +461,44 @@ export const ChessBoard = React.memo(function ChessBoard({
 
   const handlePointerMove = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
-      if (!dragState || e.pointerId !== dragState.pointerId) return;
-      const moved = Math.hypot(e.clientX - dragState.startX, e.clientY - dragState.startY);
-      const isNowActive = dragState.active || moved >= 4;
-      setDragState((prev) =>
-        prev ? { ...prev, clientX: e.clientX, clientY: e.clientY, active: isNowActive } : null
-      );
-      if (isNowActive) {
-        setHoverSquare(clientToSquare(e.clientX, e.clientY));
+      const d = dragRef.current;
+      if (!d || e.pointerId !== d.pointerId) return;
+      d.lastX = e.clientX;
+      d.lastY = e.clientY;
+
+      if (!d.active) {
+        if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < 4) return;
+        d.active = true;
+        setActiveDrag({
+          from: d.from,
+          color: d.color,
+          type: d.type,
+          initialX: e.clientX,
+          initialY: e.clientY,
+          piecePx: d.piecePx,
+        });
+      } else if (dragGhostRef.current) {
+        dragGhostRef.current.style.transform = `translate3d(${e.clientX - d.piecePx * 0.58}px, ${e.clientY - d.piecePx * 0.66}px, 0)`;
+      }
+
+      const nextHover = clientToSquare(e.clientX, e.clientY);
+      if (nextHover !== hoverSquareRef.current) {
+        hoverSquareRef.current = nextHover;
+        setHoverSquare(nextHover);
       }
     },
-    [dragState, clientToSquare]
+    [clientToSquare]
   );
 
   const finishPointer = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
-      if (!dragState || e.pointerId !== dragState.pointerId) return;
-      const wasActive = dragState.active;
-      const from = dragState.from;
-      setDragState(null);
+      const d = dragRef.current;
+      if (!d || e.pointerId !== d.pointerId) return;
+      const wasActive = d.active;
+      const from = d.from;
+      dragRef.current = null;
+      hoverSquareRef.current = null;
+      setActiveDrag(null);
       setHoverSquare(null);
 
       if (wasActive) {
@@ -482,7 +524,7 @@ export const ChessBoard = React.memo(function ChessBoard({
         boardRectRef.current = null;
       }
     },
-    [dragState, clientToSquare, interactive, canPremove, displayBoard, playerColor, attemptMove, onEnqueuePremove, onClearPremoves]
+    [clientToSquare, interactive, canPremove, displayBoard, playerColor, attemptMove, onEnqueuePremove, onClearPremoves]
   );
 
   return (
@@ -493,8 +535,10 @@ export const ChessBoard = React.memo(function ChessBoard({
         onPointerMove={handlePointerMove}
         onPointerUp={finishPointer}
         onPointerCancel={() => {
+          dragRef.current = null;
+          hoverSquareRef.current = null;
           boardRectRef.current = null;
-          setDragState(null);
+          setActiveDrag(null);
           setHoverSquare(null);
         }}
         onContextMenu={(e) => {
@@ -518,13 +562,13 @@ export const ChessBoard = React.memo(function ChessBoard({
             const pmInfo = premoveSquareState.get(sq);
             const isPremoveSq = Boolean(pmInfo);
             const isChecked = checkedKingSquare === sq;
-            const isHover = dragState?.active && hoverSquare === sq;
+            const isHover = Boolean(activeDrag) && hoverSquare === sq;
             const piece = board[rIdx][fIdx];
             const displayPiece = displayBoard[rIdx][fIdx];
             const isLegal = legalTargetMap.has(sq);
             const isPremoveTarget = !interactive && canPremove && premoveTargets.has(sq);
             const isCapture = isLegal && (Boolean(piece) || legalTargetMap.get(sq)?.some((m) => m.flags.includes("e")));
-            const isBeingDragged = dragState?.active && dragState.from === sq;
+            const isBeingDragged = activeDrag?.from === sq;
 
             const showRankCoord = visCol === 0;
             const showFileCoord = visRow === 7;
@@ -783,20 +827,22 @@ export const ChessBoard = React.memo(function ChessBoard({
         />
       )}
 
-      {/* Floating GPU-accelerated drag ghost piece */}
-      {dragState?.active && (
+      {/* Floating GPU-accelerated drag ghost piece (updated directly via ref for zero re-renders) */}
+      {activeDrag && (
         <div
+          ref={dragGhostRef}
           className="fixed z-50 pointer-events-none"
           style={{
             left: 0,
             top: 0,
-            width: `${dragState.piecePx * 1.16}px`,
-            height: `${dragState.piecePx * 1.16}px`,
-            transform: `translate3d(${dragState.clientX - dragState.piecePx * 0.58}px, ${dragState.clientY - dragState.piecePx * 0.66}px, 0)`,
+            width: `${activeDrag.piecePx * 1.16}px`,
+            height: `${activeDrag.piecePx * 1.16}px`,
+            transform: `translate3d(${(dragRef.current?.lastX ?? activeDrag.initialX) - activeDrag.piecePx * 0.58}px, ${(dragRef.current?.lastY ?? activeDrag.initialY) - activeDrag.piecePx * 0.66}px, 0)`,
+            willChange: "transform",
             filter: "drop-shadow(0 8px 14px rgba(0,0,0,0.45))",
           }}
         >
-          <StauntonPiece color={dragState.color} type={dragState.type} className="w-full h-full" />
+          <StauntonPiece color={activeDrag.color} type={activeDrag.type} className="w-full h-full" />
         </div>
       )}
     </div>
