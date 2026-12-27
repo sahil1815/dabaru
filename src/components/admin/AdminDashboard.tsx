@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
   Activity,
@@ -8,6 +8,8 @@ import {
   ArrowLeft,
   Bot,
   Calendar,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Crown,
   Flame,
@@ -334,6 +336,11 @@ interface AdminOverview {
   recentQueueMatches: RecentMatchItem[];
 }
 
+type AdminUserItem = AdminOverview["users"][number];
+type AdminUserFilter = "all" | "registered" | "guest" | "played" | "friend" | "online";
+type AdminUserSort = "last_seen" | "games" | "elo" | "newest";
+const ADMIN_PAGE_SIZE = 50;
+
 function timeAgo(iso: string): string {
   const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
   if (diffSec < 60) return `${diffSec}s ago`;
@@ -416,10 +423,27 @@ export function AdminDashboard() {
   const [loading, setLoading] = useState(false);
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [selectedHour, setSelectedHour] = useState<number | null>(null);
-  const [userFilter, setUserFilter] = useState<"all" | "registered" | "guest" | "played" | "friend" | "online">("all");
+  const [userFilter, setUserFilter] = useState<AdminUserFilter>("all");
   const [userSearch, setUserSearch] = useState("");
+  const [debouncedUserSearch, setDebouncedUserSearch] = useState("");
+  const [usersSort, setUsersSort] = useState<AdminUserSort>("last_seen");
+  const [usersPage, setUsersPage] = useState(1);
+  const [usersList, setUsersList] = useState<AdminUserItem[]>([]);
+  const [usersTotal, setUsersTotal] = useState(0);
+  const [usersTotalPages, setUsersTotalPages] = useState(1);
+  const [usersLoading, setUsersLoading] = useState(false);
+  const [usersError, setUsersError] = useState<string | null>(null);
+
   const [matchModeFilter, setMatchModeFilter] = useState<"all" | "friend" | "queue" | "ai">("all");
   const [matchSearch, setMatchSearch] = useState("");
+  const [debouncedMatchSearch, setDebouncedMatchSearch] = useState("");
+  const [matchesPage, setMatchesPage] = useState(1);
+  const [matchesList, setMatchesList] = useState<RecentMatchItem[]>([]);
+  const [matchesTotal, setMatchesTotal] = useState(0);
+  const [matchesTotalPages, setMatchesTotalPages] = useState(1);
+  const [matchesLoading, setMatchesLoading] = useState(false);
+  const [matchesError, setMatchesError] = useState<string | null>(null);
+
   const [activeTab, setActiveTab] = useState<"overview" | "users" | "matches" | "feedback">("overview");
   const [feedbackCounts, setFeedbackCounts] = useState<{ total: number; unread: number }>({
     total: 0,
@@ -547,46 +571,134 @@ export function AdminDashboard() {
     }
   };
 
-  const filteredUsers = useMemo(() => {
-    if (!data) return [];
-    const q = userSearch.trim().toLowerCase();
-    return data.users.filter((u) => {
-      if (userFilter === "registered" && !u.isRegistered) return false;
-      if (userFilter === "guest" && u.isRegistered) return false;
-      if (userFilter === "played" && u.wins + u.losses + u.draws === 0) return false;
-      if (userFilter === "friend" && (u.friendGames ?? 0) === 0) return false;
-      if (userFilter === "online" && !u.online) return false;
-      if (!q) return true;
-      return (
-        u.nickname.toLowerCase().includes(q) ||
-        u.zillaName.toLowerCase().includes(q) ||
-        (u.email?.toLowerCase().includes(q) ?? false)
-      );
-    });
-  }, [data, userFilter, userSearch]);
+  useEffect(() => {
+    const trimmed = userSearch.trim();
+    if (trimmed === debouncedUserSearch) return;
+    const id = window.setTimeout(() => {
+      setDebouncedUserSearch(trimmed);
+      setUsersPage(1);
+    }, 250);
+    return () => window.clearTimeout(id);
+  }, [userSearch, debouncedUserSearch]);
 
-  const filteredMatches = useMemo(() => {
-    if (!data) return [];
-    const source =
-      matchModeFilter === "friend"
-        ? data.recentFriendMatches
-        : matchModeFilter === "queue"
-          ? data.recentQueueMatches
-          : matchModeFilter === "ai"
-            ? data.recentMatches.filter((m) => m.matchMode === "ai")
-            : data.recentMatches;
-    const q = matchSearch.trim().toLowerCase();
-    if (!q) return source;
-    return source.filter((m) => {
-      return (
-        m.playerName.toLowerCase().includes(q) ||
-        m.playerZilla.toLowerCase().includes(q) ||
-        m.opponentName.toLowerCase().includes(q) ||
-        (m.opponentZilla?.toLowerCase().includes(q) ?? false) ||
-        (m.roomId?.toLowerCase().includes(q) ?? false)
-      );
+  useEffect(() => {
+    const trimmed = matchSearch.trim();
+    if (trimmed === debouncedMatchSearch) return;
+    const id = window.setTimeout(() => {
+      setDebouncedMatchSearch(trimmed);
+      setMatchesPage(1);
+    }, 250);
+    return () => window.clearTimeout(id);
+  }, [matchSearch, debouncedMatchSearch]);
+
+  useEffect(() => {
+    if (!authenticated || activeTab !== "users") return;
+    const controller = new AbortController();
+    const params = new URLSearchParams({
+      q: debouncedUserSearch,
+      filter: userFilter,
+      sort: usersSort,
+      page: String(usersPage),
+      limit: String(ADMIN_PAGE_SIZE),
     });
-  }, [data, matchModeFilter, matchSearch]);
+    setUsersLoading(true);
+    setUsersError(null);
+
+    fetch(`/api/admin/users?${params.toString()}`, {
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then(async (res) => {
+        if (res.status === 401) {
+          setAuthenticated(false);
+          return;
+        }
+        const json = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          error?: string;
+          total?: number;
+          page?: number;
+          totalPages?: number;
+          users?: AdminUserItem[];
+        };
+        if (!res.ok || !json.ok || !Array.isArray(json.users)) {
+          setUsersError(json.error || "Failed to load users.");
+          return;
+        }
+        setUsersList(json.users);
+        setUsersTotal(Number(json.total ?? 0));
+        setUsersTotalPages(Math.max(1, Number(json.totalPages ?? 1)));
+      })
+      .catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        setUsersError("Network error while loading users.");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setUsersLoading(false);
+        }
+      });
+
+    return () => controller.abort();
+  }, [authenticated, activeTab, debouncedUserSearch, userFilter, usersSort, usersPage, feedbackRefreshKey]);
+
+  useEffect(() => {
+    if (!authenticated || activeTab !== "matches") return;
+    const controller = new AbortController();
+    const params = new URLSearchParams({
+      q: debouncedMatchSearch,
+      mode: matchModeFilter,
+      page: String(matchesPage),
+      limit: String(ADMIN_PAGE_SIZE),
+    });
+    setMatchesLoading(true);
+    setMatchesError(null);
+
+    fetch(`/api/admin/matches?${params.toString()}`, {
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then(async (res) => {
+        if (res.status === 401) {
+          setAuthenticated(false);
+          return;
+        }
+        const json = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          error?: string;
+          total?: number;
+          page?: number;
+          totalPages?: number;
+          matches?: RecentMatchItem[];
+        };
+        if (!res.ok || !json.ok || !Array.isArray(json.matches)) {
+          setMatchesError(json.error || "Failed to load matches.");
+          return;
+        }
+        setMatchesList(json.matches);
+        setMatchesTotal(Number(json.total ?? 0));
+        setMatchesTotalPages(Math.max(1, Number(json.totalPages ?? 1)));
+      })
+      .catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        setMatchesError("Network error while loading matches.");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setMatchesLoading(false);
+        }
+      });
+
+    return () => controller.abort();
+  }, [authenticated, activeTab, debouncedMatchSearch, matchModeFilter, matchesPage, feedbackRefreshKey]);
+
+  const handleInspectUser = (nickname: string) => {
+    setUserFilter("all");
+    setUserSearch(nickname);
+    setDebouncedUserSearch(nickname.trim());
+    setUsersPage(1);
+    setActiveTab("users");
+  };
 
   if (checking) {
     return (
@@ -1663,7 +1775,12 @@ export function AdminDashboard() {
                   </div>
                   <div className="space-y-1.5 text-xs">
                     {data.topPlayers.map((p, i) => (
-                      <div key={p.id} className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#201E1B]">
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => handleInspectUser(p.nickname)}
+                        className="w-full text-left flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#201E1B] hover:bg-[#2B2926] border border-transparent hover:border-[#3F3D38] transition-colors cursor-pointer"
+                      >
                         <div className="min-w-0 truncate">
                           <span className="font-mono text-[#9B9892] mr-2">#{i + 1}</span>
                           <span className="font-bold text-white">{p.nickname}</span>
@@ -1682,7 +1799,7 @@ export function AdminDashboard() {
                             <span className="text-[#F5B731] ml-1.5">🔥{p.bestStreak}</span>
                           )}
                         </div>
-                      </div>
+                      </button>
                     ))}
                     {data.topPlayers.length === 0 && (
                       <div className="py-6 text-center text-[#9B9892]">No player matches yet.</div>
@@ -1775,18 +1892,38 @@ export function AdminDashboard() {
         )}
 
         {/* USERS TAB */}
-        {activeTab === "users" && data && (
+        {activeTab === "users" && (
           <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4 space-y-3">
             <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div className="relative flex-1 min-w-[200px] max-w-[340px]">
-                <Search className="w-3.5 h-3.5 text-[#9B9892] absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="search"
-                  value={userSearch}
-                  onChange={(e) => setUserSearch(e.target.value)}
-                  placeholder="Search username, Zilla, or email..."
-                  className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#1A1815] border border-[#3A3833] text-xs text-white focus:outline-none focus:border-[#81B64C]"
-                />
+              <div className="flex items-center gap-2 flex-1 min-w-[240px] max-w-[520px] flex-wrap sm:flex-nowrap">
+                <div className="relative flex-1 min-w-[180px]">
+                  <Search className="w-3.5 h-3.5 text-[#9B9892] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="search"
+                    value={userSearch}
+                    onChange={(e) => setUserSearch(e.target.value)}
+                    placeholder="Search username, Zilla, or email..."
+                    className="w-full pl-8 pr-8 py-1.5 rounded-lg bg-[#1A1815] border border-[#3A3833] text-xs text-white focus:outline-none focus:border-[#81B64C]"
+                  />
+                  {usersLoading && (
+                    <Loader2 className="w-3.5 h-3.5 text-[#81B64C] animate-spin absolute right-2.5 top-1/2 -translate-y-1/2" />
+                  )}
+                </div>
+
+                <select
+                  aria-label="Sort users"
+                  value={usersSort}
+                  onChange={(e) => {
+                    setUsersSort(e.target.value as AdminUserSort);
+                    setUsersPage(1);
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg bg-[#1A1815] border border-[#3A3833] text-xs font-semibold text-[#E5E3DE] focus:outline-none focus:border-[#81B64C] cursor-pointer"
+                >
+                  <option value="last_seen">Sort: Last Seen</option>
+                  <option value="games">Sort: Most Games</option>
+                  <option value="elo">Sort: Highest ELO</option>
+                  <option value="newest">Sort: Newest</option>
+                </select>
               </div>
 
               <div className="flex items-center gap-1 flex-wrap">
@@ -1794,7 +1931,10 @@ export function AdminDashboard() {
                   <button
                     key={f}
                     type="button"
-                    onClick={() => setUserFilter(f)}
+                    onClick={() => {
+                      setUserFilter(f);
+                      setUsersPage(1);
+                    }}
                     className={`px-2.5 py-1 rounded-md text-[11px] font-bold capitalize cursor-pointer ${
                       userFilter === f
                         ? f === "friend"
@@ -1808,6 +1948,12 @@ export function AdminDashboard() {
                 ))}
               </div>
             </div>
+
+            {usersError && (
+              <div className="rounded-lg bg-[#E02828]/15 border border-[#E02828]/40 px-3 py-2 text-xs text-[#FCA5A5]">
+                {usersError}
+              </div>
+            )}
 
             <div className="overflow-x-auto dabaru-scroll rounded-lg border border-[#3A3833] bg-[#201E1B]">
               <table className="w-full text-left border-collapse text-xs">
@@ -1824,66 +1970,106 @@ export function AdminDashboard() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredUsers.map((u) => (
-                    <tr key={u.id} className="border-b border-[#302E2B] last:border-b-0 hover:bg-[#2B2926]">
-                      <td className="py-2 px-3">
-                        <div className="font-bold text-white">{u.nickname}</div>
-                        {u.email && <div className="text-[10px] text-[#9B9892]">{u.email}</div>}
+                  {usersLoading && usersList.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="py-8 text-center text-[#9B9892]">
+                        <Loader2 className="w-5 h-5 animate-spin text-[#81B64C] mx-auto" />
                       </td>
-                      <td className="py-2 px-2">
-                        {u.isRegistered ? (
-                          <span className="px-1.5 py-0.5 rounded bg-[#81B64C]/20 text-[#9AE05E] text-[10px] font-bold">
-                            Account
-                          </span>
-                        ) : (
-                          <span className="px-1.5 py-0.5 rounded bg-[#383531] text-[#BABABA] text-[10px] font-semibold">
-                            Guest
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-2 px-2 text-[#F5B731] font-semibold">{u.zillaName}</td>
-                      <td className="py-2 px-2 text-right font-mono font-bold text-[#81B64C]">{u.personalElo}</td>
-                      <td className="py-2 px-2 text-right font-mono text-[#E5E3DE]">
-                        {u.wins}-{u.losses}-{u.draws}
-                      </td>
-                      <td className="py-2 px-2 text-center font-mono text-[11px] whitespace-nowrap">
-                        <span className={u.friendGames > 0 ? "text-[#C084FC] font-bold" : "text-[#6E6B66]"}>
-                          {u.friendGames}
-                        </span>
-                        <span className="text-[#5C5953]">/</span>
-                        <span className={u.randomHumanGames > 0 ? "text-[#60A5FA] font-bold" : "text-[#6E6B66]"}>
-                          {u.randomHumanGames}
-                        </span>
-                        <span className="text-[#5C5953]">/</span>
-                        <span className={u.aiGames > 0 ? "text-[#81B64C] font-bold" : "text-[#6E6B66]"}>
-                          {u.aiGames}
-                        </span>
-                      </td>
-                      <td className="py-2 px-2">
-                        {u.online ? (
-                          <span className="text-[#81B64C] font-bold capitalize">● {u.activity}</span>
-                        ) : (
-                          <span className="text-[#787570]">Offline</span>
-                        )}
-                      </td>
-                      <td className="py-2 px-3 text-right font-mono text-[#9B9892]">{timeAgo(u.lastSeen)}</td>
                     </tr>
-                  ))}
-                  {filteredUsers.length === 0 && (
+                  ) : usersList.length === 0 ? (
                     <tr>
                       <td colSpan={8} className="py-6 text-center text-[#9B9892]">
                         No users match this filter.
                       </td>
                     </tr>
+                  ) : (
+                    usersList.map((u) => (
+                      <tr key={u.id} className="border-b border-[#302E2B] last:border-b-0 hover:bg-[#2B2926]">
+                        <td className="py-2 px-3">
+                          <div className="font-bold text-white">{u.nickname}</div>
+                          {u.email && <div className="text-[10px] text-[#9B9892]">{u.email}</div>}
+                        </td>
+                        <td className="py-2 px-2">
+                          {u.isRegistered ? (
+                            <span className="px-1.5 py-0.5 rounded bg-[#81B64C]/20 text-[#9AE05E] text-[10px] font-bold">
+                              Account
+                            </span>
+                          ) : (
+                            <span className="px-1.5 py-0.5 rounded bg-[#383531] text-[#BABABA] text-[10px] font-semibold">
+                              Guest
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2 px-2 text-[#F5B731] font-semibold">{u.zillaName}</td>
+                        <td className="py-2 px-2 text-right font-mono font-bold text-[#81B64C]">{u.personalElo}</td>
+                        <td className="py-2 px-2 text-right font-mono text-[#E5E3DE]">
+                          {u.wins}-{u.losses}-{u.draws}
+                        </td>
+                        <td className="py-2 px-2 text-center font-mono text-[11px] whitespace-nowrap">
+                          <span className={u.friendGames > 0 ? "text-[#C084FC] font-bold" : "text-[#6E6B66]"}>
+                            {u.friendGames}
+                          </span>
+                          <span className="text-[#5C5953]">/</span>
+                          <span className={u.randomHumanGames > 0 ? "text-[#60A5FA] font-bold" : "text-[#6E6B66]"}>
+                            {u.randomHumanGames}
+                          </span>
+                          <span className="text-[#5C5953]">/</span>
+                          <span className={u.aiGames > 0 ? "text-[#81B64C] font-bold" : "text-[#6E6B66]"}>
+                            {u.aiGames}
+                          </span>
+                        </td>
+                        <td className="py-2 px-2">
+                          {u.online ? (
+                            <span className="text-[#81B64C] font-bold capitalize">● {u.activity}</span>
+                          ) : (
+                            <span className="text-[#787570]">Offline</span>
+                          )}
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono text-[#9B9892]">{timeAgo(u.lastSeen)}</td>
+                      </tr>
+                    ))
                   )}
                 </tbody>
               </table>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 flex-wrap pt-1 text-[11px] text-[#9B9892]">
+              <span className="font-mono">
+                {usersTotal === 0
+                  ? "Showing 0 of 0 users"
+                  : `Showing ${formatNumber((usersPage - 1) * ADMIN_PAGE_SIZE + 1)}–${formatNumber(
+                      Math.min(usersPage * ADMIN_PAGE_SIZE, usersTotal)
+                    )} of ${formatNumber(usersTotal)} users`}
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={usersPage <= 1 || usersLoading}
+                  onClick={() => setUsersPage((p) => Math.max(1, p - 1))}
+                  className="px-2.5 py-1 rounded-md bg-[#201E1B] hover:bg-[#33302C] disabled:opacity-45 disabled:cursor-not-allowed border border-[#3A3833] text-[#E5E3DE] font-bold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  Prev
+                </button>
+                <span className="px-2 font-mono text-[#E5E3DE]">
+                  Page {usersPage} of {usersTotalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={usersPage >= usersTotalPages || usersLoading}
+                  onClick={() => setUsersPage((p) => Math.min(usersTotalPages, p + 1))}
+                  className="px-2.5 py-1 rounded-md bg-[#201E1B] hover:bg-[#33302C] disabled:opacity-45 disabled:cursor-not-allowed border border-[#3A3833] text-[#E5E3DE] font-bold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  Next
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
           </div>
         )}
 
         {/* MATCHES TAB */}
-        {activeTab === "matches" && data && (
+        {activeTab === "matches" && (
           <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4 space-y-3">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="relative flex-1 min-w-[200px] max-w-[340px]">
@@ -1893,21 +2079,27 @@ export function AdminDashboard() {
                   value={matchSearch}
                   onChange={(e) => setMatchSearch(e.target.value)}
                   placeholder="Search player, Zilla, or room code..."
-                  className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#1A1815] border border-[#3A3833] text-xs text-white focus:outline-none focus:border-[#81B64C]"
+                  className="w-full pl-8 pr-8 py-1.5 rounded-lg bg-[#1A1815] border border-[#3A3833] text-xs text-white focus:outline-none focus:border-[#81B64C]"
                 />
+                {matchesLoading && (
+                  <Loader2 className="w-3.5 h-3.5 text-[#81B64C] animate-spin absolute right-2.5 top-1/2 -translate-y-1/2" />
+                )}
               </div>
 
               <div className="flex items-center gap-1 flex-wrap">
                 {([
                   { id: "all" as const, label: "All", activeCls: "bg-[#81B64C] text-white" },
-                  { id: "friend" as const, label: `Friend Link (${data.matchModes.friend.matches})`, activeCls: "bg-[#A855F7] text-white" },
-                  { id: "queue" as const, label: `Random PvP (${data.matchModes.randomHuman.matches})`, activeCls: "bg-[#60A5FA] text-[#0B1220]" },
-                  { id: "ai" as const, label: `AI Bot (${data.matchModes.ai.matches})`, activeCls: "bg-[#81B64C] text-white" },
+                  { id: "friend" as const, label: `Friend Link (${data?.matchModes.friend.matches ?? 0})`, activeCls: "bg-[#A855F7] text-white" },
+                  { id: "queue" as const, label: `Random PvP (${data?.matchModes.randomHuman.matches ?? 0})`, activeCls: "bg-[#60A5FA] text-[#0B1220]" },
+                  { id: "ai" as const, label: `AI Bot (${data?.matchModes.ai.matches ?? 0})`, activeCls: "bg-[#81B64C] text-white" },
                 ]).map((f) => (
                   <button
                     key={f.id}
                     type="button"
-                    onClick={() => setMatchModeFilter(f.id)}
+                    onClick={() => {
+                      setMatchModeFilter(f.id);
+                      setMatchesPage(1);
+                    }}
                     className={`px-2.5 py-1 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
                       matchModeFilter === f.id ? f.activeCls : "bg-[#201E1B] text-[#BABABA] hover:text-white"
                     }`}
@@ -1917,6 +2109,12 @@ export function AdminDashboard() {
                 ))}
               </div>
             </div>
+
+            {matchesError && (
+              <div className="rounded-lg bg-[#E02828]/15 border border-[#E02828]/40 px-3 py-2 text-xs text-[#FCA5A5]">
+                {matchesError}
+              </div>
+            )}
 
             <div className="overflow-x-auto dabaru-scroll rounded-lg border border-[#3A3833] bg-[#201E1B]">
               <table className="w-full text-left border-collapse text-xs">
@@ -1933,72 +2131,112 @@ export function AdminDashboard() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredMatches.map((m) => (
-                    <tr key={m.id} className="border-b border-[#302E2B] last:border-b-0 hover:bg-[#2B2926]">
-                      <td className="py-2 px-3 whitespace-nowrap">
-                        {m.matchMode === "friend" ? (
-                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#A855F7]/20 border border-[#A855F7]/35 text-[#D8B4FE] text-[10px] font-bold">
-                            <Link2 className="w-3 h-3" />
-                            <span>Friend</span>
-                            {m.roomId && (
-                              <span className="font-mono text-[9px] text-[#C084FC] opacity-90">{m.roomId}</span>
-                            )}
-                          </span>
-                        ) : m.matchMode === "queue" ? (
-                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#60A5FA]/15 border border-[#60A5FA]/35 text-[#93C5FD] text-[10px] font-bold">
-                            Random PvP
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#383531] text-[#BABABA] text-[10px] font-bold">
-                            AI Bot
-                          </span>
-                        )}
+                  {matchesLoading && matchesList.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="py-8 text-center text-[#9B9892]">
+                        <Loader2 className="w-5 h-5 animate-spin text-[#81B64C] mx-auto" />
                       </td>
-                      <td className="py-2 px-2">
-                        <span className="font-bold text-white">{m.playerName}</span>{" "}
-                        <span className="text-[#9B9892]">({m.playerZilla})</span>
-                      </td>
-                      <td className="py-2 px-2">
-                        <span className="text-[#E5E3DE]">{m.opponentName}</span>
-                        {m.opponentZilla && (
-                          <span className="ml-1 text-[#9B9892]">({m.opponentZilla})</span>
-                        )}
-                      </td>
-                      <td className="py-2 px-2 font-mono text-[#F5B731]">{m.timeControl}</td>
-                      <td className="py-2 px-2">
-                        <span
-                          className={`font-bold uppercase text-[10px] ${
-                            m.outcome === "win"
-                              ? "text-[#81B64C]"
-                              : m.outcome === "loss"
-                                ? "text-[#FF8585]"
-                                : "text-[#F5B731]"
-                          }`}
-                        >
-                          {m.outcome}
-                        </span>{" "}
-                        <span className="text-[#9B9892]">{m.reason}</span>
-                      </td>
-                      <td className="py-2 px-2 text-right font-mono text-[#BABABA]">{m.movesCount}</td>
-                      <td className="py-2 px-2 text-right font-mono font-bold">
-                        <span className={m.zillaDelta >= 0 ? "text-[#81B64C]" : "text-[#FF8585]"}>
-                          {m.zillaDelta >= 0 ? `+${m.zillaDelta}` : m.zillaDelta}
-                        </span>
-                      </td>
-                      <td className="py-2 px-3 text-right font-mono text-[#9B9892]">{timeAgo(m.createdAt)}</td>
                     </tr>
-                  ))}
-                  {filteredMatches.length === 0 && (
+                  ) : matchesList.length === 0 ? (
                     <tr>
                       <td colSpan={8} className="py-6 text-center text-[#9B9892]">
-                        {matchModeFilter === "all" && !matchSearch
+                        {matchModeFilter === "all" && !debouncedMatchSearch
                           ? "No matches recorded yet."
                           : "No matches match this filter."}
                       </td>
                     </tr>
+                  ) : (
+                    matchesList.map((m) => (
+                      <tr key={m.id} className="border-b border-[#302E2B] last:border-b-0 hover:bg-[#2B2926]">
+                        <td className="py-2 px-3 whitespace-nowrap">
+                          {m.matchMode === "friend" ? (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#A855F7]/20 border border-[#A855F7]/35 text-[#D8B4FE] text-[10px] font-bold">
+                              <Link2 className="w-3 h-3" />
+                              <span>Friend</span>
+                              {m.roomId && (
+                                <span className="font-mono text-[9px] text-[#C084FC] opacity-90">{m.roomId}</span>
+                              )}
+                            </span>
+                          ) : m.matchMode === "queue" ? (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#60A5FA]/15 border border-[#60A5FA]/35 text-[#93C5FD] text-[10px] font-bold">
+                              Random PvP
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#383531] text-[#BABABA] text-[10px] font-bold">
+                              AI Bot
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2 px-2">
+                          <span className="font-bold text-white">{m.playerName}</span>{" "}
+                          <span className="text-[#9B9892]">({m.playerZilla})</span>
+                        </td>
+                        <td className="py-2 px-2">
+                          <span className="text-[#E5E3DE]">{m.opponentName}</span>
+                          {m.opponentZilla && (
+                            <span className="ml-1 text-[#9B9892]">({m.opponentZilla})</span>
+                          )}
+                        </td>
+                        <td className="py-2 px-2 font-mono text-[#F5B731]">{m.timeControl}</td>
+                        <td className="py-2 px-2">
+                          <span
+                            className={`font-bold uppercase text-[10px] ${
+                              m.outcome === "win"
+                                ? "text-[#81B64C]"
+                                : m.outcome === "loss"
+                                  ? "text-[#FF8585]"
+                                  : "text-[#F5B731]"
+                            }`}
+                          >
+                            {m.outcome}
+                          </span>{" "}
+                          <span className="text-[#9B9892]">{m.reason}</span>
+                        </td>
+                        <td className="py-2 px-2 text-right font-mono text-[#BABABA]">{m.movesCount}</td>
+                        <td className="py-2 px-2 text-right font-mono font-bold">
+                          <span className={m.zillaDelta >= 0 ? "text-[#81B64C]" : "text-[#FF8585]"}>
+                            {m.zillaDelta >= 0 ? `+${m.zillaDelta}` : m.zillaDelta}
+                          </span>
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono text-[#9B9892]">{timeAgo(m.createdAt)}</td>
+                      </tr>
+                    ))
                   )}
                 </tbody>
               </table>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 flex-wrap pt-1 text-[11px] text-[#9B9892]">
+              <span className="font-mono">
+                {matchesTotal === 0
+                  ? "Showing 0 of 0 matches"
+                  : `Showing ${formatNumber((matchesPage - 1) * ADMIN_PAGE_SIZE + 1)}–${formatNumber(
+                      Math.min(matchesPage * ADMIN_PAGE_SIZE, matchesTotal)
+                    )} of ${formatNumber(matchesTotal)} matches`}
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={matchesPage <= 1 || matchesLoading}
+                  onClick={() => setMatchesPage((p) => Math.max(1, p - 1))}
+                  className="px-2.5 py-1 rounded-md bg-[#201E1B] hover:bg-[#33302C] disabled:opacity-45 disabled:cursor-not-allowed border border-[#3A3833] text-[#E5E3DE] font-bold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  Prev
+                </button>
+                <span className="px-2 font-mono text-[#E5E3DE]">
+                  Page {matchesPage} of {matchesTotalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={matchesPage >= matchesTotalPages || matchesLoading}
+                  onClick={() => setMatchesPage((p) => Math.min(matchesTotalPages, p + 1))}
+                  className="px-2.5 py-1 rounded-md bg-[#201E1B] hover:bg-[#33302C] disabled:opacity-45 disabled:cursor-not-allowed border border-[#3A3833] text-[#E5E3DE] font-bold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  Next
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
           </div>
         )}
