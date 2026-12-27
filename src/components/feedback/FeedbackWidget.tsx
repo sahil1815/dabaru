@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { safeCloseDialog, safeShowModal } from "@/lib/safeDialog";
 import {
   Bug,
   Heart,
@@ -276,8 +277,8 @@ export function FeedbackWidget({
       dialog.style.removeProperty("--dock-y");
       dockingRef.current = false;
       programmaticCloseRef.current = true;
-      if (dialog.open) {
-        dialog.close();
+      if (dialog.open || dialog.hasAttribute("open")) {
+        safeCloseDialog(dialog);
       }
       programmaticCloseRef.current = false;
       onClose();
@@ -339,12 +340,10 @@ export function FeedbackWidget({
       setSubmitted(false);
       setSubmitting(false);
       setShowDiscoveryHint(false);
-      if (!dialog.open) {
-        dialog.showModal();
-      }
-    } else if (dialog.open && !dockingRef.current) {
+      safeShowModal(dialog);
+    } else if ((dialog.open || dialog.hasAttribute("open")) && !dockingRef.current) {
       programmaticCloseRef.current = true;
-      dialog.close();
+      safeCloseDialog(dialog);
       programmaticCloseRef.current = false;
     }
   }, [open, clearActionTimers]);

@@ -391,7 +391,6 @@ export function GameArena() {
     if (!profile.onboarded) {
       setSelectorOpen(true);
     }
-    engineController.warmup();
   }, [hydrated, profile.onboarded, profile.preferredTimeControl]);
 
   // Preview selected time control on clocks while idle
@@ -860,6 +859,7 @@ export function GameArena() {
 
       if (!params.isHuman) {
         matchmakingProvider.cleanup();
+        engineController.warmup();
       }
 
       // Synchronously update live refs before any callbacks fire

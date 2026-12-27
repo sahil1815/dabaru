@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef } from "react";
+import { safeCloseDialog, safeShowModal } from "@/lib/safeDialog";
 import {
   Bug,
   Check,
@@ -114,10 +115,10 @@ export function FeedbackResolvedModal({
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    if (open && items.length > 0 && !dialog.open) {
-      dialog.showModal();
-    } else if ((!open || items.length === 0) && dialog.open) {
-      dialog.close();
+    if (open && items.length > 0) {
+      safeShowModal(dialog);
+    } else {
+      safeCloseDialog(dialog);
     }
   }, [open, items.length]);
 

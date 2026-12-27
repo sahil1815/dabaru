@@ -172,9 +172,19 @@ class StockfishBridge {
           }
         };
 
+        worker.onmessageerror = () => {
+          if (!settled) {
+            settled = true;
+            window.clearTimeout(timer);
+            resolve(false);
+          }
+        };
+
         worker.onmessage = (ev: MessageEvent<string>) => {
           const line = typeof ev.data === "string" ? ev.data : "";
           if (line.includes("uciok")) {
+            worker.postMessage("setoption name Threads value 1");
+            worker.postMessage("setoption name Hash value 8");
             worker.postMessage("isready");
           } else if (line.includes("readyok") && !settled) {
             settled = true;
@@ -191,7 +201,11 @@ class StockfishBridge {
       });
 
       if (!isReady) {
-        worker.terminate();
+        try {
+          worker.terminate();
+        } catch {
+          // ignore terminate error
+        }
         this.worker = null;
         this.failed = true;
         return false;

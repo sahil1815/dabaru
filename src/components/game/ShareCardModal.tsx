@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { safeCloseDialog, safeShowModal } from "@/lib/safeDialog";
 import { type Color, type Square } from "chess.js";
 import { Download, Check, X, Trophy, Shield, Swords } from "lucide-react";
 import { toPng } from "html-to-image";
@@ -47,10 +48,10 @@ export function ShareCardModal({
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    if (open && !dialog.open) {
-      dialog.showModal();
-    } else if (!open && dialog.open) {
-      dialog.close();
+    if (open) {
+      safeShowModal(dialog);
+    } else {
+      safeCloseDialog(dialog);
     }
   }, [open]);
 

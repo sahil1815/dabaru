@@ -60,9 +60,14 @@ class EngineController {
   private getFallbackWorker(): Worker | null {
     if (typeof window === "undefined" || typeof Worker === "undefined") return null;
     if (!this.fallbackWorker) {
-      this.fallbackWorker = new Worker(
-        new URL("./chessAIWorker.ts", import.meta.url)
-      );
+      try {
+        this.fallbackWorker = new Worker(
+          new URL("./chessAIWorker.ts", import.meta.url)
+        );
+      } catch {
+        this.fallbackWorker = null;
+        return null;
+      }
     }
     return this.fallbackWorker;
   }
@@ -105,11 +110,6 @@ class EngineController {
 
   public warmup(): void {
     stockfishBridge.ensureReady().catch(() => {});
-    try {
-      this.getFallbackWorker();
-    } catch {
-      // ignore
-    }
   }
 
   public async chooseMove(params: {

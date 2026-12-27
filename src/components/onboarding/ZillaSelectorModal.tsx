@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { safeCloseDialog, safeShowModal } from "@/lib/safeDialog";
 import {
   AlertCircle,
   CheckCircle2,
@@ -128,10 +129,10 @@ export function ZillaSelectorModal({
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    if (open && !dialog.open) {
-      dialog.showModal();
-    } else if (!open && dialog.open) {
-      dialog.close();
+    if (open) {
+      safeShowModal(dialog);
+    } else {
+      safeCloseDialog(dialog);
     }
   }, [open]);
 

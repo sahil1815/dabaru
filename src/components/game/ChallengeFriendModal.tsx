@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { safeCloseDialog, safeShowModal } from "@/lib/safeDialog";
 import { Check, Clock, Copy, Link2, Loader2, Share2, Timer, X, Zap } from "lucide-react";
 import { TIME_CONTROLS, TIME_CONTROL_IDS, type TimeControlId } from "@/lib/leaderboardStore";
 
@@ -56,10 +57,10 @@ export function ChallengeFriendModal({
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    if (open && !dialog.open) {
-      dialog.showModal();
-    } else if (!open && dialog.open) {
-      dialog.close();
+    if (open) {
+      safeShowModal(dialog);
+    } else {
+      safeCloseDialog(dialog);
     }
   }, [open]);
 

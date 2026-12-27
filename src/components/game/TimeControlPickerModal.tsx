@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef } from "react";
+import { safeCloseDialog, safeShowModal } from "@/lib/safeDialog";
 import { Clock, Flame, Timer, Users, X, Zap } from "lucide-react";
 import {
   TIME_CONTROLS,
@@ -99,10 +100,10 @@ export function TimeControlPickerModal({
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    if (open && !dialog.open) {
-      dialog.showModal();
-    } else if (!open && dialog.open) {
-      dialog.close();
+    if (open) {
+      safeShowModal(dialog);
+    } else {
+      safeCloseDialog(dialog);
     }
   }, [open]);
 
@@ -130,7 +131,7 @@ export function TimeControlPickerModal({
     };
     const onPointerUp = (e: PointerEvent) => {
       if (pressedOutside && isOutside(e) && dialog.open) {
-        dialog.close();
+        safeCloseDialog(dialog);
       }
       pressedOutside = false;
     };
