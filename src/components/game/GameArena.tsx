@@ -1456,6 +1456,23 @@ export function GameArena() {
       else if (move.captured) soundEngine.play("capture");
       else soundEngine.play("move");
 
+      let terminalResult: {
+        outcome: MatchOutcome;
+        reason: string;
+        winnerColor: "w" | "b" | "d";
+      } | null = null;
+      if (chess.isCheckmate()) {
+        terminalResult = { outcome: "win", reason: "Checkmate", winnerColor: myColor };
+      } else if (chess.isStalemate()) {
+        terminalResult = { outcome: "draw", reason: "Stalemate", winnerColor: "d" };
+      } else if (chess.isThreefoldRepetition()) {
+        terminalResult = { outcome: "draw", reason: "Threefold Repetition", winnerColor: "d" };
+      } else if (chess.isInsufficientMaterial()) {
+        terminalResult = { outcome: "draw", reason: "Insufficient Material", winnerColor: "d" };
+      } else if (chess.isDraw()) {
+        terminalResult = { outcome: "draw", reason: "50-Move Rule Draw", winnerColor: "d" };
+      }
+
       const isHuman = isHumanMatchRef.current;
       const rid = roomIdRef.current;
       if (isHuman && rid) {
@@ -1466,33 +1483,27 @@ export function GameArena() {
           to: move.to,
           promotion: move.promotion,
           clockRemainingMs: myColor === "w" ? whiteMsRef.current : blackMsRef.current,
+          endGame: terminalResult
+            ? {
+                winnerColor: terminalResult.winnerColor,
+                reason: terminalResult.reason,
+              }
+            : undefined,
         });
-        matchmakingProvider.setPollingState(
-          activeTcRef.current === "1+0" ||
-            whiteMsRef.current < 15_000 ||
-            blackMsRef.current < 15_000,
-          false
-        );
+        if (!terminalResult) {
+          matchmakingProvider.setPollingState(
+            activeTcRef.current === "1+0" ||
+              whiteMsRef.current < 15_000 ||
+              blackMsRef.current < 15_000,
+            false
+          );
+        }
       }
 
-      if (chess.isCheckmate()) {
-        void finishGameRef.current("win", "Checkmate");
-        return true;
-      }
-      if (chess.isStalemate()) {
-        void finishGameRef.current("draw", "Stalemate");
-        return true;
-      }
-      if (chess.isThreefoldRepetition()) {
-        void finishGameRef.current("draw", "Threefold Repetition");
-        return true;
-      }
-      if (chess.isInsufficientMaterial()) {
-        void finishGameRef.current("draw", "Insufficient Material");
-        return true;
-      }
-      if (chess.isDraw()) {
-        void finishGameRef.current("draw", "50-Move Rule Draw");
+      if (terminalResult) {
+        void finishGameRef.current(terminalResult.outcome, terminalResult.reason, {
+          skipEndRoom: isHuman && Boolean(rid),
+        });
         return true;
       }
 

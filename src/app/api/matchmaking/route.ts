@@ -559,6 +559,20 @@ export async function POST(req: NextRequest) {
         typeof body.plyIndex === "number" && Number.isFinite(body.plyIndex)
           ? Math.max(0, Math.floor(body.plyIndex))
           : null;
+      const rawEndGame =
+        body.endGame && typeof body.endGame === "object"
+          ? (body.endGame as { winnerColor?: unknown; reason?: unknown })
+          : null;
+      const endWinnerColor =
+        rawEndGame?.winnerColor === "w" ||
+        rawEndGame?.winnerColor === "b" ||
+        rawEndGame?.winnerColor === "d"
+          ? rawEndGame.winnerColor
+          : null;
+      const endReason =
+        typeof rawEndGame?.reason === "string" && rawEndGame.reason.trim().length > 0
+          ? rawEndGame.reason.trim().slice(0, 48)
+          : null;
 
       const conn = await pool.getConnection();
       try {
@@ -573,12 +587,8 @@ export async function POST(req: NextRequest) {
         }
         const room = rows[0];
         const moves = parseJsonArray<StoredMove>(room.moves_json);
-        if (room.status === "ended") {
-          await conn.commit();
-          return NextResponse.json({ ok: false, ended: true, movesCount: moves.length });
-        }
 
-        // Idempotent retry check: if this exact ply was already stored by this sender, ack it cleanly
+        // Idempotent retry check (runs even if room already ended so retried checkmate moves ack cleanly)
         if (plyIndex !== null && plyIndex < moves.length) {
           const existing = moves[plyIndex];
           if (
@@ -591,12 +601,22 @@ export async function POST(req: NextRequest) {
             return NextResponse.json({
               ok: true,
               alreadyStored: true,
+              ended: room.status === "ended",
               index: plyIndex,
               movesCount: moves.length,
             });
           }
+          if (room.status === "ended") {
+            await conn.commit();
+            return NextResponse.json({ ok: false, ended: true, movesCount: moves.length });
+          }
           await conn.commit();
           return NextResponse.json({ ok: false, conflict: true, movesCount: moves.length });
+        }
+
+        if (room.status === "ended") {
+          await conn.commit();
+          return NextResponse.json({ ok: false, ended: true, movesCount: moves.length });
         }
 
         // Turn & order guard so out-of-order retries or wrong-turn packets can never corrupt move history
@@ -645,6 +665,30 @@ export async function POST(req: NextRequest) {
         });
 
         const clockCol = senderColor === "w" ? "white_ms" : "black_ms";
+        const shouldEndAtomically = Boolean(
+          endWinnerColor &&
+            endReason &&
+            (endWinnerColor === "d" || endWinnerColor === senderColor)
+        );
+
+        if (shouldEndAtomically) {
+          await conn.query(
+            `UPDATE live_rooms
+             SET moves_json = ?, ${clockCol} = ?, status = 'ended',
+                 winner_color = COALESCE(winner_color, ?),
+                 end_reason = COALESCE(end_reason, ?)
+             WHERE room_id = ?`,
+            [JSON.stringify(moves), finalClockMs, endWinnerColor, endReason, roomId]
+          );
+          await conn.commit();
+          return NextResponse.json({
+            ok: true,
+            index: nextIndex,
+            movesCount: moves.length,
+            clockMs: finalClockMs,
+            ended: true,
+          });
+        }
 
         await conn.query(
           `UPDATE live_rooms SET moves_json = ?, ${clockCol} = ? WHERE room_id = ?`,
@@ -761,6 +805,21 @@ export async function POST(req: NextRequest) {
         const isTimeoutClaim =
           (lowerReason.includes("timeout") || lowerReason.includes("flag")) &&
           (winnerColor === "w" || winnerColor === "b");
+
+        const isMoveBasedEnd =
+          !isTimeoutClaim &&
+          winnerColor !== "a" &&
+          !lowerReason.includes("abort") &&
+          !lowerReason.includes("resign");
+        if (isMoveBasedEnd && expectedPly !== null && moves.length < expectedPly) {
+          await conn.commit();
+          return NextResponse.json({
+            ok: true,
+            rejected: true,
+            reason: "MOVE_PENDING",
+            totalMoves: moves.length,
+          });
+        }
 
         if (
           (lowerReason.includes("timeout") || lowerReason.includes("flag")) &&

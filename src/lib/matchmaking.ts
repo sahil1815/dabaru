@@ -39,6 +39,10 @@ export interface RemoteMovePayload {
   to: string;
   promotion?: string;
   clockRemainingMs: number;
+  endGame?: {
+    winnerColor: "w" | "b" | "d";
+    reason: string;
+  };
 }
 
 export interface FriendRoomPreview {
@@ -982,6 +986,7 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
       const res = await fetch("/api/matchmaking", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        keepalive: Boolean(move.endGame),
         body: JSON.stringify({
           action: "move",
           roomId: move.roomId,
@@ -991,6 +996,7 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
           to: move.to,
           promotion: move.promotion,
           clockRemainingMs: move.clockRemainingMs,
+          endGame: move.endGame,
         }),
       });
       if (this.pollEpoch !== epoch || this.activeRoomId !== move.roomId) return;
@@ -1015,9 +1021,17 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
             this.retryTimers.delete(plyKey);
           }
           this.seenMoves = Math.max(this.seenMoves, plyKey + 1);
+          if (data.ended || move.endGame) {
+            this.endedNotified = true;
+            this.stopPolling();
+            return;
+          }
           if (typeof data.movesCount === "number" && data.movesCount > plyKey + 1) {
             this.scheduleTickFn?.(50);
           }
+        } else if (data.ended || move.endGame) {
+          this.endedNotified = true;
+          this.stopPolling();
         }
         return;
       }
