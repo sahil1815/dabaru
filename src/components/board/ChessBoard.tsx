@@ -356,7 +356,11 @@ export const ChessBoard = React.memo(function ChessBoard({
         // Start drag or select if it's player's own piece on player's turn
         if (piece && piece.color === playerColor && chess.turn() === playerColor) {
           e.preventDefault();
-          (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
+          try {
+            (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
+          } catch {
+            // ignore stale/synthetic mobile pointer
+          }
           const rect = containerRef.current?.getBoundingClientRect() ?? null;
           boardRectRef.current = rect;
           setSelectedSquare(sq);
@@ -388,7 +392,11 @@ export const ChessBoard = React.memo(function ChessBoard({
       const virtualPiece = displayBoard[rankIdx][fileIdx];
       if (virtualPiece && virtualPiece.color === playerColor) {
         e.preventDefault();
-        (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
+        try {
+          (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
+        } catch {
+          // ignore stale/synthetic mobile pointer
+        }
         const rect = containerRef.current?.getBoundingClientRect() ?? null;
         boardRectRef.current = rect;
         setSelectedSquare(sq);

@@ -34,18 +34,26 @@ class SoundEngine {
       }
     }
     if (!this.ctx) {
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return null;
-      this.ctx = new AudioCtx();
-      this.master = this.ctx.createDynamicsCompressor();
-      this.master.threshold.setValueAtTime(-16, this.ctx.currentTime);
-      this.master.knee.setValueAtTime(18, this.ctx.currentTime);
-      this.master.ratio.setValueAtTime(4, this.ctx.currentTime);
-      this.master.attack.setValueAtTime(0.003, this.ctx.currentTime);
-      this.master.release.setValueAtTime(0.15, this.ctx.currentTime);
-      this.master.connect(this.ctx.destination);
+      try {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (!AudioCtx) return null;
+        this.ctx = new AudioCtx();
+      } catch {
+        return null;
+      }
+      try {
+        this.master = this.ctx.createDynamicsCompressor();
+        this.master.threshold.setValueAtTime(-16, this.ctx.currentTime);
+        this.master.knee.setValueAtTime(18, this.ctx.currentTime);
+        this.master.ratio.setValueAtTime(4, this.ctx.currentTime);
+        this.master.attack.setValueAtTime(0.003, this.ctx.currentTime);
+        this.master.release.setValueAtTime(0.15, this.ctx.currentTime);
+        this.master.connect(this.ctx.destination);
+      } catch {
+        this.master = null;
+      }
     }
     return this.ctx;
   }
@@ -55,20 +63,20 @@ class SoundEngine {
   }
 
   public unlock(): void {
-    const ctx = this.ensureContext();
-    if (!ctx) return;
-    if (ctx.state === "suspended") {
-      ctx.resume().catch(() => {});
-    }
-    // Silent 1-sample buffer reliably unlocks iOS Safari Web Audio
     try {
-      const buf = ctx.createBuffer(1, 1, ctx.sampleRate);
+      const ctx = this.ensureContext();
+      if (!ctx) return;
+      if (ctx.state === "suspended") {
+        ctx.resume().catch(() => {});
+      }
+      // Silent 1-sample buffer reliably unlocks iOS Safari Web Audio
+      const buf = ctx.createBuffer(1, 1, ctx.sampleRate || 44100);
       const src = ctx.createBufferSource();
       src.buffer = buf;
       src.connect(ctx.destination);
       src.start(0);
     } catch {
-      // ignore
+      // ignore (e.g., Brave Shields strict audio fingerprinting)
     }
   }
 
@@ -132,29 +140,33 @@ class SoundEngine {
     osc.start(time);
     osc.stop(time + duration + 0.015);
 
-    // Subtle crisp wooden click transient
-    const bufferSize = Math.floor(ctx.sampleRate * 0.028);
-    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.2));
+    // Subtle crisp wooden click transient (guarded against Brave Shields audio restrictions)
+    try {
+      const bufferSize = Math.max(1, Math.floor((ctx.sampleRate || 44100) * 0.028));
+      const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate || 44100);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.2));
+      }
+      const noise = ctx.createBufferSource();
+      noise.buffer = buffer;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.frequency.setValueAtTime(1500, time);
+      filter.Q.setValueAtTime(1.5, time);
+
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(gainPeak * 0.55, time);
+      nGain.gain.exponentialRampToValueAtTime(0.001, time + 0.028);
+
+      noise.connect(filter);
+      filter.connect(nGain);
+      nGain.connect(out);
+      noise.start(time);
+    } catch {
+      // main wood tap tone already played; skip noise transient safely
     }
-    const noise = ctx.createBufferSource();
-    noise.buffer = buffer;
-
-    const filter = ctx.createBiquadFilter();
-    filter.type = "bandpass";
-    filter.frequency.setValueAtTime(1500, time);
-    filter.Q.setValueAtTime(1.5, time);
-
-    const nGain = ctx.createGain();
-    nGain.gain.setValueAtTime(gainPeak * 0.55, time);
-    nGain.gain.exponentialRampToValueAtTime(0.001, time + 0.028);
-
-    noise.connect(filter);
-    filter.connect(nGain);
-    nGain.connect(out);
-    noise.start(time);
   }
 
   private playTone(
@@ -180,9 +192,10 @@ class SoundEngine {
   }
 
   private dispatch(ctx: AudioContext, sound: ChessSound): void {
-    const t = ctx.currentTime;
+    try {
+      const t = ctx.currentTime;
 
-    switch (sound) {
+      switch (sound) {
       case "move":
         this.playWoodTap(ctx, t, 225, 0.34, 0.068);
         break;
@@ -237,21 +250,28 @@ class SoundEngine {
         this.playTone(ctx, t + 0.16, 440.0, 0.34, "sine", 0.16);
         this.playTone(ctx, t + 0.16, 523.25, 0.34, "sine", 0.12);
         break;
+      }
+    } catch {
+      // never interrupt gameplay on Web Audio errors
     }
   }
 
   public play(sound: ChessSound): void {
     if (this.isMuted()) return;
-    const ctx = this.ensureContext();
-    if (!ctx) return;
-    if (ctx.state === "suspended") {
-      ctx
-        .resume()
-        .then(() => this.dispatch(ctx, sound))
-        .catch(() => {});
-      return;
+    try {
+      const ctx = this.ensureContext();
+      if (!ctx) return;
+      if (ctx.state === "suspended") {
+        ctx
+          .resume()
+          .then(() => this.dispatch(ctx, sound))
+          .catch(() => {});
+        return;
+      }
+      this.dispatch(ctx, sound);
+    } catch {
+      // ignore Web Audio failure
     }
-    this.dispatch(ctx, sound);
   }
 }
 
