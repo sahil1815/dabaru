@@ -1007,9 +1007,16 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
       const data = (await res.json()) as {
         ok?: boolean;
         ended?: boolean;
+        flagged?: boolean;
         conflict?: boolean;
         outOfOrder?: boolean;
         movesCount?: number;
+        winnerColor?: string | null;
+        endReason?: string | null;
+        whiteMs?: number;
+        blackMs?: number;
+        lastMoveTs?: number | null;
+        serverNow?: number;
       };
       if (this.pollEpoch !== epoch || this.activeRoomId !== move.roomId) return;
       if (data.ok) {
@@ -1021,6 +1028,21 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
             this.retryTimers.delete(plyKey);
           }
           this.seenMoves = Math.max(this.seenMoves, plyKey + 1);
+          if (
+            typeof data.whiteMs === "number" &&
+            typeof data.blackMs === "number" &&
+            typeof data.movesCount === "number" &&
+            typeof data.serverNow === "number"
+          ) {
+            this.callbacks.onClockSync?.({
+              roomId: move.roomId,
+              whiteMs: data.whiteMs,
+              blackMs: data.blackMs,
+              totalMoves: data.movesCount,
+              lastMoveTs: data.lastMoveTs ?? null,
+              serverNow: data.serverNow,
+            });
+          }
           if (data.ended || move.endGame) {
             this.endedNotified = true;
             this.stopPolling();
@@ -1032,6 +1054,41 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
         } else if (data.ended || move.endGame) {
           this.endedNotified = true;
           this.stopPolling();
+        }
+        return;
+      }
+      if (data.flagged) {
+        if (plyKey >= 0) {
+          this.pendingMoves.delete(plyKey);
+          const timer = this.retryTimers.get(plyKey);
+          if (timer !== undefined) {
+            window.clearTimeout(timer);
+            this.retryTimers.delete(plyKey);
+          }
+        }
+        if (
+          typeof data.whiteMs === "number" &&
+          typeof data.blackMs === "number" &&
+          typeof data.movesCount === "number" &&
+          typeof data.serverNow === "number"
+        ) {
+          this.callbacks.onClockSync?.({
+            roomId: move.roomId,
+            whiteMs: data.whiteMs,
+            blackMs: data.blackMs,
+            totalMoves: data.movesCount,
+            lastMoveTs: data.lastMoveTs ?? null,
+            serverNow: data.serverNow,
+          });
+        }
+        if (!this.endedNotified) {
+          this.endedNotified = true;
+          this.stopPolling();
+          this.callbacks.onRemoteEnd?.({
+            roomId: move.roomId,
+            winnerColor: data.winnerColor ?? null,
+            reason: data.endReason ?? "Timeout (Flagged)",
+          });
         }
         return;
       }

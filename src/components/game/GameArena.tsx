@@ -106,6 +106,10 @@ function getClockDisplayBucket(ms: number): number {
   return 10_000 + Math.floor(ms / 1000);
 }
 
+function getMonoNow(): number {
+  return typeof performance !== "undefined" ? performance.now() : Date.now();
+}
+
 interface LastMovePair extends MoveMeta {
   from: Square;
   to: Square;
@@ -808,12 +812,15 @@ export function GameArena() {
         typeof info.lastMoveTs === "number" ? Math.max(0, info.serverNow - info.lastMoveTs) : 0;
       const authWhite = turn === "w" ? Math.max(0, info.whiteMs - elapsed) : info.whiteMs;
       const authBlack = turn === "b" ? Math.max(0, info.blackMs - elapsed) : info.blackMs;
-      if (Math.abs(whiteMsRef.current - authWhite) > 1500) {
+      const whiteThreshold = turn === "w" ? 250 : 50;
+      const blackThreshold = turn === "b" ? 250 : 50;
+      lastTickRef.current = getMonoNow();
+      if (Math.abs(whiteMsRef.current - authWhite) > whiteThreshold) {
         whiteMsRef.current = authWhite;
         lastWhiteBucketRef.current = getClockDisplayBucket(authWhite);
         setWhiteMs(authWhite);
       }
-      if (Math.abs(blackMsRef.current - authBlack) > 1500) {
+      if (Math.abs(blackMsRef.current - authBlack) > blackThreshold) {
         blackMsRef.current = authBlack;
         lastBlackBucketRef.current = getClockDisplayBucket(authBlack);
         setBlackMs(authBlack);
@@ -868,7 +875,7 @@ export function GameArena() {
       blackMsRef.current = tcCfg.initialMs;
       lastWhiteBucketRef.current = getClockDisplayBucket(tcCfg.initialMs);
       lastBlackBucketRef.current = getClockDisplayBucket(tcCfg.initialMs);
-      lastTickRef.current = Date.now();
+      lastTickRef.current = getMonoNow();
 
       if (params.isHuman) {
         matchmakingProvider.setPollingState(
@@ -924,7 +931,7 @@ export function GameArena() {
       setAbortCountdownSec(null);
       return;
     }
-    const deadline = Date.now() + 15_000;
+    const deadline = getMonoNow() + 15_000;
     setAbortCountdownSec(15);
     const id = window.setInterval(() => {
       if (gameOverLockedRef.current || phaseRef.current !== "playing" || movesCountRef.current >= 2) {
@@ -932,7 +939,7 @@ export function GameArena() {
         setAbortCountdownSec(null);
         return;
       }
-      const rem = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      const rem = Math.max(0, Math.ceil((deadline - getMonoNow()) / 1000));
       setAbortCountdownSec(rem);
       if (rem <= 0) {
         window.clearInterval(id);
@@ -945,11 +952,11 @@ export function GameArena() {
   // High-precision clock loop with 1200ms opponent-flag grace & server verification
   useEffect(() => {
     if (phase !== "playing") return;
-    lastTickRef.current = Date.now();
+    lastTickRef.current = getMonoNow();
 
     const interval = window.setInterval(() => {
       if (gameOverLockedRef.current) return;
-      const now = Date.now();
+      const now = getMonoNow();
       const dt = Math.max(0, now - lastTickRef.current);
       lastTickRef.current = now;
 
@@ -1190,9 +1197,9 @@ export function GameArena() {
       setQueueElapsedSec(0);
       setQueueStatus(`Scanning 64 Zillas for a ${tc} rival...`);
 
-      const startedAt = Date.now();
+      const startedAt = getMonoNow();
       queueTimerRef.current = window.setInterval(() => {
-        setQueueElapsedSec(Math.floor((Date.now() - startedAt) / 1000));
+        setQueueElapsedSec(Math.floor((getMonoNow() - startedAt) / 1000));
       }, 250);
 
       const z = getRankedZilla(zillaIdOverride ?? profile.zillaId);

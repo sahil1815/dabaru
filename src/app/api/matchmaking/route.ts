@@ -554,7 +554,6 @@ export async function POST(req: NextRequest) {
       const from = String(body.from || "").slice(0, 2);
       const to = String(body.to || "").slice(0, 2);
       const promotion = body.promotion ? String(body.promotion).slice(0, 1) : undefined;
-      const clockRemainingMs = Math.max(0, Math.round(Number(body.clockRemainingMs) || 0));
       const plyIndex =
         typeof body.plyIndex === "number" && Number.isFinite(body.plyIndex)
           ? Math.max(0, Math.floor(body.plyIndex))
@@ -637,20 +636,48 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({ ok: false, outOfOrder: true, movesCount: moves.length });
         }
 
+        // 100% server-authoritative clock computation (client-sent clockRemainingMs is ignored)
+        const serverNow = Date.now();
         const prevStoredClockMs = senderColor === "w" ? Number(room.white_ms) : Number(room.black_ms);
         let finalClockMs = prevStoredClockMs;
         if (moves.length >= 1) {
           const prevMove = moves[moves.length - 1];
           if (typeof prevMove?.ts === "number") {
-            const elapsedMs = Math.max(0, Date.now() - prevMove.ts);
-            const strictServerRemaining = Math.max(0, prevStoredClockMs - elapsedMs);
-            finalClockMs = Math.min(
-              prevStoredClockMs,
-              Math.max(strictServerRemaining, Math.min(clockRemainingMs, strictServerRemaining + 1500))
-            );
-          } else {
-            finalClockMs = Math.min(prevStoredClockMs, clockRemainingMs);
+            const elapsedMs = Math.max(0, serverNow - prevMove.ts);
+            finalClockMs = Math.max(0, prevStoredClockMs - elapsedMs);
           }
+        }
+
+        const clockCol = senderColor === "w" ? "white_ms" : "black_ms";
+
+        // Enforce server-side timeout: reject post-flag moves and atomically end the room
+        if (moves.length >= 1 && finalClockMs <= 0) {
+          const timeoutWinner: "w" | "b" = senderColor === "w" ? "b" : "w";
+          await conn.query(
+            `UPDATE live_rooms
+             SET ${clockCol} = 0,
+                 status = 'ended',
+                 winner_color = COALESCE(winner_color, ?),
+                 end_reason = COALESCE(end_reason, 'Timeout (Flagged)')
+             WHERE room_id = ?`,
+            [timeoutWinner, roomId]
+          );
+          await conn.commit();
+          return NextResponse.json({
+            ok: false,
+            ended: true,
+            flagged: true,
+            winnerColor: timeoutWinner,
+            endReason: "Timeout (Flagged)",
+            movesCount: moves.length,
+            whiteMs: senderColor === "w" ? 0 : Number(room.white_ms),
+            blackMs: senderColor === "b" ? 0 : Number(room.black_ms),
+            lastMoveTs:
+              typeof moves[moves.length - 1]?.ts === "number"
+                ? moves[moves.length - 1].ts!
+                : null,
+            serverNow,
+          });
         }
 
         const nextIndex = moves.length;
@@ -661,10 +688,11 @@ export async function POST(req: NextRequest) {
           promotion,
           senderId: playerId,
           clockMs: finalClockMs,
-          ts: Date.now(),
+          ts: serverNow,
         });
 
-        const clockCol = senderColor === "w" ? "white_ms" : "black_ms";
+        const nextWhiteMs = senderColor === "w" ? finalClockMs : Number(room.white_ms);
+        const nextBlackMs = senderColor === "b" ? finalClockMs : Number(room.black_ms);
         const shouldEndAtomically = Boolean(
           endWinnerColor &&
             endReason &&
@@ -686,6 +714,10 @@ export async function POST(req: NextRequest) {
             index: nextIndex,
             movesCount: moves.length,
             clockMs: finalClockMs,
+            whiteMs: nextWhiteMs,
+            blackMs: nextBlackMs,
+            lastMoveTs: serverNow,
+            serverNow,
             ended: true,
           });
         }
@@ -695,7 +727,16 @@ export async function POST(req: NextRequest) {
           [JSON.stringify(moves), finalClockMs, roomId]
         );
         await conn.commit();
-        return NextResponse.json({ ok: true, index: nextIndex, movesCount: moves.length, clockMs: finalClockMs });
+        return NextResponse.json({
+          ok: true,
+          index: nextIndex,
+          movesCount: moves.length,
+          clockMs: finalClockMs,
+          whiteMs: nextWhiteMs,
+          blackMs: nextBlackMs,
+          lastMoveTs: serverNow,
+          serverNow,
+        });
       } catch (err) {
         await conn.rollback();
         throw err;
@@ -859,22 +900,40 @@ export async function POST(req: NextRequest) {
           }
 
           const lastMove = moves[moves.length - 1];
+          const serverNow = Date.now();
           if (typeof lastMove?.ts === "number") {
-            const elapsedMs = Math.max(0, Date.now() - lastMove.ts);
+            const elapsedMs = Math.max(0, serverNow - lastMove.ts);
             const storedClockMs =
               turnColor === "w" ? Number(room.white_ms) : Number(room.black_ms);
             const serverRemainingMs = storedClockMs - elapsedMs;
-            if (serverRemainingMs > 3000) {
+            if (serverRemainingMs > 0) {
               await conn.commit();
               return NextResponse.json({
                 ok: true,
                 rejected: true,
                 reason: "CLOCK_REMAINING",
                 serverRemainingMs,
+                whiteMs: Number(room.white_ms),
+                blackMs: Number(room.black_ms),
+                lastMoveTs: lastMove.ts,
+                serverNow,
                 totalMoves: moves.length,
               });
             }
           }
+
+          const flaggedClockCol = turnColor === "w" ? "white_ms" : "black_ms";
+          await conn.query(
+            `UPDATE live_rooms
+             SET status = 'ended',
+                 ${flaggedClockCol} = 0,
+                 winner_color = COALESCE(winner_color, ?),
+                 end_reason = COALESCE(end_reason, ?)
+             WHERE room_id = ?`,
+            [winnerColor, reason, roomId]
+          );
+          await conn.commit();
+          return NextResponse.json({ ok: true, winnerColor, endReason: reason });
         }
 
         await conn.query(
