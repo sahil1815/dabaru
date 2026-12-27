@@ -466,7 +466,10 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
     const idToUse = pid ?? playerIdRef.current;
     const startSeq = mutationSeqRef.current;
     try {
-      const qs = idToUse ? `?playerId=${encodeURIComponent(idToUse)}` : "";
+      const params = new URLSearchParams();
+      if (idToUse) params.set("playerId", idToUse);
+      if (profileRef.current.zillaId) params.set("zillaId", profileRef.current.zillaId);
+      const qs = params.toString() ? `?${params.toString()}` : "";
       const res = await fetch(`/api/state${qs}`, { cache: "no-store" });
       const data = (await res.json().catch(() => null)) as {
         dbConnected?: boolean;

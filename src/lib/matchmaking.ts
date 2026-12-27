@@ -6,7 +6,7 @@
 
 import { type Color } from "chess.js";
 import { pickRivalForMatch, type ReactionChip } from "@/data/rivals";
-import { getQueueEloRange, INITIAL_AI_RATING, MAX_QUEUE_ELO_DIFF } from "./elo";
+import { getQueueEloRange, getQueueFunnelConfig, INITIAL_AI_RATING } from "./elo";
 import { type TimeControlId } from "./leaderboardStore";
 
 export interface PlayerSummary {
@@ -493,7 +493,8 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
       signal.addEventListener("abort", onAbort, { once: true });
       window.addEventListener("pagehide", onPageHide);
 
-      const { min: minElo, max: maxElo } = getQueueEloRange(player.elo, MAX_QUEUE_ELO_DIFF);
+      const initialFunnel = getQueueFunnelConfig(onlineCount);
+      const { min: minElo, max: maxElo } = getQueueEloRange(player.elo, initialFunnel.stage1Diff);
 
       callbacks.onStatus?.(
         `Searching ${timeControl} rivals rated ${minElo}–${maxElo} ELO...`
@@ -501,19 +502,21 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
       timers.push(
         window.setTimeout(() => {
           if (!settled) callbacks.onStatus?.(`Matching closest skill rating near ${player.elo} ELO...`);
-        }, 2500)
+        }, Math.min(2500, Math.max(1200, initialFunnel.stage1EndSec * 1000 - 500)))
       );
 
       if (humansOnly) {
         timers.push(
           window.setTimeout(() => {
-            if (!settled) callbacks.onStatus?.(`Expanding to ±250 ELO across rivals...`);
-          }, 5_000)
+            if (!settled) {
+              callbacks.onStatus?.(`Expanding to ±${initialFunnel.stage2Diff} ELO across rivals...`);
+            }
+          }, initialFunnel.stage1EndSec * 1000)
         );
         timers.push(
           window.setTimeout(() => {
             if (!settled) callbacks.onStatus?.(`Opening to any rival human in ${timeControl}...`);
-          }, 10_000)
+          }, initialFunnel.stage2EndSec * 1000)
         );
         timers.push(
           window.setTimeout(() => {
@@ -616,20 +619,23 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
                       : 5_500;
                   scheduleAiFallback(targetWindowMs);
 
+                  const liveFunnel = getQueueFunnelConfig(liveOnline);
+                  const stage1Ms = liveFunnel.stage1EndSec * 1000;
+                  const stage2Ms = liveFunnel.stage2EndSec * 1000;
                   const elapsedMs = Date.now() - seekStartedAt;
                   if (targetWindowMs >= 15_000) {
-                    if (elapsedMs < 5_000) {
+                    if (elapsedMs < stage1Ms) {
                       timers.push(
                         window.setTimeout(() => {
                           if (!settled) {
                             callbacks.onStatus?.(
-                              `Expanding to ±250 ELO across rivals...`
+                              `Expanding to ±${liveFunnel.stage2Diff} ELO across rivals...`
                             );
                           }
-                        }, 5_000 - elapsedMs)
+                        }, stage1Ms - elapsedMs)
                       );
                     }
-                    if (elapsedMs < 10_000) {
+                    if (elapsedMs < stage2Ms) {
                       timers.push(
                         window.setTimeout(() => {
                           if (!settled) {
@@ -637,7 +643,7 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
                               `Opening to any rival human in ${timeControl}...`
                             );
                           }
-                        }, 10_000 - elapsedMs)
+                        }, stage2Ms - elapsedMs)
                       );
                     }
                     if (elapsedMs < 13_000) {

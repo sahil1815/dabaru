@@ -12,6 +12,7 @@ export const QUEUE_STAGE1_END_SEC = 5;
 export const QUEUE_STAGE2_END_SEC = 10;
 export const QUEUE_STAGE1_ELO_DIFF = MAX_QUEUE_ELO_DIFF;
 export const QUEUE_STAGE2_ELO_DIFF = 250;
+export const QUEUE_HIGH_LIQUIDITY_ONLINE_THRESHOLD = 30;
 export const MIN_PLAYER_ELO = 400;
 export const MAX_PLAYER_ELO = 2800;
 
@@ -22,13 +23,54 @@ export interface QueueStageInfo {
   maxDiff: number | null;
 }
 
-export function getProgressiveQueueStage(waitSec: number): QueueStageInfo {
-  const safeWait = Number.isFinite(waitSec) ? Math.max(0, waitSec) : 0;
-  if (safeWait < QUEUE_STAGE1_END_SEC) {
-    return { stage: "fair", maxDiff: QUEUE_STAGE1_ELO_DIFF };
+export interface QueueFunnelConfig {
+  isHighLiquidity: boolean;
+  stage1Diff: number;
+  stage2Diff: number;
+  stage1EndSec: number;
+  stage2EndSec: number;
+  stage2MinWaitSec: number;
+  openMinWaitSec: number;
+  openFastTrackWaitSec: number;
+}
+
+export function getQueueFunnelConfig(onlineCount: number = 1): QueueFunnelConfig {
+  const safeOnline = Number.isFinite(onlineCount) ? Math.max(0, onlineCount) : 1;
+  if (safeOnline >= QUEUE_HIGH_LIQUIDITY_ONLINE_THRESHOLD) {
+    return {
+      isHighLiquidity: true,
+      stage1Diff: QUEUE_STAGE1_ELO_DIFF,
+      stage2Diff: QUEUE_STAGE2_ELO_DIFF,
+      stage1EndSec: QUEUE_STAGE1_END_SEC,
+      stage2EndSec: QUEUE_STAGE2_END_SEC,
+      stage2MinWaitSec: 2,
+      openMinWaitSec: 3,
+      openFastTrackWaitSec: 12,
+    };
   }
-  if (safeWait < QUEUE_STAGE2_END_SEC) {
-    return { stage: "expanded", maxDiff: QUEUE_STAGE2_ELO_DIFF };
+  return {
+    isHighLiquidity: false,
+    stage1Diff: 200,
+    stage2Diff: 400,
+    stage1EndSec: 3,
+    stage2EndSec: 7,
+    stage2MinWaitSec: 0,
+    openMinWaitSec: 0,
+    openFastTrackWaitSec: 7,
+  };
+}
+
+export function getProgressiveQueueStage(
+  waitSec: number,
+  onlineCount: number = 1
+): QueueStageInfo {
+  const safeWait = Number.isFinite(waitSec) ? Math.max(0, waitSec) : 0;
+  const cfg = getQueueFunnelConfig(onlineCount);
+  if (safeWait < cfg.stage1EndSec) {
+    return { stage: "fair", maxDiff: cfg.stage1Diff };
+  }
+  if (safeWait < cfg.stage2EndSec) {
+    return { stage: "expanded", maxDiff: cfg.stage2Diff };
   }
   return { stage: "open", maxDiff: null };
 }
@@ -37,16 +79,28 @@ export function canPairProgressiveQueue(
   eloA: number,
   waitSecA: number,
   eloB: number,
-  waitSecB: number
+  waitSecB: number,
+  onlineCount: number = 1
 ): boolean {
   const diff = Math.abs(clampPlayerElo(eloA) - clampPlayerElo(eloB));
-  if (diff <= QUEUE_STAGE1_ELO_DIFF) return true;
-  const maxWait = Math.max(0, Number.isFinite(waitSecA) ? waitSecA : 0, Number.isFinite(waitSecB) ? waitSecB : 0);
-  const minWait = Math.min(Math.max(0, Number.isFinite(waitSecA) ? waitSecA : 0), Math.max(0, Number.isFinite(waitSecB) ? waitSecB : 0));
-  if (diff <= QUEUE_STAGE2_ELO_DIFF) {
-    return maxWait >= QUEUE_STAGE1_END_SEC && minWait >= 2;
+  const cfg = getQueueFunnelConfig(onlineCount);
+  if (diff <= cfg.stage1Diff) return true;
+  const maxWait = Math.max(
+    0,
+    Number.isFinite(waitSecA) ? waitSecA : 0,
+    Number.isFinite(waitSecB) ? waitSecB : 0
+  );
+  const minWait = Math.min(
+    Math.max(0, Number.isFinite(waitSecA) ? waitSecA : 0),
+    Math.max(0, Number.isFinite(waitSecB) ? waitSecB : 0)
+  );
+  if (diff <= cfg.stage2Diff) {
+    return maxWait >= cfg.stage1EndSec && minWait >= cfg.stage2MinWaitSec;
   }
-  return (maxWait >= QUEUE_STAGE2_END_SEC && minWait >= 3) || (maxWait >= 12 && minWait >= 1);
+  return (
+    (maxWait >= cfg.stage2EndSec && minWait >= cfg.openMinWaitSec) ||
+    (maxWait >= cfg.openFastTrackWaitSec && minWait >= 1)
+  );
 }
 
 export function clampPlayerElo(elo: number): number {

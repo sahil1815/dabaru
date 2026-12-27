@@ -7,8 +7,7 @@ import {
   canPairProgressiveQueue,
   clampPlayerElo,
   getQueueEloRange,
-  isFairQueueMatch,
-  MAX_QUEUE_ELO_DIFF,
+  getQueueFunnelConfig,
   QUEUE_WINDOW_MAX_SEC,
 } from "@/lib/elo";
 import { getTimeControlInitialMs, normalizeTimeControl } from "@/lib/timeControls";
@@ -161,8 +160,9 @@ async function tryPairWaitingQueueRoom(
 
   const myElo = clampPlayerElo(Number(currentRoom.host_elo));
   const myWaitSec = Number(currentRoom.wait_sec ?? 0);
+  const activity = await getLiveQueueActivity(pool);
 
-  // Strictly pair rival Zillas only, expanding allowed ELO gap progressively across 15s
+  // Strictly pair rival Zillas only, expanding allowed ELO gap dynamically based on live liquidity
   const [candidates] = await pool.query<RowDataPacket[]>(
     `SELECT room_id, host_elo, TIMESTAMPDIFF(SECOND, created_at, NOW()) AS wait_sec
      FROM live_rooms
@@ -190,7 +190,8 @@ async function tryPairWaitingQueueRoom(
       myElo,
       myWaitSec,
       Number(c.host_elo),
-      Number(c.wait_sec ?? 0)
+      Number(c.wait_sec ?? 0),
+      activity.onlineCount
     )
   );
   if (!chosen) return null;
@@ -230,7 +231,8 @@ async function tryPairWaitingQueueRoom(
         Number(myRoom.host_elo),
         Number(myRoom.wait_sec ?? myWaitSec),
         Number(otherRoom.host_elo),
-        Number(otherRoom.wait_sec ?? 0)
+        Number(otherRoom.wait_sec ?? 0),
+        activity.onlineCount
       )
     ) {
       await conn.query(
@@ -288,7 +290,9 @@ export async function POST(req: NextRequest) {
       const reqElo = clampPlayerElo(Number(body.elo) || 1200);
       const ident = await resolveLockedIdentity(pool, reqPlayerId, reqNickname, reqZillaId, reqElo);
       const { playerId, nickname, zillaId, elo } = ident;
-      const { min: minElo, max: maxElo } = getQueueEloRange(elo, MAX_QUEUE_ELO_DIFF);
+      const seekActivity = await getLiveQueueActivity(pool);
+      const funnel = getQueueFunnelConfig(seekActivity.onlineCount);
+      const { min: minElo, max: maxElo } = getQueueEloRange(elo, funnel.stage1Diff);
       const tc = normalizeTimeControl(body.timeControl);
       const initMs = getTimeControlInitialMs(tc);
 
@@ -302,26 +306,31 @@ export async function POST(req: NextRequest) {
           "DELETE FROM live_rooms WHERE host_id = ? AND mode = 'queue' AND status = 'waiting'",
           [playerId]
         );
-        // Strictly pair rival Zillas only within ±100 ELO
+        // Strictly pair rival Zillas only using auto-scaling progressive ELO funnel for instant 0ms joins
         const [waiting] = await conn.query<RoomRow[]>(
-          `SELECT * FROM live_rooms
+          `SELECT *, TIMESTAMPDIFF(SECOND, created_at, NOW()) AS wait_sec
+           FROM live_rooms
            WHERE status = 'waiting'
              AND mode = 'queue'
              AND time_control = ?
              AND host_id <> ?
              AND host_zilla_id <> ?
-             AND host_elo BETWEEN ? AND ?
              AND updated_at >= (NOW() - INTERVAL ? SECOND)
            ORDER BY ABS(host_elo - ?) ASC, updated_at ASC
-           LIMIT 1 FOR UPDATE`,
-          [tc, playerId, zillaId, minElo, maxElo, QUEUE_WINDOW_MAX_SEC, elo]
+           LIMIT 10 FOR UPDATE`,
+          [tc, playerId, zillaId, QUEUE_WINDOW_MAX_SEC, elo]
         );
 
-        if (
-          waiting.length > 0 &&
-          isFairQueueMatch(Number(waiting[0].host_elo), elo, MAX_QUEUE_ELO_DIFF)
-        ) {
-          const room = waiting[0];
+        const room = waiting.find((c) =>
+          canPairProgressiveQueue(
+            elo,
+            0,
+            Number(c.host_elo),
+            Number(c.wait_sec ?? 0),
+            seekActivity.onlineCount
+          )
+        );
+        if (room) {
           await conn.query(
             `UPDATE live_rooms
              SET status = 'playing', guest_id = ?, guest_name = ?, guest_zilla_id = ?, guest_elo = ?

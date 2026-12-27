@@ -44,7 +44,8 @@ interface SharedStateSnapshot {
   }>;
   onlineCount: number;
   totalMatches: number;
-  queueActivity: Record<TimeControlId, { waiting: number; playing: number }>;
+  playingByTc: Record<TimeControlId, number>;
+  waitingRooms: Array<{ tc: TimeControlId; zillaId: string; hostId: string }>;
 }
 
 const SHARED_CACHE_TTL_MS = 5_000;
@@ -68,10 +69,16 @@ export async function GET(req: NextRequest) {
     await ensureSchema();
     const pool = getPool();
     const queryPlayerId = req.nextUrl.searchParams.get("playerId")?.trim().slice(0, 64) || null;
+    const queryZillaRaw = req.nextUrl.searchParams.get("zillaId")?.trim().slice(0, 64) || "";
     const today = getDhakaDateString();
 
     let shared = globalThis.__dabaruSharedStateCache;
-    if (!shared || Date.now() - shared.ts >= SHARED_CACHE_TTL_MS) {
+    if (
+      !shared ||
+      !Array.isArray(shared.waitingRooms) ||
+      !shared.playingByTc ||
+      Date.now() - shared.ts >= SHARED_CACHE_TTL_MS
+    ) {
       const [districtRows] = await pool.query<DbDistrictRow[]>(
         "SELECT id, name, bn_name, division, code, elo, wins, losses, draws, prev_rank FROM districts"
       );
@@ -114,27 +121,38 @@ export async function GET(req: NextRequest) {
         "SELECT id, text, type, created_at FROM ticker_events ORDER BY id DESC LIMIT 18"
       );
 
-      const queueActivity = Object.fromEntries(
-        TIME_CONTROL_IDS.map((tc) => [tc, { waiting: 0, playing: 0 }])
-      ) as Record<TimeControlId, { waiting: number; playing: number }>;
+      const playingByTc = Object.fromEntries(
+        TIME_CONTROL_IDS.map((tc) => [tc, 0])
+      ) as Record<TimeControlId, number>;
 
-      const [queueRows] = await pool.query<RowDataPacket[]>(
-        `SELECT time_control,
-                SUM(CASE WHEN status = 'waiting' AND mode = 'queue' AND updated_at >= (NOW() - INTERVAL ? SECOND) THEN 1 ELSE 0 END) AS waiting_cnt,
-                SUM(CASE WHEN status = 'playing' AND updated_at >= (NOW() - INTERVAL 15 MINUTE) THEN 1 ELSE 0 END) AS playing_cnt
+      const [playingRows] = await pool.query<RowDataPacket[]>(
+        `SELECT time_control, COUNT(*) AS playing_cnt
          FROM live_rooms
-         WHERE status IN ('waiting', 'playing')
-         GROUP BY time_control`,
-        [QUEUE_WINDOW_MAX_SEC]
+         WHERE status = 'playing'
+           AND updated_at >= (NOW() - INTERVAL 15 MINUTE)
+         GROUP BY time_control`
       );
-      for (const r of queueRows) {
+      for (const r of playingRows) {
         const tc = normalizeTimeControl(r.time_control);
-        queueActivity[tc].waiting += Number(r.waiting_cnt ?? 0);
-        queueActivity[tc].playing += Number(r.playing_cnt ?? 0);
+        playingByTc[tc] += Number(r.playing_cnt ?? 0);
       }
       for (const tc of TIME_CONTROL_IDS) {
-        queueActivity[tc].playing += aiPlayingByTc[tc] ?? 0;
+        playingByTc[tc] += aiPlayingByTc[tc] ?? 0;
       }
+
+      const [waitingRoomRows] = await pool.query<RowDataPacket[]>(
+        `SELECT time_control, host_zilla_id, host_id
+         FROM live_rooms
+         WHERE status = 'waiting'
+           AND mode = 'queue'
+           AND updated_at >= (NOW() - INTERVAL ? SECOND)`,
+        [QUEUE_WINDOW_MAX_SEC]
+      );
+      const waitingRooms = waitingRoomRows.map((r) => ({
+        tc: normalizeTimeControl(r.time_control),
+        zillaId: String(r.host_zilla_id || ""),
+        hostId: String(r.host_id || ""),
+      }));
 
       const ticker = tickerRows.map((t) => ({
         id: `db-${t.id}`,
@@ -165,12 +183,13 @@ export async function GET(req: NextRequest) {
         ticker,
         onlineCount: Math.max(1, totalOnline),
         totalMatches,
-        queueActivity,
+        playingByTc,
+        waitingRooms,
       };
       globalThis.__dabaruSharedStateCache = shared;
     }
 
-    const { standings, ticker, onlineCount, totalMatches, queueActivity } = shared;
+    const { standings, ticker, onlineCount, totalMatches, playingByTc, waitingRooms } = shared;
 
     // Prefer authenticated user session cookie over guest localStorage playerId
     const userSession = await getSessionFromCookies(pool, "user");
@@ -206,6 +225,18 @@ export async function GET(req: NextRequest) {
         const validZilla = DISTRICT_MAP[p.zilla_id] ? p.zilla_id : "dhaka";
         profile = mapPlayerRowToProfile(p, today, validZilla);
       }
+    }
+
+    // Build rival-only waiting counts per viewer (exclude own room and same-Zilla rooms)
+    const viewerZillaId = profile?.zillaId || (DISTRICT_MAP[queryZillaRaw] ? queryZillaRaw : null);
+    const viewerPlayerId = effectivePlayerId || queryPlayerId;
+    const queueActivity = Object.fromEntries(
+      TIME_CONTROL_IDS.map((tc) => [tc, { waiting: 0, playing: playingByTc[tc] ?? 0 }])
+    ) as Record<TimeControlId, { waiting: number; playing: number }>;
+    for (const r of waitingRooms) {
+      if (viewerPlayerId && r.hostId === viewerPlayerId) continue;
+      if (viewerZillaId && r.zillaId === viewerZillaId) continue;
+      queueActivity[r.tc].waiting += 1;
     }
 
     return NextResponse.json(

@@ -2164,6 +2164,61 @@ export function GameArena() {
     ? "max-w-[min(100vw,640px)] lg:max-w-[min(600px,calc(100dvh-210px))]"
     : "max-w-[min(100vw,560px)] lg:max-w-[min(600px,calc(100dvh-132px))]";
 
+  const bestWaitingTc = useMemo(() => {
+    if (selectedTc && (queueActivity[selectedTc]?.waiting ?? 0) > 0) {
+      return { tc: selectedTc, count: queueActivity[selectedTc].waiting };
+    }
+    let best: { tc: TimeControlId; count: number } | null = null;
+    for (const tc of TIME_CONTROL_IDS) {
+      const count = queueActivity[tc]?.waiting ?? 0;
+      if (count > 0 && (!best || count > best.count)) {
+        best = { tc, count };
+      }
+    }
+    return best;
+  }, [queueActivity, selectedTc]);
+
+  const otherWaitingTc = useMemo(() => {
+    if (phase !== "searching") return null;
+    let best: { tc: TimeControlId; count: number } | null = null;
+    for (const tc of TIME_CONTROL_IDS) {
+      if (tc === queueTc) continue;
+      const count = queueActivity[tc]?.waiting ?? 0;
+      if (count > 0 && (!best || count > best.count)) {
+        best = { tc, count };
+      }
+    }
+    return best;
+  }, [phase, queueActivity, queueTc]);
+
+  const renderWaitingRivalBanner = () => {
+    if (!bestWaitingTc || phase !== "idle") return null;
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          setSelectedTc(bestWaitingTc.tc);
+          void startMatchmaking(bestWaitingTc.tc);
+        }}
+        className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#22C55E]/12 hover:bg-[#22C55E]/18 border border-[#22C55E]/35 transition-colors cursor-pointer"
+      >
+        <span className="inline-flex items-center gap-2 min-w-0 text-xs font-semibold text-[#DCFCE7]">
+          <span className="relative flex h-2 w-2 shrink-0">
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#22C55E] opacity-70" />
+            <span className="relative inline-flex rounded-full h-2 w-2 bg-[#22C55E]" />
+          </span>
+          <span className="truncate">
+            {bestWaitingTc.count} {bestWaitingTc.count === 1 ? "rival" : "rivals"} waiting in{" "}
+            {TIME_CONTROLS[bestWaitingTc.tc].shortLabel}
+          </span>
+        </span>
+        <span className="text-xs font-bold text-[#4ADE80] shrink-0 whitespace-nowrap">
+          Join →
+        </span>
+      </button>
+    );
+  };
+
   const renderTimeControlHeader = () => (
     <div className="flex items-center justify-between gap-2">
       <span className="text-[11px] font-semibold uppercase tracking-wider text-[#9096A2]">
@@ -2615,6 +2670,11 @@ export function GameArena() {
                       statusMessage={queueStatus}
                       elapsedSec={queueElapsedSec}
                       humansOnly={humansOnly}
+                      otherWaitingTc={otherWaitingTc}
+                      onSwitchTimeControl={(tc) => {
+                        setSelectedTc(tc);
+                        void startMatchmaking(tc);
+                      }}
                       onCancel={cancelMatchmaking}
                     />
                   )}
@@ -2713,6 +2773,7 @@ export function GameArena() {
                           {queueNotice}
                         </div>
                       )}
+                      {renderWaitingRivalBanner()}
                       <div className="space-y-2">
                         {renderTimeControlHeader()}
                         {renderTimeControlGrid()}
@@ -3160,6 +3221,8 @@ export function GameArena() {
                         {queueNotice}
                       </div>
                     )}
+
+                    {renderWaitingRivalBanner()}
 
                     <div className="space-y-2">
                       {renderTimeControlHeader()}
