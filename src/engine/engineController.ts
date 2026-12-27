@@ -1,5 +1,6 @@
 import { Chess, type Move } from "chess.js";
-import { computeHumanThinkDelayMs } from "./humanPacing";
+import { type TimeControlId } from "@/lib/timeControls";
+import { computeHumanThinkDelayMs, type AiPaceMode } from "./humanPacing";
 import { stockfishBridge } from "./stockfishBridge";
 
 function getBeginnerMoveProbability(targetElo: number): number {
@@ -117,9 +118,11 @@ class EngineController {
     historySan: string[];
     targetElo: number;
     aiRemainingMs: number;
+    timeControl?: TimeControlId;
+    pace?: AiPaceMode;
     signal?: AbortSignal;
   }): Promise<EngineMoveResult | null> {
-    const { fen, historySan, targetElo, aiRemainingMs, signal } = params;
+    const { fen, historySan, targetElo, aiRemainingMs, timeControl, pace, signal } = params;
     const chess = new Chess(fen);
     const legal = chess.moves({ verbose: true });
     if (legal.length === 0) return null;
@@ -131,6 +134,8 @@ class EngineController {
       isCaptureOrCheck: chess.inCheck() || legal.some((m) => Boolean(m.captured)),
       isForced: legal.length === 1,
       targetElo,
+      timeControl,
+      pace,
     });
 
     const startTime = performance.now();

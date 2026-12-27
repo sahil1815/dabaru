@@ -6,6 +6,7 @@ import {
   Clock,
   Flag,
   Flame,
+  Gauge,
   History,
   Link2,
   Mail,
@@ -62,6 +63,11 @@ import { getDistrictById } from "@/data/districts";
 import { AI_OPPONENT_ZILLA_ID, pickContextualAIReaction, type ReactionChip } from "@/data/rivals";
 import { engineController } from "@/engine/engineController";
 import {
+  AI_PACE_OPTIONS,
+  DEFAULT_AI_PACE,
+  type AiPaceMode,
+} from "@/engine/humanPacing";
+import {
   analyzeGame,
   type GameReviewReport,
   type ReviewProgress,
@@ -99,6 +105,27 @@ import { soundEngine } from "@/lib/soundEngine";
 type GamePhase = "idle" | "searching" | "playing" | "ended";
 
 const START_FEN = new Chess().fen();
+const AI_PACE_KEY = "dabaru_ai_pace_v1";
+
+function readAiPace(): AiPaceMode {
+  if (typeof window === "undefined") return DEFAULT_AI_PACE;
+  try {
+    const raw = window.localStorage.getItem(AI_PACE_KEY);
+    if (raw === "slow" || raw === "normal" || raw === "fast") return raw;
+  } catch {
+    // ignore storage errors
+  }
+  return DEFAULT_AI_PACE;
+}
+
+function writeAiPace(pace: AiPaceMode): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(AI_PACE_KEY, pace);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function getClockDisplayBucket(ms: number): number {
   if (ms <= 0) return -1;
@@ -294,6 +321,9 @@ export function GameArena() {
   // Humans Only (skip AI fallback) preference & inline queue availability notice
   const [humansOnly, setHumansOnly] = useState(false);
   const humansOnlyRef = useRef(false);
+  // AI move speed preference (visible only during AI matches)
+  const [aiPace, setAiPace] = useState<AiPaceMode>(DEFAULT_AI_PACE);
+  const aiPaceRef = useRef<AiPaceMode>(DEFAULT_AI_PACE);
   const [queueNotice, setQueueNotice] = useState<string | null>(null);
   const premovesRef = useRef<PremoveItem[]>([]);
   const handlePlayerMoveRef = useRef<
@@ -336,6 +366,47 @@ export function GameArena() {
     writeHumansOnlyPreference(next);
     setQueueNotice(null);
   }, []);
+
+  const handleChangeAiPace = useCallback((next: AiPaceMode) => {
+    setAiPace(next);
+    aiPaceRef.current = next;
+    writeAiPace(next);
+  }, []);
+
+  const renderAiPaceControl = (compact = false) => (
+    <div
+      role="radiogroup"
+      aria-label="AI move speed"
+      className="inline-flex items-center gap-0.5 rounded-lg bg-[#0E1013] border border-white/[0.08] p-0.5 shrink-0"
+    >
+      {AI_PACE_OPTIONS.map((opt) => {
+        const active = aiPace === opt.id;
+        const activeCls =
+          opt.id === "slow"
+            ? "bg-[#F5B731]/20 text-[#FCD34D] border-[#F5B731]/45"
+            : opt.id === "fast"
+              ? "bg-[#38BDF8]/20 text-[#7DD3FC] border-[#38BDF8]/45"
+              : "bg-[#22C55E]/20 text-[#4ADE80] border-[#22C55E]/45";
+        return (
+          <button
+            key={opt.id}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            title={opt.title}
+            onClick={() => handleChangeAiPace(opt.id)}
+            className={`${
+              compact ? "px-2 py-1 text-[10.5px]" : "px-2.5 py-1 text-[11px]"
+            } rounded-md border font-bold leading-none transition-colors cursor-pointer ${
+              active ? activeCls : "border-transparent text-[#9096A2] hover:text-white"
+            }`}
+          >
+            {opt.label}
+          </button>
+        );
+      })}
+    </div>
+  );
 
   // Live refs so polling callbacks & clock loops NEVER read stale React closures
   const roomIdRef = useRef<string | null>(null);
@@ -386,6 +457,9 @@ export function GameArena() {
     const savedHumansOnly = readHumansOnlyPreference();
     setHumansOnly(savedHumansOnly);
     humansOnlyRef.current = savedHumansOnly;
+    const savedAiPace = readAiPace();
+    setAiPace(savedAiPace);
+    aiPaceRef.current = savedAiPace;
     setQueueTc(profile.preferredTimeControl);
     setFeedbackClientState(readFeedbackClientState());
     if (!profile.onboarded) {
@@ -631,6 +705,8 @@ export function GameArena() {
       historySan: chess.history(),
       targetElo: opponent.elo,
       aiRemainingMs,
+      timeControl: activeTcRef.current,
+      pace: aiPaceRef.current,
       signal: ctrl.signal,
     });
 
@@ -3023,6 +3099,17 @@ export function GameArena() {
                     </button>
                   </div>
 
+                  {/* AI Speed Control (shown ONLY in AI matches) */}
+                  {opponent?.isAI && (
+                    <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-[#191B1F] border border-white/[0.08]">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#D1D5DB]">
+                        <Gauge className="w-3.5 h-3.5 text-[#F5B731] shrink-0" />
+                        <span>AI Speed</span>
+                      </span>
+                      {renderAiPaceControl(true)}
+                    </div>
+                  )}
+
                   {/* Calm 1-line rivalry status strip */}
                   <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-[#191B1F] border border-white/[0.06] text-[11px] text-[#9096A2]">
                     <span className="truncate font-medium">
@@ -3500,6 +3587,15 @@ export function GameArena() {
                           />
                         </button>
                       </div>
+                      {opponent?.isAI && (
+                        <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#131518] border border-white/[0.06]">
+                          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#D1D5DB]">
+                            <Gauge className="w-3.5 h-3.5 text-[#F5B731] shrink-0" />
+                            <span>AI Speed</span>
+                          </span>
+                          {renderAiPaceControl()}
+                        </div>
+                      )}
                     </div>
                   )}
 
