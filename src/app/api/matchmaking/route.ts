@@ -10,7 +10,7 @@ import {
   getQueueFunnelConfig,
   QUEUE_WINDOW_MAX_SEC,
 } from "@/lib/elo";
-import { getTimeControlInitialMs, normalizeTimeControl } from "@/lib/timeControls";
+import { getTimeControlInitialMs, normalizeTimeControl, type TimeControlId } from "@/lib/timeControls";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -33,6 +33,8 @@ interface RoomRow extends RowDataPacket {
   reactions_json: string | null;
   white_ms: number;
   black_ms: number;
+  host_seen_ms: number | null;
+  guest_seen_ms: number | null;
   resigned_by: string | null;
   winner_color: string | null;
   end_reason: string | null;
@@ -57,6 +59,19 @@ interface StoredReaction {
 }
 
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+// Mid-game disconnect & AFK auto-resign thresholds (human 1v1 matches)
+const DISCONNECT_WARN_MS = 10_000;
+const DISCONNECT_AUTORESIGN_MS = 30_000;
+const LEAVE_FASTFORWARD_MS = 15_000;
+const PRESENCE_WRITE_THROTTLE_MS = 4_000;
+const AFK_WARN_WINDOW_MS = 20_000;
+const AFK_LIMIT_BY_TC_MS: Record<TimeControlId, number | null> = {
+  "1+0": null,
+  "3+0": 75_000,
+  "5+0": 105_000,
+  "10+0": 165_000,
+};
 
 async function getLiveQueueActivity(
   pool: Pool
@@ -235,11 +250,21 @@ async function tryPairWaitingQueueRoom(
         activity.onlineCount
       )
     ) {
+      const startNow = Date.now();
       await conn.query(
         `UPDATE live_rooms
-         SET status = 'playing', guest_id = ?, guest_name = ?, guest_zilla_id = ?, guest_elo = ?
+         SET status = 'playing', guest_id = ?, guest_name = ?, guest_zilla_id = ?, guest_elo = ?,
+             host_seen_ms = ?, guest_seen_ms = ?
          WHERE room_id = ?`,
-        [myRoom.host_id, myRoom.host_name, myRoom.host_zilla_id, myRoom.host_elo, otherRoom.room_id]
+        [
+          myRoom.host_id,
+          myRoom.host_name,
+          myRoom.host_zilla_id,
+          myRoom.host_elo,
+          startNow,
+          startNow,
+          otherRoom.room_id,
+        ]
       );
       // Delete ONLY my waiting room so the other player's poll seamlessly sees otherRoom.status === 'playing'
       await conn.query("DELETE FROM live_rooms WHERE room_id = ?", [myRoom.room_id]);
@@ -252,6 +277,8 @@ async function tryPairWaitingQueueRoom(
         guest_name: myRoom.host_name,
         guest_zilla_id: myRoom.host_zilla_id,
         guest_elo: Number(myRoom.host_elo),
+        host_seen_ms: startNow,
+        guest_seen_ms: startNow,
       };
     }
 
@@ -331,11 +358,13 @@ export async function POST(req: NextRequest) {
           )
         );
         if (room) {
+          const startNow = Date.now();
           await conn.query(
             `UPDATE live_rooms
-             SET status = 'playing', guest_id = ?, guest_name = ?, guest_zilla_id = ?, guest_elo = ?
+             SET status = 'playing', guest_id = ?, guest_name = ?, guest_zilla_id = ?, guest_elo = ?,
+                 host_seen_ms = ?, guest_seen_ms = ?
              WHERE room_id = ?`,
-            [playerId, nickname, zillaId, elo, room.room_id]
+            [playerId, nickname, zillaId, elo, startNow, startNow, room.room_id]
           );
           await conn.commit();
           const hostDistrict = getDistrictById(room.host_zilla_id);
@@ -486,11 +515,13 @@ export async function POST(req: NextRequest) {
         }
 
         if (room.status === "waiting") {
+          const startNow = Date.now();
           await conn.query(
             `UPDATE live_rooms
-             SET status = 'playing', guest_id = ?, guest_name = ?, guest_zilla_id = ?, guest_elo = ?
+             SET status = 'playing', guest_id = ?, guest_name = ?, guest_zilla_id = ?, guest_elo = ?,
+                 host_seen_ms = ?, guest_seen_ms = ?
              WHERE room_id = ?`,
-            [playerId, nickname, zillaId, elo, roomId]
+            [playerId, nickname, zillaId, elo, startNow, startNow, roomId]
           );
           await conn.query(
             `UPDATE friend_room_logs
@@ -722,9 +753,10 @@ export async function POST(req: NextRequest) {
           });
         }
 
+        const mySeenCol = isHost ? "host_seen_ms" : "guest_seen_ms";
         await conn.query(
-          `UPDATE live_rooms SET moves_json = ?, ${clockCol} = ? WHERE room_id = ?`,
-          [JSON.stringify(moves), finalClockMs, roomId]
+          `UPDATE live_rooms SET moves_json = ?, ${clockCol} = ?, ${mySeenCol} = ? WHERE room_id = ?`,
+          [JSON.stringify(moves), finalClockMs, serverNow, roomId]
         );
         await conn.commit();
         return NextResponse.json({
@@ -777,6 +809,33 @@ export async function POST(req: NextRequest) {
       } finally {
         conn.release();
       }
+    }
+
+    if (action === "leave_playing") {
+      const roomId = String(body.roomId || "").slice(0, 32).toUpperCase();
+      const playerId = await resolveEffectivePlayerId(pool, String(body.playerId || ""));
+      if (!roomId || !playerId) {
+        return NextResponse.json({ ok: true });
+      }
+      const [rows] = await pool.query<RoomRow[]>(
+        "SELECT status, host_id, guest_id FROM live_rooms WHERE room_id = ? LIMIT 1",
+        [roomId]
+      );
+      if (rows.length > 0 && rows[0].status === "playing") {
+        const isHost = rows[0].host_id === playerId;
+        const isGuest = rows[0].guest_id === playerId;
+        if (isHost || isGuest) {
+          const mySeenCol = isHost ? "host_seen_ms" : "guest_seen_ms";
+          const fastForwardTs = Date.now() - LEAVE_FASTFORWARD_MS;
+          await pool.query(
+            `UPDATE live_rooms
+             SET ${mySeenCol} = LEAST(COALESCE(${mySeenCol}, ?), ?)
+             WHERE room_id = ? AND status = 'playing'`,
+            [fastForwardTs, fastForwardTs, roomId]
+          );
+        }
+      }
+      return NextResponse.json({ ok: true });
     }
 
     if (action === "resign") {
@@ -1026,6 +1085,79 @@ export async function GET(req: NextRequest) {
       rawMoves.length > 0 && typeof rawMoves[rawMoves.length - 1]?.ts === "number"
         ? rawMoves[rawMoves.length - 1].ts!
         : null;
+    const serverNow = Date.now();
+    const isGuest = room.guest_id === playerId;
+    const normalizedTc = normalizeTimeControl(room.time_control);
+
+    let opponentDisconnectRemSec: number | null = null;
+    let inactivityRemSec: number | null = null;
+    let inactivityColor: "w" | "b" | null = null;
+
+    if (room.status === "playing" && (isHost || isGuest)) {
+      const mySeenCol = isHost ? "host_seen_ms" : "guest_seen_ms";
+      const myPrevSeen = isHost ? room.host_seen_ms : room.guest_seen_ms;
+      const oppPrevSeen = isHost ? room.guest_seen_ms : room.host_seen_ms;
+
+      // Throttle DB writes so 400ms polling doesn't write on every tick
+      if (!myPrevSeen || serverNow - Number(myPrevSeen) >= PRESENCE_WRITE_THROTTLE_MS) {
+        await pool.query(
+          `UPDATE live_rooms SET ${mySeenCol} = ? WHERE room_id = ? AND status = 'playing'`,
+          [serverNow, roomId]
+        );
+      }
+
+      // Mid-game disconnect & AFK auto-resign only apply once both sides have moved (ply >= 2)
+      if (rawMoves.length >= 2) {
+        if (oppPrevSeen !== null && Number.isFinite(Number(oppPrevSeen))) {
+          const oppOfflineMs = Math.max(0, serverNow - Number(oppPrevSeen));
+          if (oppOfflineMs >= DISCONNECT_AUTORESIGN_MS) {
+            const winColor = isHost ? room.host_color : room.host_color === "w" ? "b" : "w";
+            await pool.query(
+              `UPDATE live_rooms
+               SET status = 'ended',
+                   winner_color = COALESCE(winner_color, ?),
+                   end_reason = COALESCE(end_reason, 'Opponent Abandoned')
+               WHERE room_id = ? AND status = 'playing'`,
+              [winColor, roomId]
+            );
+            room.status = "ended";
+            room.winner_color = room.winner_color || winColor;
+            room.end_reason = room.end_reason || "Opponent Abandoned";
+          } else if (oppOfflineMs >= DISCONNECT_WARN_MS) {
+            opponentDisconnectRemSec = Math.max(
+              1,
+              Math.ceil((DISCONNECT_AUTORESIGN_MS - oppOfflineMs) / 1000)
+            );
+          }
+        }
+
+        if (room.status === "playing" && lastMoveTs !== null) {
+          const afkLimitMs = AFK_LIMIT_BY_TC_MS[normalizedTc];
+          if (afkLimitMs !== null) {
+            const idleMs = Math.max(0, serverNow - lastMoveTs);
+            const turnColor: "w" | "b" = rawMoves.length % 2 === 0 ? "w" : "b";
+            if (idleMs >= afkLimitMs) {
+              const winColor = turnColor === "w" ? "b" : "w";
+              await pool.query(
+                `UPDATE live_rooms
+                 SET status = 'ended',
+                     winner_color = COALESCE(winner_color, ?),
+                     end_reason = COALESCE(end_reason, 'Inactivity Auto-Resign')
+                 WHERE room_id = ? AND status = 'playing'`,
+                [winColor, roomId]
+              );
+              room.status = "ended";
+              room.winner_color = room.winner_color || winColor;
+              room.end_reason = room.end_reason || "Inactivity Auto-Resign";
+            } else if (afkLimitMs - idleMs <= AFK_WARN_WINDOW_MS) {
+              inactivityRemSec = Math.max(1, Math.ceil((afkLimitMs - idleMs) / 1000));
+              inactivityColor = turnColor;
+            }
+          }
+        }
+      }
+    }
+
     const moves = rawMoves.map((m, idx) => ({
       index: typeof m.index === "number" ? m.index : idx,
       from: m.from,
@@ -1071,7 +1203,7 @@ export async function GET(req: NextRequest) {
       ok: true,
       roomId: room.room_id,
       status: room.status,
-      timeControl: normalizeTimeControl(room.time_control),
+      timeControl: normalizedTc,
       playerColor: isHost ? room.host_color : room.host_color === "w" ? "b" : "w",
       opponent,
       newMoves: moves.filter((m) => m.index >= sinceMove && m.senderId !== playerId),
@@ -1079,7 +1211,10 @@ export async function GET(req: NextRequest) {
       whiteMs: Number(room.white_ms),
       blackMs: Number(room.black_ms),
       lastMoveTs,
-      serverNow: Date.now(),
+      serverNow,
+      opponentDisconnectRemSec,
+      inactivityRemSec,
+      inactivityColor,
       newReactions: reactions.filter((r) => r.ts > sinceReactionTs && r.senderId !== playerId),
       resignedByOpponent: Boolean(room.resigned_by && room.resigned_by !== playerId),
       winnerColor: room.winner_color,

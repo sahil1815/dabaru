@@ -314,6 +314,8 @@ export function GameArena() {
   const [confirmResign, setConfirmResign] = useState(false);
   const confirmResignTimerRef = useRef<number | null>(null);
   const [abortCountdownSec, setAbortCountdownSec] = useState<number | null>(null);
+  const [opponentDisconnectSec, setOpponentDisconnectSec] = useState<number | null>(null);
+  const [inactivityWarning, setInactivityWarning] = useState<{ sec: number; isMe: boolean } | null>(null);
 
   // Chess.com-style Multi-Premove Queue state & ON/OFF preference
   const [premovesEnabled, setPremovesEnabled] = useState(true);
@@ -548,6 +550,8 @@ export function GameArena() {
       updatePremoves([]);
       setAiThinking(false);
       setAbortCountdownSec(null);
+      setOpponentDisconnectSec(null);
+      setInactivityWarning(null);
       oppZeroSinceRef.current = null;
       verifyingFlagRef.current = false;
       setPhase("ended");
@@ -591,6 +595,8 @@ export function GameArena() {
       updatePremoves([]);
       setAiThinking(false);
       setAbortCountdownSec(null);
+      setOpponentDisconnectSec(null);
+      setInactivityWarning(null);
       oppZeroSinceRef.current = null;
       verifyingFlagRef.current = false;
       setPhase("ended");
@@ -931,6 +937,8 @@ export function GameArena() {
         confirmResignTimerRef.current = null;
       }
       setConfirmResign(false);
+      setOpponentDisconnectSec(null);
+      setInactivityWarning(null);
       updatePremoves([]);
 
       if (!params.isHuman) {
@@ -1024,6 +1032,22 @@ export function GameArena() {
     }, 300);
     return () => window.clearInterval(id);
   }, [phase, movesSan.length]);
+
+  // Clear inactivity warning immediately when a new move is played
+  useEffect(() => {
+    setInactivityWarning(null);
+  }, [movesSan.length]);
+
+  // Fast-track disconnect detection if a player closes/navigates away during an active 1v1 game
+  useEffect(() => {
+    if (phase !== "playing" || !isHumanMatch || !roomId || movesSan.length < 2) return;
+    const onPageHide = () => {
+      if (gameOverLockedRef.current || phaseRef.current !== "playing") return;
+      matchmakingProvider.notifyPageLeave(roomId);
+    };
+    window.addEventListener("pagehide", onPageHide);
+    return () => window.removeEventListener("pagehide", onPageHide);
+  }, [phase, isHumanMatch, roomId, movesSan.length]);
 
   // High-precision clock loop with 1200ms opponent-flag grace & server verification
   useEffect(() => {
@@ -1323,11 +1347,27 @@ export function GameArena() {
                   : info.winnerColor === playerColorRef.current
                     ? "win"
                     : "loss";
-              void finishGameRef.current(out, info.reason, { skipEndRoom: true });
+              const displayReason =
+                out === "loss" && info.reason === "Opponent Abandoned"
+                  ? "Abandoned"
+                  : info.reason;
+              void finishGameRef.current(out, displayReason, { skipEndRoom: true });
             },
             getLocalPly: (rid) =>
               roomIdRef.current === rid ? chessRef.current.history().length : 0,
             onClockSync: (info) => syncClocksFromServerRef.current(info),
+            onRoomStatus: (status) => {
+              if (roomIdRef.current !== status.roomId || gameOverLockedRef.current) return;
+              setOpponentDisconnectSec(status.opponentDisconnectRemSec);
+              if (status.inactivityRemSec !== null && status.inactivityColor !== null) {
+                setInactivityWarning({
+                  sec: status.inactivityRemSec,
+                  isMe: status.inactivityColor === playerColorRef.current,
+                });
+              } else {
+                setInactivityWarning(null);
+              }
+            },
           },
           { onlineCount, aiRating: profile.aiRating, humansOnly: humansOnlyRef.current }
         );
@@ -1426,11 +1466,27 @@ export function GameArena() {
               : info.winnerColor === playerColorRef.current
                 ? "win"
                 : "loss";
-          void finishGameRef.current(out, info.reason, { skipEndRoom: true });
+          const displayReason =
+            out === "loss" && info.reason === "Opponent Abandoned"
+              ? "Abandoned"
+              : info.reason;
+          void finishGameRef.current(out, displayReason, { skipEndRoom: true });
         },
         getLocalPly: (rid) =>
           roomIdRef.current === rid ? chessRef.current.history().length : 0,
         onClockSync: (info) => syncClocksFromServerRef.current(info),
+        onRoomStatus: (status) => {
+          if (roomIdRef.current !== status.roomId || gameOverLockedRef.current) return;
+          setOpponentDisconnectSec(status.opponentDisconnectRemSec);
+          if (status.inactivityRemSec !== null && status.inactivityColor !== null) {
+            setInactivityWarning({
+              sec: status.inactivityRemSec,
+              isMe: status.inactivityColor === playerColorRef.current,
+            });
+          } else {
+            setInactivityWarning(null);
+          }
+        },
       });
 
       clearChallengeFromUrl();
@@ -1747,11 +1803,27 @@ export function GameArena() {
                   : info.winnerColor === playerColorRef.current
                     ? "win"
                     : "loss";
-              void finishGameRef.current(out, info.reason, { skipEndRoom: true });
+              const displayReason =
+                out === "loss" && info.reason === "Opponent Abandoned"
+                  ? "Abandoned"
+                  : info.reason;
+              void finishGameRef.current(out, displayReason, { skipEndRoom: true });
             },
             getLocalPly: (rid) =>
               roomIdRef.current === rid ? chessRef.current.history().length : 0,
             onClockSync: (info) => syncClocksFromServerRef.current(info),
+            onRoomStatus: (status) => {
+              if (roomIdRef.current !== status.roomId || gameOverLockedRef.current) return;
+              setOpponentDisconnectSec(status.opponentDisconnectRemSec);
+              if (status.inactivityRemSec !== null && status.inactivityColor !== null) {
+                setInactivityWarning({
+                  sec: status.inactivityRemSec,
+                  isMe: status.inactivityColor === playerColorRef.current,
+                });
+              } else {
+                setInactivityWarning(null);
+              }
+            },
           }
         );
         setChallengeModalOpen(false);
@@ -2813,6 +2885,27 @@ export function GameArena() {
                     </span>
                     <span className="font-mono font-bold text-[#F5B731] tabular-nums shrink-0">
                       Auto-abort {abortCountdownSec}s
+                    </span>
+                  </div>
+                ) : inactivityWarning?.isMe ? (
+                  <div className="w-full h-full flex items-center justify-between gap-2 px-3 rounded-lg bg-[#EF4444]/16 border border-[#EF4444]/40 text-[11px] font-semibold text-[#FCA5A5]">
+                    <span className="truncate">Make a move!</span>
+                    <span className="font-mono font-bold text-[#F87171] tabular-nums shrink-0">
+                      Auto-resign {inactivityWarning.sec}s
+                    </span>
+                  </div>
+                ) : opponentDisconnectSec !== null ? (
+                  <div className="w-full h-full flex items-center justify-between gap-2 px-3 rounded-lg bg-[#F5B731]/14 border border-[#F5B731]/35 text-[11px] font-semibold text-[#FDE68A]">
+                    <span className="truncate">Opponent disconnected</span>
+                    <span className="font-mono font-bold text-[#4ADE80] tabular-nums shrink-0">
+                      Auto-win in {opponentDisconnectSec}s
+                    </span>
+                  </div>
+                ) : inactivityWarning && !inactivityWarning.isMe ? (
+                  <div className="w-full h-full flex items-center justify-between gap-2 px-3 rounded-lg bg-[#F5B731]/14 border border-[#F5B731]/35 text-[11px] font-semibold text-[#FDE68A]">
+                    <span className="truncate">Opponent inactive</span>
+                    <span className="font-mono font-bold text-[#4ADE80] tabular-nums shrink-0">
+                      Auto-win in {inactivityWarning.sec}s
                     </span>
                   </div>
                 ) : null}

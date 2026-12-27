@@ -128,6 +128,8 @@ async function runSchemaBootstrap(): Promise<void> {
          (SELECT COUNT(*) FROM districts) AS d_cnt,
          (SELECT zilla_changes_used FROM players LIMIT 1) AS p_chk,
          (SELECT recorded FROM live_rooms LIMIT 1) AS r_chk,
+         (SELECT host_seen_ms FROM live_rooms LIMIT 1) AS r_hseen_chk,
+         (SELECT guest_seen_ms FROM live_rooms LIMIT 1) AS r_gseen_chk,
          (SELECT activity FROM active_sessions LIMIT 1) AS s_chk,
          (SELECT time_control FROM active_sessions LIMIT 1) AS s_tc_chk,
          (SELECT is_ai FROM active_sessions LIMIT 1) AS s_ai_chk,
@@ -280,6 +282,8 @@ async function runSchemaBootstrap(): Promise<void> {
       reactions_json TEXT NULL,
       white_ms INT NOT NULL,
       black_ms INT NOT NULL,
+      host_seen_ms BIGINT NULL,
+      guest_seen_ms BIGINT NULL,
       resigned_by VARCHAR(64) NULL,
       winner_color CHAR(1) NULL,
       end_reason VARCHAR(48) NULL,
@@ -360,6 +364,8 @@ async function runSchemaBootstrap(): Promise<void> {
   await ensureColumn(pool, "live_rooms", "winner_color", "CHAR(1) NULL");
   await ensureColumn(pool, "live_rooms", "end_reason", "VARCHAR(48) NULL");
   await ensureColumn(pool, "live_rooms", "recorded", "TINYINT(1) NOT NULL DEFAULT 0");
+  await ensureColumn(pool, "live_rooms", "host_seen_ms", "BIGINT NULL");
+  await ensureColumn(pool, "live_rooms", "guest_seen_ms", "BIGINT NULL");
 
   // Backfill matches.match_mode safely from live_rooms and historical room_id conventions
   const [needsModeBackfill] = await pool.query<RowDataPacket[]>(

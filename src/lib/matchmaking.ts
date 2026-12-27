@@ -76,6 +76,14 @@ export interface MatchmakingCallbacks {
     lastMoveTs: number | null;
     serverNow: number;
   }) => void;
+  onRoomStatus?: (status: RoomPresenceStatus) => void;
+}
+
+export interface RoomPresenceStatus {
+  roomId: string;
+  opponentDisconnectRemSec: number | null;
+  inactivityRemSec: number | null;
+  inactivityColor: "w" | "b" | null;
 }
 
 export interface FlagVerifyResult {
@@ -169,6 +177,7 @@ export interface MatchmakingProvider {
   verifyRoomBeforeFlag(roomId: string, playerId: string, expectedPly: number): Promise<FlagVerifyResult>;
   setFastPolling(fast: boolean): void;
   setPollingState(fast: boolean, isMyTurn: boolean): void;
+  notifyPageLeave(roomId: string): void;
   cancelRoom(roomId: string, playerId: string): void;
   cleanup(): void;
 }
@@ -306,6 +315,9 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
           resignedByOpponent?: boolean;
           winnerColor?: string | null;
           endReason?: string | null;
+          opponentDisconnectRemSec?: number | null;
+          inactivityRemSec?: number | null;
+          inactivityColor?: "w" | "b" | null;
         };
         if (this.pollEpoch !== epoch || this.activeRoomId !== roomId) return;
         if (!data.ok) {
@@ -395,6 +407,21 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
             reason: data.endReason ?? "Game Over",
           });
           return;
+        }
+        if (data.status === "playing") {
+          this.callbacks.onRoomStatus?.({
+            roomId,
+            opponentDisconnectRemSec:
+              typeof data.opponentDisconnectRemSec === "number"
+                ? data.opponentDisconnectRemSec
+                : null,
+            inactivityRemSec:
+              typeof data.inactivityRemSec === "number" ? data.inactivityRemSec : null,
+            inactivityColor:
+              data.inactivityColor === "w" || data.inactivityColor === "b"
+                ? data.inactivityColor
+                : null,
+          });
         }
       } catch {
         // ignore transient poll error
@@ -1275,6 +1302,31 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
     } catch {
       return { canFlag: false, totalMoves: expectedPly, status: "playing", winnerColor: null, endReason: null };
     }
+  }
+
+  public notifyPageLeave(roomId: string): void {
+    if (!roomId || !this.activePlayerId || this.endedNotified) return;
+    const payload = JSON.stringify({
+      action: "leave_playing",
+      roomId,
+      playerId: this.activePlayerId,
+    });
+    try {
+      if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
+        const blob = new Blob([payload], { type: "application/json" });
+        if (navigator.sendBeacon("/api/matchmaking", blob)) {
+          return;
+        }
+      }
+    } catch {
+      // fall through to keepalive fetch
+    }
+    fetch("/api/matchmaking", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: payload,
+      keepalive: true,
+    }).catch(() => {});
   }
 
   public cancelRoom(roomId: string, playerId: string): void {
