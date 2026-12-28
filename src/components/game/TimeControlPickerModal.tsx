@@ -272,7 +272,7 @@ export function TimeControlPickerModal({
                   humansOnly ? "text-[#4ADE80] font-medium" : "text-[#9096A2]"
                 }`}
               >
-                {humansOnly ? "· No bots" : "· AI after 15s"}
+                {humansOnly ? "· No bots" : "· Fast AI fallback"}
               </span>
             </div>
             <button

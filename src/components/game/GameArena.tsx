@@ -211,6 +211,7 @@ export function GameArena() {
   const pendingLaunchRef = useRef<{ zillaId?: string; nickname?: string } | null>(null);
   const [queueStatus, setQueueStatus] = useState("Scanning 64 Zillas...");
   const [queueElapsedSec, setQueueElapsedSec] = useState(0);
+  const [isQueueSearch, setIsQueueSearch] = useState(false);
   const queueAbortRef = useRef<AbortController | null>(null);
   const queueTimerRef = useRef<number | null>(null);
 
@@ -1293,6 +1294,7 @@ export function GameArena() {
       setQueueNotice(null);
       setPostGameOpen(false);
       setShareOpen(false);
+      setIsQueueSearch(true);
       setPhase("searching");
       setQueueElapsedSec(0);
       setQueueStatus(`Scanning 64 Zillas for a ${tc} rival...`);
@@ -1369,13 +1371,20 @@ export function GameArena() {
               }
             },
           },
-          { onlineCount, aiRating: profile.aiRating, humansOnly: humansOnlyRef.current }
+          {
+            onlineCount,
+            aiRating: profile.aiRating,
+            humansOnly: humansOnlyRef.current,
+            totalMatches: profile.wins + profile.losses + profile.draws,
+          }
         );
 
         if (queueTimerRef.current) window.clearInterval(queueTimerRef.current);
+        setIsQueueSearch(false);
         beginMatch(match);
       } catch (err) {
         if (queueTimerRef.current) window.clearInterval(queueTimerRef.current);
+        setIsQueueSearch(false);
         if (!ctrl.signal.aborted) {
           setPhase("idle");
           if (err instanceof MatchmakingUnavailableError) {
@@ -1393,6 +1402,9 @@ export function GameArena() {
       profile.personalElo,
       profile.aiRating,
       profile.winStreak,
+      profile.wins,
+      profile.losses,
+      profile.draws,
       onlineCount,
       playerId,
       applyRemoteMove,
@@ -1405,7 +1417,12 @@ export function GameArena() {
   const cancelMatchmaking = useCallback(() => {
     queueAbortRef.current?.abort();
     if (queueTimerRef.current) window.clearInterval(queueTimerRef.current);
+    setIsQueueSearch(false);
     setPhase("idle");
+  }, []);
+
+  const handlePlayAiNow = useCallback(() => {
+    matchmakingProvider.playAiNow();
   }, []);
 
   // Clear ?challenge= param from URL cleanly
@@ -1437,6 +1454,7 @@ export function GameArena() {
       setPendingChallenge(null);
       setChallengeNotice(null);
       cancelAndResetReview();
+      setIsQueueSearch(false);
       setPhase("searching");
       setQueueStatus("Connecting to friend's 1v1 room...");
 
@@ -2537,7 +2555,7 @@ export function GameArena() {
             humansOnly ? "text-[#4ADE80] font-medium" : "text-[#9096A2]"
           }`}
         >
-          {humansOnly ? "· No bots" : "· AI after 15s"}
+          {humansOnly ? "· No bots" : "· Fast AI fallback"}
         </span>
       </div>
       <button
@@ -2841,6 +2859,7 @@ export function GameArena() {
                         setSelectedTc(tc);
                         void startMatchmaking(tc);
                       }}
+                      onPlayAiNow={isQueueSearch ? handlePlayAiNow : undefined}
                       onCancel={cancelMatchmaking}
                     />
                   )}

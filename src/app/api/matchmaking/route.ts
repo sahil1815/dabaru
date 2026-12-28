@@ -74,8 +74,14 @@ const AFK_LIMIT_BY_TC_MS: Record<TimeControlId, number | null> = {
 };
 
 async function getLiveQueueActivity(
-  pool: Pool
-): Promise<{ onlineCount: number; playingCount: number; searchingCount: number }> {
+  pool: Pool,
+  timeControl?: TimeControlId
+): Promise<{
+  onlineCount: number;
+  playingCount: number;
+  searchingCount: number;
+  sameTcWaitingCount: number;
+}> {
   try {
     const [rows] = await pool.query<RowDataPacket[]>(
       `SELECT
@@ -85,22 +91,36 @@ async function getLiveQueueActivity(
        FROM active_sessions
        WHERE last_seen >= (NOW() - INTERVAL 90 SECOND)`
     );
-    const [waitingRows] = await pool.query<RowDataPacket[]>(
-      `SELECT COUNT(*) AS waiting_cnt
-       FROM live_rooms
-       WHERE status = 'waiting'
-         AND mode = 'queue'
-         AND updated_at >= (NOW() - INTERVAL ? SECOND)`,
-      [QUEUE_WINDOW_MAX_SEC]
-    );
+    const waitingQuery = timeControl
+      ? pool.query<RowDataPacket[]>(
+          `SELECT
+             COUNT(*) AS waiting_cnt,
+             SUM(CASE WHEN time_control = ? THEN 1 ELSE 0 END) AS same_tc_waiting_cnt
+           FROM live_rooms
+           WHERE status = 'waiting'
+             AND mode = 'queue'
+             AND updated_at >= (NOW() - INTERVAL ? SECOND)`,
+          [timeControl, QUEUE_WINDOW_MAX_SEC]
+        )
+      : pool.query<RowDataPacket[]>(
+          `SELECT COUNT(*) AS waiting_cnt, 0 AS same_tc_waiting_cnt
+           FROM live_rooms
+           WHERE status = 'waiting'
+             AND mode = 'queue'
+             AND updated_at >= (NOW() - INTERVAL ? SECOND)`,
+          [QUEUE_WINDOW_MAX_SEC]
+        );
+    const [waitingRows] = await waitingQuery;
     const waitingCnt = Number(waitingRows[0]?.waiting_cnt ?? 0);
+    const sameTcWaitingCnt = Number(waitingRows[0]?.same_tc_waiting_cnt ?? 0);
     return {
       onlineCount: Math.max(1, Number(rows[0]?.online_cnt ?? 1), waitingCnt),
       playingCount: Number(rows[0]?.playing_cnt ?? 0),
       searchingCount: Math.max(Number(rows[0]?.searching_cnt ?? 0), waitingCnt),
+      sameTcWaitingCount: sameTcWaitingCnt,
     };
   } catch {
-    return { onlineCount: 1, playingCount: 0, searchingCount: 0 };
+    return { onlineCount: 1, playingCount: 0, searchingCount: 0, sameTcWaitingCount: 0 };
   }
 }
 
@@ -397,7 +417,7 @@ export async function POST(req: NextRequest) {
           [roomId, tc, playerId, nickname, zillaId, elo, hostColor, initMs, initMs]
         );
         await conn.commit();
-        const activity = await getLiveQueueActivity(pool);
+        const activity = await getLiveQueueActivity(pool, tc);
         return NextResponse.json({
           ok: true,
           status: "waiting",
@@ -409,6 +429,7 @@ export async function POST(req: NextRequest) {
           onlineCount: activity.onlineCount,
           playingCount: activity.playingCount,
           searchingCount: activity.searchingCount,
+          sameTcWaitingCount: activity.sameTcWaitingCount,
         });
       } catch (err) {
         await conn.rollback();

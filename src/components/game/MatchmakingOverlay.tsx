@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Clock, Radio, ShieldCheck, Timer, Users, X, Zap } from "lucide-react";
+import { Bot, Clock, Radio, ShieldCheck, Timer, Users, X, Zap } from "lucide-react";
 import {
   getProgressiveQueueStage,
   getQueueEloRange,
@@ -20,6 +20,7 @@ interface MatchmakingOverlayProps {
   humansOnly?: boolean;
   otherWaitingTc?: { tc: TimeControlId; count: number } | null;
   onSwitchTimeControl?: (tc: TimeControlId) => void;
+  onPlayAiNow?: () => void;
   onCancel: () => void;
 }
 
@@ -34,8 +35,10 @@ export function MatchmakingOverlay({
   humansOnly = false,
   otherWaitingTc = null,
   onSwitchTimeControl,
+  onPlayAiNow,
   onCancel,
 }: MatchmakingOverlayProps) {
+  const showPlayAiNow = Boolean(onPlayAiNow) && elapsedSec >= 3;
   const funnel = getQueueFunnelConfig(onlineCount);
   const { min: minStage1, max: maxStage1 } = getQueueEloRange(playerElo, funnel.stage1Diff);
   const { min: minStage2, max: maxStage2 } = getQueueEloRange(playerElo, funnel.stage2Diff);
@@ -202,13 +205,32 @@ export function MatchmakingOverlay({
           </button>
         )}
 
-        <button
-          type="button"
-          onClick={onCancel}
-          className="inline-flex items-center justify-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-semibold text-[#9096A2] hover:text-white hover:bg-white/[0.06] border border-white/[0.08] transition-colors cursor-pointer"
-        >
-          <X className="w-3.5 h-3.5" /> Cancel Search
-        </button>
+        {showPlayAiNow ? (
+          <div className="w-full flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onPlayAiNow}
+              className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-[#FDE68A] bg-[#F5B731]/14 hover:bg-[#F5B731]/24 border border-[#F5B731]/40 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Bot className="w-3.5 h-3.5 text-[#F5B731] shrink-0" /> Play vs AI Now
+            </button>
+            <button
+              type="button"
+              onClick={onCancel}
+              className="shrink-0 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl text-xs font-semibold text-[#9096A2] hover:text-white hover:bg-white/[0.06] border border-white/[0.08] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <X className="w-3.5 h-3.5" /> Cancel
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={onCancel}
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-semibold text-[#9096A2] hover:text-white hover:bg-white/[0.06] border border-white/[0.08] transition-colors cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" /> Cancel Search
+          </button>
+        )}
       </div>
     </div>
   );

@@ -111,6 +111,7 @@ export interface FindMatchOptions {
   onlineCount?: number;
   aiRating?: number;
   humansOnly?: boolean;
+  totalMatches?: number;
 }
 
 export const HUMANS_ONLY_KEY = "dabaru_humans_only_v1";
@@ -177,6 +178,7 @@ export interface MatchmakingProvider {
   verifyRoomBeforeFlag(roomId: string, playerId: string, expectedPly: number): Promise<FlagVerifyResult>;
   setFastPolling(fast: boolean): void;
   setPollingState(fast: boolean, isMyTurn: boolean): void;
+  playAiNow(): boolean;
   notifyPageLeave(roomId: string): void;
   cancelRoom(roomId: string, playerId: string): void;
   cleanup(): void;
@@ -206,6 +208,15 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
   private callbacks: MatchmakingCallbacks = {};
   private pendingMoves = new Map<number, RemoteMovePayload>();
   private retryTimers = new Map<number, number>();
+  private triggerAiNowFn: (() => void) | null = null;
+
+  public playAiNow(): boolean {
+    if (!this.triggerAiNowFn) return false;
+    const fn = this.triggerAiNowFn;
+    this.triggerAiNowFn = null;
+    fn();
+    return true;
+  }
 
   private clearRetryTimers() {
     for (const timer of this.retryTimers.values()) {
@@ -443,8 +454,9 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
     this.stopPolling();
     const onlineCount = options.onlineCount ?? 1;
     const humansOnly = Boolean(options.humansOnly);
+    const totalMatches = Math.max(0, Number(options.totalMatches ?? 0));
     const seekStartedAt = Date.now();
-    const initialWindowMs = onlineCount >= 2 ? 15_000 : 5_500;
+    const initialWindowMs = totalMatches === 0 ? 5_000 : onlineCount >= 2 ? 7_500 : 5_000;
 
     return new Promise((resolve, reject) => {
       if (signal.aborted) {
@@ -470,6 +482,7 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
       };
 
       const cleanupTimers = () => {
+        this.triggerAiNowFn = null;
         timers.forEach((t) => window.clearTimeout(t));
         timers.length = 0;
         if (aiFallbackTimer !== null) {
@@ -484,6 +497,28 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
         window.removeEventListener("pagehide", onPageHide);
       };
 
+      const launchAiMatch = () => {
+        if (settled) return;
+        settled = true;
+        this.triggerAiNowFn = null;
+        cleanupTimers();
+        cancelWaiting();
+        const rival = pickRivalForMatch(
+          player.zillaId,
+          options.aiRating ?? INITIAL_AI_RATING
+        );
+        this.activeRoomId = `ai-${rival.id}`;
+        this.activePlayerId = player.id;
+        resolve({
+          roomId: `ai-${rival.id}`,
+          playerColor: Math.random() < 0.52 ? "w" : "b",
+          timeControl,
+          opponent: rival,
+          isHuman: false,
+          matchMode: "ai",
+        });
+      };
+
       const scheduleAiFallback = (totalWindowMs: number) => {
         if (humansOnly) return;
         if (aiFallbackTimer !== null) {
@@ -491,26 +526,7 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
           aiFallbackTimer = null;
         }
         const remainingMs = Math.max(500, totalWindowMs - (Date.now() - seekStartedAt));
-        aiFallbackTimer = window.setTimeout(() => {
-          if (settled) return;
-          settled = true;
-          cleanupTimers();
-          cancelWaiting();
-          const rival = pickRivalForMatch(
-            player.zillaId,
-            options.aiRating ?? INITIAL_AI_RATING
-          );
-          this.activeRoomId = `ai-${rival.id}`;
-          this.activePlayerId = player.id;
-          resolve({
-            roomId: `ai-${rival.id}`,
-            playerColor: Math.random() < 0.52 ? "w" : "b",
-            timeControl,
-            opponent: rival,
-            isHuman: false,
-            matchMode: "ai",
-          });
-        }, remainingMs);
+        aiFallbackTimer = window.setTimeout(launchAiMatch, remainingMs);
       };
 
       const onAbort = () => {
@@ -523,6 +539,7 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
 
       signal.addEventListener("abort", onAbort, { once: true });
       window.addEventListener("pagehide", onPageHide);
+      this.triggerAiNowFn = launchAiMatch;
 
       const initialFunnel = getQueueFunnelConfig(onlineCount);
       const { min: minElo, max: maxElo } = getQueueEloRange(player.elo, initialFunnel.stage1Diff);
@@ -619,6 +636,7 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
                     onlineCount?: number;
                     playingCount?: number;
                     searchingCount?: number;
+                    sameTcWaitingCount?: number;
                   }
                 | null
             ) => {
@@ -644,17 +662,24 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
                   const liveOnline = Math.max(onlineCount, Number(data.onlineCount ?? 1));
                   const livePlaying = Number(data.playingCount ?? 0);
                   const liveSearching = Number(data.searchingCount ?? 0);
+                  const liveSameTcWaiting = Number(data.sameTcWaitingCount ?? 0);
                   const targetWindowMs =
-                    liveSearching >= 2 || liveOnline >= 2 || livePlaying >= 1
-                      ? 15_000
-                      : 5_500;
+                    liveSameTcWaiting >= 2
+                      ? 14_000
+                      : liveSearching >= 2
+                        ? 9_000
+                        : totalMatches === 0
+                          ? 5_000
+                          : liveOnline >= 2 || livePlaying >= 1
+                            ? 7_500
+                            : 5_000;
                   scheduleAiFallback(targetWindowMs);
 
                   const liveFunnel = getQueueFunnelConfig(liveOnline);
                   const stage1Ms = liveFunnel.stage1EndSec * 1000;
                   const stage2Ms = liveFunnel.stage2EndSec * 1000;
                   const elapsedMs = Date.now() - seekStartedAt;
-                  if (targetWindowMs >= 15_000) {
+                  if (targetWindowMs >= 12_000) {
                     if (elapsedMs < stage1Ms) {
                       timers.push(
                         window.setTimeout(() => {
@@ -677,25 +702,53 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
                         }, stage2Ms - elapsedMs)
                       );
                     }
-                    if (elapsedMs < 13_000) {
+                    const finalCheckMs = targetWindowMs - 2_000;
+                    if (elapsedMs < finalCheckMs) {
                       timers.push(
                         window.setTimeout(() => {
                           if (!settled) {
                             callbacks.onStatus?.(`Final check for a human rival...`);
                           }
-                        }, 13_000 - elapsedMs)
+                        }, finalCheckMs - elapsedMs)
                       );
                     }
-                  } else if (elapsedMs < 3_600) {
-                    timers.push(
-                      window.setTimeout(() => {
-                        if (!settled) {
-                          callbacks.onStatus?.(
-                            `No rival in ${minElo}–${maxElo} ELO — pairing calibrated AI...`
-                          );
-                        }
-                      }, 3_600 - elapsedMs)
-                    );
+                  } else if (targetWindowMs >= 7_000) {
+                    if (elapsedMs < stage1Ms) {
+                      timers.push(
+                        window.setTimeout(() => {
+                          if (!settled) {
+                            callbacks.onStatus?.(
+                              `Expanding to ±${liveFunnel.stage2Diff} ELO across rivals...`
+                            );
+                          }
+                        }, stage1Ms - elapsedMs)
+                      );
+                    }
+                    const aiNoticeMs = targetWindowMs - 1_800;
+                    if (elapsedMs < aiNoticeMs) {
+                      timers.push(
+                        window.setTimeout(() => {
+                          if (!settled) {
+                            callbacks.onStatus?.(
+                              `No human in ${timeControl} queue — pairing calibrated AI...`
+                            );
+                          }
+                        }, aiNoticeMs - elapsedMs)
+                      );
+                    }
+                  } else {
+                    const aiNoticeMs = Math.max(2_500, targetWindowMs - 1_600);
+                    if (elapsedMs < aiNoticeMs) {
+                      timers.push(
+                        window.setTimeout(() => {
+                          if (!settled) {
+                            callbacks.onStatus?.(
+                              `No human in ${timeControl} queue — pairing calibrated AI...`
+                            );
+                          }
+                        }, aiNoticeMs - elapsedMs)
+                      );
+                    }
                   }
                 }
 
@@ -1340,6 +1393,7 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
 
   public cleanup(): void {
     this.stopPolling();
+    this.triggerAiNowFn = null;
     this.pendingMoves.clear();
     this.fastPolling = false;
     this.isMyTurn = false;
