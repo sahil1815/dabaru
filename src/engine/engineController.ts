@@ -113,6 +113,14 @@ class EngineController {
     stockfishBridge.ensureReady().catch(() => {});
   }
 
+  public newGame(): void {
+    stockfishBridge.newGame();
+  }
+
+  public releaseIdle(): void {
+    stockfishBridge.releaseWhenIdle();
+  }
+
   public async chooseMove(params: {
     fen: string;
     historySan: string[];

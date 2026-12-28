@@ -455,6 +455,9 @@ export async function analyzeGame(params: {
     : { depth: 10, moveTimeMs: 105, multiPv: 2 };
 
   const stockfishAvailable = await stockfishBridge.ensureReady();
+  if (stockfishAvailable) {
+    stockfishBridge.newGame();
+  }
   const engineUsed: "stockfish" | "fallback" = stockfishAvailable ? "stockfish" : "fallback";
 
   const rawEvals: AnalysisEval[] = new Array(totalPlies + 1);

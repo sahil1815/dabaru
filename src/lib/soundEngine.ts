@@ -22,6 +22,8 @@ class SoundEngine {
   private muted = false;
   private initialized = false;
   private unlockInstalled = false;
+  private unlocked = false;
+  private cachedWoodNoise: AudioBuffer | null = null;
 
   private ensureContext(): AudioContext | null {
     if (typeof window === "undefined") return null;
@@ -66,15 +68,26 @@ class SoundEngine {
     try {
       const ctx = this.ensureContext();
       if (!ctx) return;
+      if (this.unlocked && ctx.state === "running") return;
       if (ctx.state === "suspended") {
-        ctx.resume().catch(() => {});
+        ctx
+          .resume()
+          .then(() => {
+            if (ctx.state === "running") this.unlocked = true;
+          })
+          .catch(() => {});
       }
-      // Silent 1-sample buffer reliably unlocks iOS Safari Web Audio
-      const buf = ctx.createBuffer(1, 1, ctx.sampleRate || 44100);
-      const src = ctx.createBufferSource();
-      src.buffer = buf;
-      src.connect(ctx.destination);
-      src.start(0);
+      if (!this.unlocked) {
+        // Silent 1-sample buffer reliably unlocks iOS Safari Web Audio once
+        const buf = ctx.createBuffer(1, 1, ctx.sampleRate || 44100);
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        src.connect(ctx.destination);
+        src.start(0);
+        if (ctx.state === "running") {
+          this.unlocked = true;
+        }
+      }
     } catch {
       // ignore (e.g., Brave Shields strict audio fingerprinting)
     }
@@ -123,6 +136,21 @@ class SoundEngine {
     return next;
   }
 
+  private getWoodNoiseBuffer(ctx: AudioContext): AudioBuffer {
+    const sampleRate = ctx.sampleRate || 44100;
+    if (this.cachedWoodNoise && this.cachedWoodNoise.sampleRate === sampleRate) {
+      return this.cachedWoodNoise;
+    }
+    const bufferSize = Math.max(1, Math.floor(sampleRate * 0.028));
+    const buffer = ctx.createBuffer(1, bufferSize, sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.2));
+    }
+    this.cachedWoodNoise = buffer;
+    return buffer;
+  }
+
   private playWoodTap(ctx: AudioContext, time: number, pitch = 210, gainPeak = 0.36, duration = 0.075) {
     const out = this.getOutput(ctx);
     const osc = ctx.createOscillator();
@@ -140,16 +168,10 @@ class SoundEngine {
     osc.start(time);
     osc.stop(time + duration + 0.015);
 
-    // Subtle crisp wooden click transient (guarded against Brave Shields audio restrictions)
+    // Subtle crisp wooden click transient (reuses cached buffer; guarded against Brave Shields)
     try {
-      const bufferSize = Math.max(1, Math.floor((ctx.sampleRate || 44100) * 0.028));
-      const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate || 44100);
-      const data = buffer.getChannelData(0);
-      for (let i = 0; i < bufferSize; i++) {
-        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.2));
-      }
       const noise = ctx.createBufferSource();
-      noise.buffer = buffer;
+      noise.buffer = this.getWoodNoiseBuffer(ctx);
 
       const filter = ctx.createBiquadFilter();
       filter.type = "bandpass";

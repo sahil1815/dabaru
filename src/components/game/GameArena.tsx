@@ -1003,6 +1003,9 @@ export function GameArena() {
       if (!params.isHuman) {
         matchmakingProvider.cleanup();
         engineController.warmup();
+        engineController.newGame();
+      } else {
+        engineController.releaseIdle();
       }
 
       // Synchronously update live refs before any callbacks fire
@@ -2341,18 +2344,25 @@ export function GameArena() {
     : null;
   const currentAnalyzedMove =
     showReviewMode && reviewReport && viewPly > 0 ? reviewReport.moves[viewPly - 1] ?? null : null;
-  const activeReviewBadge = currentAnalyzedMove
-    ? { square: currentAnalyzedMove.to, classification: currentAnalyzedMove.classification }
-    : null;
-  const activeBestMoveArrow =
-    currentAnalyzedMove &&
-    (currentAnalyzedMove.classification === "inaccuracy" ||
-      currentAnalyzedMove.classification === "mistake" ||
-      currentAnalyzedMove.classification === "blunder") &&
-    currentAnalyzedMove.bestMoveFrom &&
-    currentAnalyzedMove.bestMoveTo
-      ? { from: currentAnalyzedMove.bestMoveFrom, to: currentAnalyzedMove.bestMoveTo }
-      : null;
+  const activeReviewBadge = useMemo(
+    () =>
+      currentAnalyzedMove
+        ? { square: currentAnalyzedMove.to, classification: currentAnalyzedMove.classification }
+        : null,
+    [currentAnalyzedMove]
+  );
+  const activeBestMoveArrow = useMemo(
+    () =>
+      currentAnalyzedMove &&
+      (currentAnalyzedMove.classification === "inaccuracy" ||
+        currentAnalyzedMove.classification === "mistake" ||
+        currentAnalyzedMove.classification === "blunder") &&
+      currentAnalyzedMove.bestMoveFrom &&
+      currentAnalyzedMove.bestMoveTo
+        ? { from: currentAnalyzedMove.bestMoveFrom, to: currentAnalyzedMove.bestMoveTo }
+        : null,
+    [currentAnalyzedMove]
+  );
 
   const topColor: Color = orientation === "w" ? "b" : "w";
   const bottomColor: Color = orientation === "w" ? "w" : "b";

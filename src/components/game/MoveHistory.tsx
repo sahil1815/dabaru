@@ -97,7 +97,7 @@ function FigurineSan({
   );
 }
 
-export function MoveHistory({
+export const MoveHistory = React.memo(function MoveHistory({
   movesSan,
   viewPly,
   onSelectPly,
@@ -319,4 +319,4 @@ export function MoveHistory({
       )}
     </div>
   );
-}
+});

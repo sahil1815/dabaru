@@ -658,7 +658,7 @@ export const ChessBoard = React.memo(function ChessBoard({
                   const slide = disableSlideForPremove ? undefined : slideSources.get(sq);
                   return (
                     <div
-                      key={slide ? `mv-${moveSeq}-${sq}` : `st-${sq}-${displayPiece.color}-${displayPiece.type}`}
+                      key={`${displayPiece.color}-${displayPiece.type}`}
                       style={
                         slide
                           ? ({

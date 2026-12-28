@@ -36,7 +36,7 @@ interface PlayerClockBarProps {
   position: "top" | "bottom";
 }
 
-export function PlayerClockBar({
+export const PlayerClockBar = React.memo(function PlayerClockBar({
   nickname,
   zillaName,
   zillaCode,
@@ -162,4 +162,4 @@ export function PlayerClockBar({
       </div>
     </div>
   );
-}
+});

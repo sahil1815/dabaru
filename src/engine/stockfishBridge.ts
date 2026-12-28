@@ -120,12 +120,80 @@ class StockfishBridge {
   private pendingTargetElo = 1200;
   private pendingMultiPv = 1;
   private pvCandidates = new Map<number, PvCandidate>();
+  private searchEpoch = 0;
+  private searching = false;
+  private idleTimer: number | null = null;
+  private readyResolvers: Array<() => void> = [];
+  private static readonly IDLE_TERMINATE_MS = 45_000;
+
+  private cancelIdleTimer(): void {
+    if (this.idleTimer !== null) {
+      window.clearTimeout(this.idleTimer);
+      this.idleTimer = null;
+    }
+  }
+
+  private scheduleIdleTerminate(): void {
+    if (typeof window === "undefined") return;
+    this.cancelIdleTimer();
+    if (!this.worker) return;
+    this.idleTimer = window.setTimeout(() => {
+      this.idleTimer = null;
+      if (!this.searching && !this.pendingResolve && !this.pendingAnalysisResolve) {
+        this.terminate();
+      }
+    }, StockfishBridge.IDLE_TERMINATE_MS);
+  }
+
+  public releaseWhenIdle(): void {
+    if (!this.worker) return;
+    if (!this.searching && !this.pendingResolve && !this.pendingAnalysisResolve) {
+      this.terminate();
+      return;
+    }
+    this.scheduleIdleTerminate();
+  }
+
+  public newGame(): void {
+    this.cancelIdleTimer();
+    if (this.ready && this.worker && !this.searching) {
+      try {
+        this.worker.postMessage("ucinewgame");
+      } catch {
+        // ignore postMessage failure
+      }
+    }
+  }
+
+  private waitReady(timeoutMs = 1200): Promise<void> {
+    if (!this.worker || !this.ready) return Promise.resolve();
+    const worker = this.worker;
+    return new Promise<void>((resolve) => {
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        window.clearTimeout(timer);
+        const idx = this.readyResolvers.indexOf(finish);
+        if (idx >= 0) this.readyResolvers.splice(idx, 1);
+        resolve();
+      };
+      const timer = window.setTimeout(finish, timeoutMs);
+      this.readyResolvers.push(finish);
+      try {
+        worker.postMessage("isready");
+      } catch {
+        finish();
+      }
+    });
+  }
 
   public isReady(): boolean {
     return this.ready && Boolean(this.worker);
   }
 
   public async ensureReady(): Promise<boolean> {
+    this.cancelIdleTimer();
     if (this.failed) return false;
     if (this.ready && this.worker) return true;
     if (this.initPromise) return this.initPromise;
@@ -186,13 +254,18 @@ class StockfishBridge {
             worker.postMessage("setoption name Threads value 1");
             worker.postMessage("setoption name Hash value 8");
             worker.postMessage("isready");
-          } else if (line.includes("readyok") && !settled) {
-            settled = true;
-            window.clearTimeout(timer);
-            resolve(true);
+          } else if (line.includes("readyok")) {
+            if (!settled) {
+              settled = true;
+              window.clearTimeout(timer);
+              resolve(true);
+            }
+            const list = this.readyResolvers.splice(0);
+            for (const fn of list) fn();
           } else if (line.startsWith("info ") && line.includes(" pv ") && line.includes(" score ")) {
             this.parseInfoLine(line);
           } else if (line.startsWith("bestmove")) {
+            this.searching = false;
             this.handleBestMove(line);
           }
         };
@@ -374,22 +447,30 @@ class StockfishBridge {
       this.pendingAnalysisResolve = null;
       const result = this.buildAnalysisResult(rawUci);
       this.pvCandidates.clear();
+      this.scheduleIdleTerminate();
       resolveAnalysis(result);
       return;
     }
 
     const resolve = this.pendingResolve;
     this.pendingResolve = null;
-    if (!resolve) return;
+    if (!resolve) {
+      // Stale bestmove arriving after a stop/cancel — ignore safely
+      this.pvCandidates.clear();
+      this.scheduleIdleTerminate();
+      return;
+    }
 
     if (!rawUci || rawUci === "(none)" || rawUci.length < 4) {
       this.pvCandidates.clear();
+      this.scheduleIdleTerminate();
       resolve(null);
       return;
     }
 
     const chosenUci = this.pickHumanizedUci(rawUci);
     this.pvCandidates.clear();
+    this.scheduleIdleTerminate();
 
     resolve({
       from: chosenUci.slice(0, 2),
@@ -399,6 +480,7 @@ class StockfishBridge {
   }
 
   public stopAnalysis(): void {
+    this.searchEpoch += 1;
     if (this.pendingAnalysisResolve) {
       if (this.pendingTimeout !== null) {
         window.clearTimeout(this.pendingTimeout);
@@ -407,8 +489,13 @@ class StockfishBridge {
       const r = this.pendingAnalysisResolve;
       this.pendingAnalysisResolve = null;
       this.pvCandidates.clear();
-      this.worker?.postMessage("stop");
+      if (this.searching) {
+        this.worker?.postMessage("stop");
+      }
+      this.scheduleIdleTerminate();
       r(null);
+    } else if (!this.pendingResolve && !this.searching) {
+      this.scheduleIdleTerminate();
     }
   }
 
@@ -416,19 +503,34 @@ class StockfishBridge {
     fen: string,
     opts?: { depth?: number; moveTimeMs?: number; multiPv?: number }
   ): Promise<AnalysisEval | null> {
+    this.cancelIdleTimer();
     const ok = await this.ensureReady();
     if (!ok || !this.worker) return null;
 
-    // Cancel any stale search cleanly
-    if (this.pendingResolve) {
-      this.worker.postMessage("stop");
-      const r = this.pendingResolve;
+    const myEpoch = ++this.searchEpoch;
+
+    // Cancel any stale search cleanly and wait for readyok so stale bestmove never leaks
+    if (this.pendingResolve || this.pendingAnalysisResolve || this.searching) {
+      if (this.pendingTimeout !== null) {
+        window.clearTimeout(this.pendingTimeout);
+        this.pendingTimeout = null;
+      }
+      const prevMove = this.pendingResolve;
+      const prevAnalysis = this.pendingAnalysisResolve;
       this.pendingResolve = null;
-      r(null);
+      this.pendingAnalysisResolve = null;
+      this.pvCandidates.clear();
+      if (this.searching) {
+        this.worker.postMessage("stop");
+        this.searching = false;
+      }
+      prevMove?.(null);
+      prevAnalysis?.(null);
+      await this.waitReady(1200);
     }
-    if (this.pendingAnalysisResolve) {
-      this.stopAnalysis();
-    }
+
+    if (this.searchEpoch !== myEpoch || !this.worker || !this.ready) return null;
+    this.cancelIdleTimer();
 
     const depth = Math.max(4, Math.min(14, opts?.depth ?? 10));
     const moveTimeMs = Math.max(40, Math.min(1200, opts?.moveTimeMs ?? 110));
@@ -441,14 +543,17 @@ class StockfishBridge {
       this.pendingTimeout = window.setTimeout(() => {
         if (this.pendingAnalysisResolve) {
           this.worker?.postMessage("stop");
+          this.searching = false;
           const r = this.pendingAnalysisResolve;
           this.pendingAnalysisResolve = null;
           const result = this.buildAnalysisResult();
           this.pvCandidates.clear();
+          this.scheduleIdleTerminate();
           r(result);
         }
       }, moveTimeMs + 1800);
 
+      this.searching = true;
       this.worker!.postMessage("setoption name UCI_LimitStrength value false");
       this.worker!.postMessage("setoption name Skill Level value 20");
       this.worker!.postMessage(`setoption name MultiPV value ${multiPv}`);
@@ -462,18 +567,34 @@ class StockfishBridge {
     targetElo: number,
     moveTimeMs: number
   ): Promise<StockfishResult | null> {
+    this.cancelIdleTimer();
     const ok = await this.ensureReady();
     if (!ok || !this.worker) return null;
 
-    // Cancel any stale search or analysis
-    if (this.pendingAnalysisResolve) {
-      this.stopAnalysis();
-    }
-    if (this.pendingResolve) {
-      this.worker.postMessage("stop");
-      this.pendingResolve(null);
+    const myEpoch = ++this.searchEpoch;
+
+    // Cancel any stale search or analysis and wait for readyok so stale bestmove never leaks
+    if (this.pendingAnalysisResolve || this.pendingResolve || this.searching) {
+      if (this.pendingTimeout !== null) {
+        window.clearTimeout(this.pendingTimeout);
+        this.pendingTimeout = null;
+      }
+      const prevAnalysis = this.pendingAnalysisResolve;
+      const prevMove = this.pendingResolve;
+      this.pendingAnalysisResolve = null;
       this.pendingResolve = null;
+      this.pvCandidates.clear();
+      if (this.searching) {
+        this.worker.postMessage("stop");
+        this.searching = false;
+      }
+      prevAnalysis?.(null);
+      prevMove?.(null);
+      await this.waitReady(1200);
     }
+
+    if (this.searchEpoch !== myEpoch || !this.worker || !this.ready) return null;
+    this.cancelIdleTimer();
 
     const cfg = getStrengthConfig(targetElo, moveTimeMs);
     this.pendingTargetElo = targetElo;
@@ -485,13 +606,16 @@ class StockfishBridge {
       this.pendingTimeout = window.setTimeout(() => {
         if (this.pendingResolve) {
           this.worker?.postMessage("stop");
+          this.searching = false;
           const r = this.pendingResolve;
           this.pendingResolve = null;
           this.pvCandidates.clear();
+          this.scheduleIdleTerminate();
           r(null);
         }
       }, cfg.clampedMs + 2200);
 
+      this.searching = true;
       this.worker!.postMessage(
         `setoption name UCI_LimitStrength value ${cfg.useLimit ? "true" : "false"}`
       );
@@ -506,10 +630,15 @@ class StockfishBridge {
   }
 
   public terminate(): void {
+    this.searchEpoch += 1;
+    this.cancelIdleTimer();
     if (this.pendingTimeout !== null) {
       window.clearTimeout(this.pendingTimeout);
       this.pendingTimeout = null;
     }
+    this.searching = false;
+    const readyList = this.readyResolvers.splice(0);
+    for (const fn of readyList) fn();
     this.pendingResolve = null;
     this.pendingAnalysisResolve = null;
     this.pvCandidates.clear();
