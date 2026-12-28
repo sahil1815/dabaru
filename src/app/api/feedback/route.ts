@@ -29,7 +29,7 @@ function normalizeRating(raw: unknown): number | null {
   return num;
 }
 
-export async function GET(req: NextRequest) {
+async function handleGet(req: NextRequest) {
   if (!isDbConfigured()) {
     return NextResponse.json({ ok: true, dbConnected: false, resolvedItems: [] });
   }
@@ -88,7 +88,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   if (!isDbConfigured()) {
     return NextResponse.json(
       { ok: false, error: "Database is not configured." },
@@ -257,7 +257,7 @@ export async function POST(req: NextRequest) {
   }
 }
 
-export async function PATCH(req: NextRequest) {
+async function handlePatch(req: NextRequest) {
   if (!isDbConfigured()) {
     return NextResponse.json({ ok: true, dbConnected: false });
   }
@@ -347,4 +347,22 @@ export async function PATCH(req: NextRequest) {
     console.error("[/api/feedback PATCH] error:", err);
     return NextResponse.json({ ok: false, error: "Failed to update status." }, { status: 500 });
   }
+}
+
+export async function GET(req: NextRequest) {
+  const res = await handleGet(req);
+  res.headers.set("Cache-Control", "no-store");
+  return res;
+}
+
+export async function POST(req: NextRequest) {
+  const res = await handlePost(req);
+  res.headers.set("Cache-Control", "no-store");
+  return res;
+}
+
+export async function PATCH(req: NextRequest) {
+  const res = await handlePatch(req);
+  res.headers.set("Cache-Control", "no-store");
+  return res;
 }

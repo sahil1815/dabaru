@@ -32,15 +32,23 @@ export function isDbConfigured(): boolean {
   );
 }
 
+function resolveConnectionLimit(): number {
+  const raw = process.env.DB_CONNECTION_LIMIT?.trim();
+  const parsed = raw ? Number(raw) : NaN;
+  if (!Number.isFinite(parsed)) return 15;
+  return Math.max(5, Math.min(50, Math.floor(parsed)));
+}
+
 export function getPool(): Pool {
   if (!globalThis.__dabaruMysqlPool) {
+    const connectionLimit = resolveConnectionLimit();
     const dbUrl = process.env.DATABASE_URL?.trim();
     if (dbUrl) {
       globalThis.__dabaruMysqlPool = mysql.createPool({
         uri: dbUrl,
         waitForConnections: true,
-        connectionLimit: 3,
-        maxIdle: 3,
+        connectionLimit,
+        maxIdle: connectionLimit,
         idleTimeout: 120_000,
         queueLimit: 0,
         connectTimeout: 10_000,
@@ -49,7 +57,6 @@ export function getPool(): Pool {
       });
     } else {
       const host = process.env.DB_HOST?.trim() || "127.0.0.1";
-      const isLocalDb = host === "127.0.0.1" || host === "localhost";
       globalThis.__dabaruMysqlPool = mysql.createPool({
         host,
         port: Number(process.env.DB_PORT || 3306),
@@ -57,8 +64,8 @@ export function getPool(): Pool {
         password: process.env.DB_PASSWORD ?? "",
         database: process.env.DB_NAME?.trim(),
         waitForConnections: true,
-        connectionLimit: isLocalDb ? 10 : 3,
-        maxIdle: isLocalDb ? 8 : 3,
+        connectionLimit,
+        maxIdle: connectionLimit,
         idleTimeout: 120_000,
         queueLimit: 0,
         connectTimeout: 10_000,
@@ -156,9 +163,16 @@ async function runSchemaBootstrap(): Promise<void> {
          (SELECT guest_tab_switches FROM matches LIMIT 1) AS m_gtab_chk,
          (SELECT host_blur_sec FROM matches LIMIT 1) AS m_hblur_chk,
          (SELECT guest_blur_sec FROM matches LIMIT 1) AS m_gblur_chk,
-         (SELECT status FROM player_reports LIMIT 1) AS pr_chk`
+         (SELECT status FROM player_reports LIMIT 1) AS pr_chk,
+         (SELECT COLUMN_TYPE FROM INFORMATION_SCHEMA.COLUMNS
+          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'live_rooms' AND COLUMN_NAME = 'recorded'
+          LIMIT 1) AS r_recorded_type`
     );
-    if (Number(fast[0]?.d_cnt ?? 0) >= DISTRICTS.length) {
+    const recordedType = String(fast[0]?.r_recorded_type ?? "").toLowerCase();
+    if (
+      Number(fast[0]?.d_cnt ?? 0) >= DISTRICTS.length &&
+      recordedType.includes("unsigned")
+    ) {
       return;
     }
   } catch {
@@ -299,7 +313,7 @@ async function runSchemaBootstrap(): Promise<void> {
       resigned_by VARCHAR(64) NULL,
       winner_color CHAR(1) NULL,
       end_reason VARCHAR(48) NULL,
-      recorded TINYINT(1) NOT NULL DEFAULT 0,
+      recorded TINYINT UNSIGNED NOT NULL DEFAULT 0,
       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       INDEX idx_rooms_queue (status, mode, time_control, updated_at)
@@ -403,7 +417,18 @@ async function runSchemaBootstrap(): Promise<void> {
   );
   await ensureColumn(pool, "live_rooms", "winner_color", "CHAR(1) NULL");
   await ensureColumn(pool, "live_rooms", "end_reason", "VARCHAR(48) NULL");
-  await ensureColumn(pool, "live_rooms", "recorded", "TINYINT(1) NOT NULL DEFAULT 0");
+  await ensureColumn(pool, "live_rooms", "recorded", "TINYINT UNSIGNED NOT NULL DEFAULT 0");
+  const [recordedColRows] = await pool.query<RowDataPacket[]>(
+    `SELECT COLUMN_TYPE FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'live_rooms' AND COLUMN_NAME = 'recorded'
+     LIMIT 1`
+  );
+  const recordedColType = String(recordedColRows[0]?.COLUMN_TYPE ?? "").toLowerCase();
+  if (recordedColType === "tinyint(1)" || (recordedColType.startsWith("tinyint") && !recordedColType.includes("unsigned"))) {
+    await pool.query(
+      "ALTER TABLE `live_rooms` MODIFY COLUMN `recorded` TINYINT UNSIGNED NOT NULL DEFAULT 0"
+    );
+  }
   await ensureColumn(pool, "live_rooms", "host_seen_ms", "BIGINT NULL");
   await ensureColumn(pool, "live_rooms", "guest_seen_ms", "BIGINT NULL");
   await ensureColumn(pool, "live_rooms", "host_tab_switches", "INT NOT NULL DEFAULT 0");

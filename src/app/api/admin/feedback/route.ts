@@ -26,7 +26,7 @@ function normalizeCategory(raw: unknown): FeedbackCategory {
   return "suggestion";
 }
 
-export async function GET() {
+async function handleGet() {
   if (!isDbConfigured()) {
     return NextResponse.json({ ok: false, error: "Database not configured" }, { status: 503 });
   }
@@ -137,7 +137,7 @@ export async function GET() {
   }
 }
 
-export async function PATCH(req: NextRequest) {
+async function handlePatch(req: NextRequest) {
   if (!isDbConfigured()) {
     return NextResponse.json({ ok: false, error: "Database not configured" }, { status: 503 });
   }
@@ -200,7 +200,7 @@ export async function PATCH(req: NextRequest) {
   }
 }
 
-export async function DELETE(req: NextRequest) {
+async function handleDelete(req: NextRequest) {
   if (!isDbConfigured()) {
     return NextResponse.json({ ok: false, error: "Database not configured" }, { status: 503 });
   }
@@ -230,4 +230,22 @@ export async function DELETE(req: NextRequest) {
     console.error("[/api/admin/feedback DELETE] error:", err);
     return NextResponse.json({ ok: false, error: "Failed to delete feedback" }, { status: 500 });
   }
+}
+
+export async function GET() {
+  const res = await handleGet();
+  res.headers.set("Cache-Control", "no-store");
+  return res;
+}
+
+export async function PATCH(req: NextRequest) {
+  const res = await handlePatch(req);
+  res.headers.set("Cache-Control", "no-store");
+  return res;
+}
+
+export async function DELETE(req: NextRequest) {
+  const res = await handleDelete(req);
+  res.headers.set("Cache-Control", "no-store");
+  return res;
 }

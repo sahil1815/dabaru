@@ -1,10 +1,20 @@
 import crypto from "node:crypto";
+import { promisify } from "node:util";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { type Pool, type PoolConnection, type RowDataPacket } from "mysql2/promise";
 import { getDistrictById } from "@/data/districts";
 import { INITIAL_AI_RATING, MAX_AI_RATING, MIN_AI_RATING } from "@/lib/elo";
 import { normalizeTimeControl } from "@/lib/timeControls";
+
+const scryptAsync = promisify(crypto.scrypt) as (
+  password: crypto.BinaryLike,
+  salt: crypto.BinaryLike,
+  keylen: number
+) => Promise<Buffer>;
+
+export const MAX_PASSWORD_LENGTH = 128;
+export const DUMMY_SCRYPT_HASH = `scrypt$${"0".repeat(32)}$${"0".repeat(128)}`;
 
 export const USER_SESSION_COOKIE = "dabaru_user_session";
 export const ADMIN_SESSION_COOKIE = "dabaru_admin_session";
@@ -24,13 +34,14 @@ export function normalizeUsername(raw: string): { display: string; lower: string
 }
 
 export function validateUsername(raw: string): { valid: boolean; display: string; lower: string; error?: string } {
-  const { display, lower } = normalizeUsername(raw);
-  if (display.length < 3) {
-    return { valid: false, display, lower, error: "Username must be at least 3 characters." };
+  const trimmed = raw.trim();
+  if (trimmed.length < 3) {
+    return { valid: false, display: trimmed, lower: trimmed.toLowerCase(), error: "Username must be at least 3 characters." };
   }
-  if (display.length > 22) {
-    return { valid: false, display, lower, error: "Username must be 22 characters or fewer." };
+  if (trimmed.length > 22) {
+    return { valid: false, display: trimmed, lower: trimmed.toLowerCase(), error: "Username must be 22 characters or fewer." };
   }
+  const { display, lower } = normalizeUsername(trimmed);
   if (!USERNAME_RE.test(display)) {
     return {
       valid: false,
@@ -135,20 +146,20 @@ export async function checkUsernameAvailability(
   };
 }
 
-export function hashPassword(password: string): string {
+export async function hashPassword(password: string): Promise<string> {
   const salt = crypto.randomBytes(16).toString("hex");
-  const derived = crypto.scryptSync(password, salt, 64).toString("hex");
+  const derived = (await scryptAsync(password, salt, 64)).toString("hex");
   return `scrypt$${salt}$${derived}`;
 }
 
-export function verifyPassword(password: string, stored: string | null | undefined): boolean {
+export async function verifyPassword(password: string, stored: string | null | undefined): Promise<boolean> {
   if (!stored) return false;
   const parts = stored.split("$");
   if (parts.length !== 3 || parts[0] !== "scrypt") return false;
   const [, salt, hashHex] = parts;
   if (!salt || !hashHex) return false;
   try {
-    const derived = crypto.scryptSync(password, salt, 64);
+    const derived = await scryptAsync(password, salt, 64);
     const expected = Buffer.from(hashHex, "hex");
     if (derived.length !== expected.length) return false;
     return crypto.timingSafeEqual(derived, expected);

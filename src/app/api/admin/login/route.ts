@@ -6,7 +6,7 @@ import { checkRateLimit, getClientIpHash, rateLimitResponse } from "@/lib/rateLi
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   const configured = Boolean(process.env.ADMIN_PASSWORD && process.env.ADMIN_PASSWORD.trim().length > 0);
   if (!configured) {
     return NextResponse.json(
@@ -27,6 +27,7 @@ export async function POST(req: NextRequest) {
       key: getClientIpHash(req),
       limit: 10,
       windowSec: 900,
+      failClosed: true,
     });
     if (!rl.allowed) {
       return rateLimitResponse(
@@ -35,7 +36,31 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const body = (await req.json()) as { password?: string };
+    const globalRl = await checkRateLimit(pool, {
+      scope: "admin_login_global",
+      key: "all",
+      limit: 30,
+      windowSec: 900,
+      failClosed: true,
+    });
+    if (!globalRl.allowed) {
+      return rateLimitResponse(
+        globalRl.retryAfterSec,
+        "Too many admin login attempts. Please wait 15 minutes and try again."
+      );
+    }
+
+    let body: { password?: string };
+    try {
+      const parsed: unknown = await req.json();
+      if (!parsed || typeof parsed !== "object") {
+        return NextResponse.json({ ok: false, error: "Invalid JSON payload." }, { status: 400 });
+      }
+      body = parsed as { password?: string };
+    } catch {
+      return NextResponse.json({ ok: false, error: "Invalid JSON payload." }, { status: 400 });
+    }
+
     const password = typeof body.password === "string" ? body.password : "";
     if (!verifyAdminPassword(password)) {
       return NextResponse.json({ ok: false, error: "Incorrect admin password." }, { status: 401 });
@@ -54,4 +79,10 @@ export async function POST(req: NextRequest) {
     console.error("[/api/admin/login] error:", err);
     return NextResponse.json({ ok: false, error: "Admin login failed." }, { status: 500 });
   }
+}
+
+export async function POST(req: NextRequest) {
+  const res = await handlePost(req);
+  res.headers.set("Cache-Control", "no-store");
+  return res;
 }

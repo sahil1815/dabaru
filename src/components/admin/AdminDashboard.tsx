@@ -494,6 +494,19 @@ export function AdminDashboard() {
     }
   }, []);
 
+  const handleFeedbackUnauthorized = useCallback(() => {
+    setAuthenticated(false);
+  }, []);
+
+  const handleFeedbackSummaryChange = useCallback(
+    (next: { total: number; unread: number }) => {
+      setFeedbackCounts((prev) =>
+        prev.total !== next.total || prev.unread !== next.unread ? next : prev
+      );
+    },
+    []
+  );
+
   useEffect(() => {
     checkSession();
   }, [checkSession]);
@@ -2260,8 +2273,8 @@ export function AdminDashboard() {
         {activeTab === "feedback" && (
           <AdminFeedbackPanel
             refreshKey={feedbackRefreshKey}
-            onSummaryChange={setFeedbackCounts}
-            onUnauthorized={() => setAuthenticated(false)}
+            onSummaryChange={handleFeedbackSummaryChange}
+            onUnauthorized={handleFeedbackUnauthorized}
           />
         )}
 

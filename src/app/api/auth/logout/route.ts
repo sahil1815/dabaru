@@ -16,5 +16,6 @@ export async function POST() {
   }
   const res = NextResponse.json({ ok: true });
   clearSessionCookie(res, "user");
+  res.headers.set("Cache-Control", "no-store");
   return res;
 }

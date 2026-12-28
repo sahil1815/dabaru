@@ -38,7 +38,7 @@ function computeRanks(rows: DbDistrictRow[]) {
   return { sorted, rankMap };
 }
 
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   if (!isDbConfigured()) {
     return NextResponse.json({ ok: false, dbConnected: false }, { status: 503 });
   }
@@ -614,4 +614,10 @@ export async function POST(req: NextRequest) {
   } finally {
     conn.release();
   }
+}
+
+export async function POST(req: NextRequest) {
+  const res = await handlePost(req);
+  res.headers.set("Cache-Control", "no-store");
+  return res;
 }

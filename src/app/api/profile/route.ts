@@ -13,7 +13,7 @@ import { normalizeTimeControl } from "@/lib/timeControls";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   if (!isDbConfigured()) {
     return NextResponse.json({ ok: true, dbConnected: false });
   }
@@ -220,4 +220,10 @@ export async function POST(req: NextRequest) {
   } finally {
     conn?.release();
   }
+}
+
+export async function POST(req: NextRequest) {
+  const res = await handlePost(req);
+  res.headers.set("Cache-Control", "no-store");
+  return res;
 }

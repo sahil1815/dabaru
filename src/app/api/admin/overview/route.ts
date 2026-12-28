@@ -66,7 +66,7 @@ interface OutcomeCounters {
   other: number;
 }
 
-export async function GET() {
+async function handleGet() {
   if (!isDbConfigured()) {
     return NextResponse.json({ ok: false, error: "Database not configured" }, { status: 503 });
   }
@@ -923,4 +923,10 @@ export async function GET() {
     console.error("[/api/admin/overview] error:", err);
     return NextResponse.json({ ok: false, error: "Failed to load admin analytics" }, { status: 500 });
   }
+}
+
+export async function GET() {
+  const res = await handleGet();
+  res.headers.set("Cache-Control", "no-store");
+  return res;
 }

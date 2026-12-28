@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { DISTRICT_MAP } from "@/data/districts";
 import {
   createAuthSession,
+  DUMMY_SCRYPT_HASH,
   mapPlayerRowToProfile,
+  MAX_PASSWORD_LENGTH,
   setSessionCookie,
   verifyPassword,
 } from "@/lib/auth";
@@ -12,19 +14,35 @@ import { checkRateLimit, getClientIpHash, rateLimitResponse } from "@/lib/rateLi
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   if (!isDbConfigured()) {
     return NextResponse.json({ ok: false, error: "Database is not configured." }, { status: 503 });
   }
 
   try {
-    const body = (await req.json()) as { identifier?: string; password?: string };
+    let body: { identifier?: string; password?: string };
+    try {
+      const parsed: unknown = await req.json();
+      if (!parsed || typeof parsed !== "object") {
+        return NextResponse.json({ ok: false, error: "Invalid JSON payload." }, { status: 400 });
+      }
+      body = parsed as { identifier?: string; password?: string };
+    } catch {
+      return NextResponse.json({ ok: false, error: "Invalid JSON payload." }, { status: 400 });
+    }
+
     const identifier = String(body.identifier || "").trim().toLowerCase();
     const password = typeof body.password === "string" ? body.password : "";
 
     if (!identifier || !password) {
       return NextResponse.json(
         { ok: false, error: "Enter your username (or email) and password." },
+        { status: 400 }
+      );
+    }
+    if (password.length > MAX_PASSWORD_LENGTH) {
+      return NextResponse.json(
+        { ok: false, error: "Password must be 128 characters or fewer." },
         { status: 400 }
       );
     }
@@ -58,7 +76,12 @@ export async function POST(req: NextRequest) {
       [identifier]
     );
 
-    if (rows.length === 0 || !verifyPassword(password, rows[0].password_hash)) {
+    const storedHash = rows.length > 0 ? rows[0].password_hash : null;
+    const passwordValid = storedHash
+      ? await verifyPassword(password, storedHash)
+      : (await verifyPassword(password, DUMMY_SCRYPT_HASH), false);
+
+    if (rows.length === 0 || !passwordValid) {
       return NextResponse.json(
         { ok: false, error: "Invalid username/email or password." },
         { status: 401 }
@@ -87,4 +110,10 @@ export async function POST(req: NextRequest) {
     console.error("[/api/auth/login] error:", err);
     return NextResponse.json({ ok: false, error: "Sign in failed." }, { status: 500 });
   }
+}
+
+export async function POST(req: NextRequest) {
+  const res = await handlePost(req);
+  res.headers.set("Cache-Control", "no-store");
+  return res;
 }

@@ -2,14 +2,60 @@ import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { type Pool, type RowDataPacket } from "mysql2/promise";
 
+function isPrivateOrLoopbackIp(raw: string): boolean {
+  let ip = raw.trim().toLowerCase();
+  if (!ip) return true;
+  if (ip.startsWith("[") && ip.includes("]")) {
+    ip = ip.slice(1, ip.indexOf("]"));
+  }
+  if (ip.startsWith("::ffff:")) {
+    ip = ip.slice(7);
+  }
+  if (ip === "localhost" || ip === "::1") return true;
+  if (ip.startsWith("fe80:") || ip.startsWith("fc") || ip.startsWith("fd")) return true;
+
+  const ipv4Parts = ip.split(".");
+  if (ipv4Parts.length === 4 && ipv4Parts.every((p) => /^\d{1,3}$/.test(p))) {
+    const a = Number(ipv4Parts[0]);
+    const b = Number(ipv4Parts[1]);
+    if (a === 127 || a === 10 || a === 0) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+  }
+
+  return false;
+}
+
 export function getClientIpHash(req: NextRequest): string {
-  const raw =
-    req.headers.get("x-vercel-forwarded-for") ||
-    req.headers.get("x-forwarded-for") ||
-    req.headers.get("x-real-ip") ||
-    "unknown";
-  const firstIp = raw.split(",")[0]?.trim() || "unknown";
-  return crypto.createHash("sha256").update(firstIp).digest("hex").slice(0, 24);
+  const cfIp = req.headers.get("cf-connecting-ip")?.trim();
+  const realIp = req.headers.get("x-real-ip")?.trim();
+  let clientIp = "";
+
+  if (cfIp) {
+    clientIp = cfIp;
+  } else if (realIp) {
+    clientIp = realIp;
+  } else {
+    const xff = req.headers.get("x-forwarded-for") || "";
+    const hops = xff
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    for (let i = hops.length - 1; i >= 0; i--) {
+      if (!isPrivateOrLoopbackIp(hops[i])) {
+        clientIp = hops[i];
+        break;
+      }
+    }
+    if (!clientIp && hops.length > 0) {
+      clientIp = hops[0];
+    }
+  }
+
+  const normalizedIp = clientIp || "unknown";
+  return crypto.createHash("sha256").update(normalizedIp).digest("hex").slice(0, 24);
 }
 
 export interface RateLimitResult {
@@ -20,7 +66,7 @@ export interface RateLimitResult {
 
 export async function checkRateLimit(
   pool: Pool,
-  opts: { scope: string; key: string; limit: number; windowSec: number }
+  opts: { scope: string; key: string; limit: number; windowSec: number; failClosed?: boolean }
 ): Promise<RateLimitResult> {
   const bucketKey = `${opts.scope}:${opts.key}`.slice(0, 128);
   const windowSec = Math.max(1, Math.floor(opts.windowSec));
@@ -56,6 +102,14 @@ export async function checkRateLimit(
       retryAfterSec,
     };
   } catch (err) {
+    if (opts.failClosed) {
+      console.error("[rateLimit] DB error (failing closed):", err);
+      return {
+        allowed: false,
+        remaining: 0,
+        retryAfterSec: 60,
+      };
+    }
     console.error("[rateLimit] DB error (failing open):", err);
     return {
       allowed: true,
@@ -75,5 +129,6 @@ export function rateLimitResponse(retryAfterSec: number, message?: string): Next
     { status: 429 }
   );
   res.headers.set("Retry-After", String(retryAfterSec));
+  res.headers.set("Cache-Control", "no-store");
   return res;
 }

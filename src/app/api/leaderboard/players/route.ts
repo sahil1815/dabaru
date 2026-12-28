@@ -97,7 +97,7 @@ declare global {
   var __dabaruTopPlayersCache: TopPlayersCache | undefined;
 }
 
-export async function GET(req: NextRequest) {
+async function handleGet(req: NextRequest) {
   if (!isDbConfigured()) {
     const payload: PlayersLeaderboardResponse = {
       dbConnected: false,
@@ -350,4 +350,10 @@ export async function GET(req: NextRequest) {
     };
     return NextResponse.json(payload, { status: 500 });
   }
+}
+
+export async function GET(req: NextRequest) {
+  const res = await handleGet(req);
+  res.headers.set("Cache-Control", "no-store");
+  return res;
 }

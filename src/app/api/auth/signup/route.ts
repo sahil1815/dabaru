@@ -7,6 +7,7 @@ import {
   createAuthSession,
   hashPassword,
   mapPlayerRowToProfile,
+  MAX_PASSWORD_LENGTH,
   setSessionCookie,
   validateEmail,
   validateUsername,
@@ -18,7 +19,7 @@ import { normalizeTimeControl } from "@/lib/timeControls";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   if (!isDbConfigured()) {
     return NextResponse.json({ ok: false, error: "Database is not configured." }, { status: 503 });
   }
@@ -42,6 +43,12 @@ export async function POST(req: NextRequest) {
     if (password.length < 6) {
       return NextResponse.json(
         { ok: false, error: "Password must be at least 6 characters." },
+        { status: 400 }
+      );
+    }
+    if (password.length > MAX_PASSWORD_LENGTH) {
+      return NextResponse.json(
+        { ok: false, error: "Password must be 128 characters or fewer." },
         { status: 400 }
       );
     }
@@ -125,7 +132,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const passwordHash = hashPassword(password);
+    const passwordHash = await hashPassword(password);
     let finalPlayerId: string;
 
     if (upgradeGuestId) {
@@ -199,4 +206,10 @@ export async function POST(req: NextRequest) {
     console.error("[/api/auth/signup] error:", err);
     return NextResponse.json({ ok: false, error: "Could not create account." }, { status: 500 });
   }
+}
+
+export async function POST(req: NextRequest) {
+  const res = await handlePost(req);
+  res.headers.set("Cache-Control", "no-store");
+  return res;
 }

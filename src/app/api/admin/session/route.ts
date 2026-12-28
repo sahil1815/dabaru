@@ -5,7 +5,7 @@ import { ensureSchema, getPool, isDbConfigured } from "@/lib/db";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+async function handleGet() {
   const configured = Boolean(process.env.ADMIN_PASSWORD && process.env.ADMIN_PASSWORD.trim().length > 0);
   if (!configured || !isDbConfigured()) {
     return NextResponse.json({ configured, authenticated: false });
@@ -19,4 +19,10 @@ export async function GET() {
     console.error("[/api/admin/session] error:", err);
     return NextResponse.json({ configured, authenticated: false });
   }
+}
+
+export async function GET() {
+  const res = await handleGet();
+  res.headers.set("Cache-Control", "no-store");
+  return res;
 }

@@ -1,8 +1,8 @@
 {
   "available": true,
-  "entry": "/api/stockfish/stockfish-19-lite-single.js",
+  "entry": "/stockfish/stockfish-19-lite-single.js",
   "wasm": [
-    "/api/stockfish/stockfish-19-lite-single.wasm"
+    "/stockfish/stockfish-19-lite-single.wasm"
   ],
   "files": [
     "stockfish-19-lite-single.js",

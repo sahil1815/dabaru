@@ -336,7 +336,7 @@ async function tryPairWaitingQueueRoom(
   }
 }
 
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   if (!isDbConfigured()) {
     return NextResponse.json({ ok: false, dbConnected: false }, { status: 503 });
   }
@@ -1137,7 +1137,7 @@ export async function POST(req: NextRequest) {
   }
 }
 
-export async function GET(req: NextRequest) {
+async function handleGet(req: NextRequest) {
   if (!isDbConfigured()) {
     return NextResponse.json({ ok: false, dbConnected: false }, { status: 503 });
   }
@@ -1354,4 +1354,16 @@ export async function GET(req: NextRequest) {
     console.error("[/api/matchmaking GET] error:", err);
     return NextResponse.json({ ok: false }, { status: 500 });
   }
+}
+
+export async function POST(req: NextRequest) {
+  const res = await handlePost(req);
+  res.headers.set("Cache-Control", "no-store");
+  return res;
+}
+
+export async function GET(req: NextRequest) {
+  const res = await handleGet(req);
+  res.headers.set("Cache-Control", "no-store");
+  return res;
 }

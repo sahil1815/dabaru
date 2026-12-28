@@ -7,7 +7,7 @@ import { checkRateLimit, getClientIpHash, rateLimitResponse } from "@/lib/rateLi
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   if (!isDbConfigured()) {
     return NextResponse.json({ ok: false, error: "Database is not configured." }, { status: 503 });
   }
@@ -34,7 +34,16 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const body = (await req.json()) as { password?: string; confirm?: string };
+    let body: { password?: string; confirm?: string };
+    try {
+      const parsed: unknown = await req.json();
+      if (!parsed || typeof parsed !== "object") {
+        return NextResponse.json({ ok: false, error: "Invalid JSON payload." }, { status: 400 });
+      }
+      body = parsed as { password?: string; confirm?: string };
+    } catch {
+      return NextResponse.json({ ok: false, error: "Invalid JSON payload." }, { status: 400 });
+    }
     if (body.confirm !== "RESET DABARU") {
       return NextResponse.json(
         { ok: false, error: 'Please type "RESET DABARU" exactly to confirm.' },
@@ -114,4 +123,10 @@ export async function POST(req: NextRequest) {
     console.error("[/api/admin/reset] error:", err);
     return NextResponse.json({ ok: false, error: "Failed to reset database." }, { status: 500 });
   }
+}
+
+export async function POST(req: NextRequest) {
+  const res = await handlePost(req);
+  res.headers.set("Cache-Control", "no-store");
+  return res;
 }
