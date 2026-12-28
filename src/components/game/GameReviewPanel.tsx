@@ -348,7 +348,7 @@ export function GameReviewPanel({
           </span>
         </div>
 
-        <p className="text-xs text-[#D1D5DB] leading-snug">
+        <p className="text-xs text-[#D1D5DB] leading-snug min-h-[40px]">
           {currentMove
             ? currentMove.comment
             : "Step through the game or tap any point on the graph to review every move."}

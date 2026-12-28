@@ -109,14 +109,41 @@ export function MoveHistory({
   const latestPly = movesSan.length;
 
   useEffect(() => {
-    if (viewPly === movesSan.length && scrollRef.current) {
+    const container = scrollRef.current;
+    if (!container) return;
+
+    if (viewPly === movesSan.length) {
       if (compact) {
-        scrollRef.current.scrollLeft = scrollRef.current.scrollWidth;
+        container.scrollLeft = container.scrollWidth;
       } else {
-        scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+        container.scrollTop = container.scrollHeight;
       }
-    } else if (activeRef.current) {
-      activeRef.current.scrollIntoView({ block: "nearest", inline: "nearest" });
+      return;
+    }
+
+    const active = activeRef.current;
+    if (!active) return;
+
+    // Scroll ONLY inside `container` — never call scrollIntoView(),
+    // which scrolls ancestor viewports (window) and pushes the chess board off-screen.
+    const cRect = container.getBoundingClientRect();
+    if (cRect.width === 0 || cRect.height === 0) return;
+    const aRect = active.getBoundingClientRect();
+
+    if (compact) {
+      const pad = 12;
+      if (aRect.left < cRect.left + pad) {
+        container.scrollLeft -= cRect.left + pad - aRect.left;
+      } else if (aRect.right > cRect.right - pad) {
+        container.scrollLeft += aRect.right - (cRect.right - pad);
+      }
+    } else {
+      const pad = 8;
+      if (aRect.top < cRect.top + pad) {
+        container.scrollTop -= cRect.top + pad - aRect.top;
+      } else if (aRect.bottom > cRect.bottom - pad) {
+        container.scrollTop += aRect.bottom - (cRect.bottom - pad);
+      }
     }
   }, [movesSan.length, viewPly, compact]);
 

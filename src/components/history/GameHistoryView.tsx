@@ -141,7 +141,7 @@ function ReplayPlayerBar({
               <span className="font-mono text-xs text-[#9096A2] shrink-0">({elo})</span>
             )}
           </div>
-          <div className="flex items-center gap-1.5 min-h-[16px] mt-0.5">
+          <div className="flex items-center gap-1.5 h-[18px] overflow-hidden mt-0.5">
             <span className="text-[10.5px] font-medium text-[#9096A2] truncate">
               {isAI ? "AI Opponent" : zillaName}
             </span>
@@ -370,9 +370,11 @@ export function GameHistoryView({
       if (e.key === "Escape") {
         backToArchive();
       } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
         setAutoPlaying(false);
         setViewPly((p) => Math.max(0, p - 1));
       } else if (e.key === "ArrowRight") {
+        e.preventDefault();
         setAutoPlaying(false);
         setViewPly((p) => Math.min(reconstructed.movesSan.length, p + 1));
       } else if (e.key === " " && reconstructed.hasFullReplay) {
@@ -648,7 +650,7 @@ export function GameHistoryView({
         {/* 2-Column Replay & Analysis Stage */}
         <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_400px] gap-4 lg:gap-6 items-start">
           {/* LEFT: Board Stage */}
-          <div className="w-full max-w-[min(100%,580px)] mx-auto flex flex-col">
+          <div className="w-full max-w-[min(100%,580px)] mx-auto flex flex-col lg:sticky lg:top-20">
             <ReplayPlayerBar {...getBarProps(topColor)} />
 
             <div className={reviewActive ? "flex items-stretch gap-1.5 sm:gap-2 w-full" : "relative w-full"}>

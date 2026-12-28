@@ -110,7 +110,7 @@ export function PlayerClockBar({
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 min-h-[16px] mt-0.5">
+          <div className="flex items-center gap-1.5 h-[18px] overflow-hidden mt-0.5">
             <span className="text-[10px] font-semibold text-[#9096A2] truncate">
               {zillaName}
             </span>

@@ -1988,8 +1988,10 @@ export function GameArena() {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (selectorOpen || postGameOpen || shareOpen || tcPickerOpen || feedbackModalOpen || resolvedModalOpen) return;
       if (e.key === "ArrowLeft") {
+        if (movesSan.length > 0) e.preventDefault();
         setViewPly((p) => Math.max(0, p - 1));
       } else if (e.key === "ArrowRight") {
+        if (movesSan.length > 0) e.preventDefault();
         setViewPly((p) => Math.min(movesSan.length, p + 1));
       } else if (e.key === "Escape" && premovesRef.current.length > 0) {
         clearPremoves();
@@ -2857,7 +2859,9 @@ export function GameArena() {
 
         {/* ARENA / PLAY VIEW (Desktop: desktopView === "play"; Mobile: mobileTab === "arena") */}
         <div
-          className={`grid-cols-1 lg:grid-cols-[minmax(0,1fr)_400px] xl:grid-cols-[minmax(0,1fr)_420px] gap-4 lg:gap-8 items-center w-full max-w-[1160px] mx-auto px-0 sm:px-4 lg:px-6 ${
+          className={`grid-cols-1 lg:grid-cols-[minmax(0,1fr)_400px] xl:grid-cols-[minmax(0,1fr)_420px] gap-4 lg:gap-8 ${
+            showReviewMode ? "lg:items-start" : "items-center"
+          } w-full max-w-[1160px] mx-auto px-0 sm:px-4 lg:px-6 ${
             desktopView === "play" ? "lg:grid" : "lg:hidden"
           } ${mobileTab === "arena" ? "grid" : "hidden"}`}
         >
@@ -2865,7 +2869,7 @@ export function GameArena() {
           <section
             className={`flex flex-col w-full mx-auto ${boardMaxWidthClass} ${
               isPlaying ? "min-h-[calc(100dvh-72px)] justify-center lg:min-h-0 lg:justify-start" : ""
-            }`}
+            } ${showReviewMode ? "lg:sticky lg:top-20" : ""}`}
           >
             {/* Top Player Clock Bar (Opponent) — ONLY during active match or review */}
             {showClocks && <PlayerClockBar {...getSideProps("top")} />}
