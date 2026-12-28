@@ -182,7 +182,7 @@ function ChessRatingPiece({ level, className }: { level: 1 | 2 | 3 | 4 | 5; clas
 const MAX_MESSAGE_LEN = 1500;
 const THANK_YOU_AUTO_CLOSE_MS = 1700;
 
-export function FeedbackWidget({
+export const FeedbackWidget = React.memo(function FeedbackWidget({
   open,
   source,
   hideCornerButton,
@@ -734,4 +734,4 @@ export function FeedbackWidget({
       </dialog>
     </>
   );
-}
+});

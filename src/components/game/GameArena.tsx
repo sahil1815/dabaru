@@ -54,7 +54,7 @@ import { ChallengeFriendModal } from "./ChallengeFriendModal";
 import { GameReviewPanel } from "./GameReviewPanel";
 import { MatchmakingOverlay } from "./MatchmakingOverlay";
 import { MoveHistory } from "./MoveHistory";
-import { PlayerClockBar } from "./PlayerClockBar";
+import { PlayerClockBar, type ClockStore } from "./PlayerClockBar";
 import { PostGameModal } from "./PostGameModal";
 import { ReactionBar } from "./ReactionBar";
 import { ReportPlayerModal } from "./ReportPlayerModal";
@@ -234,18 +234,34 @@ export function GameArena() {
   const [movesSan, setMovesSan] = useState<string[]>([]);
   const [lastMovesHistory, setLastMovesHistory] = useState<Array<LastMovePair | null>>([null]);
   const [viewPly, setViewPly] = useState(0);
+  const viewPlyRef = useRef(0);
+  useEffect(() => {
+    viewPlyRef.current = viewPly;
+  }, [viewPly]);
   const [moveSeq, setMoveSeq] = useState(0);
   const [kingBadges, setKingBadges] = useState<KingOutcomeBadges | null>(null);
   const [aiThinking, setAiThinking] = useState(false);
   const [engineBadge, setEngineBadge] = useState<string | null>(null);
 
-  // Clocks (ms)
-  const [whiteMs, setWhiteMs] = useState(TIME_CONTROLS["1+0"].initialMs);
-  const [blackMs, setBlackMs] = useState(TIME_CONTROLS["1+0"].initialMs);
-  const whiteMsRef = useRef(whiteMs);
-  const blackMsRef = useRef(blackMs);
-  const lastWhiteBucketRef = useRef(getClockDisplayBucket(whiteMs));
-  const lastBlackBucketRef = useRef(getClockDisplayBucket(blackMs));
+  // Clocks (ms) — isolated via external store so 10Hz ticks never re-render GameArena
+  const initialClockMs = TIME_CONTROLS["1+0"].initialMs;
+  const whiteMsRef = useRef(initialClockMs);
+  const blackMsRef = useRef(initialClockMs);
+  const lastWhiteBucketRef = useRef(getClockDisplayBucket(initialClockMs));
+  const lastBlackBucketRef = useRef(getClockDisplayBucket(initialClockMs));
+  const clockListenersRef = useRef<Set<() => void>>(new Set());
+  const clockStoreRef = useRef<ClockStore>({
+    subscribe: (listener) => {
+      clockListenersRef.current.add(listener);
+      return () => {
+        clockListenersRef.current.delete(listener);
+      };
+    },
+    getMs: (color) => (color === "w" ? whiteMsRef.current : blackMsRef.current),
+  });
+  const emitClocks = useCallback(() => {
+    clockListenersRef.current.forEach((fn) => fn());
+  }, []);
   const lastTickRef = useRef<number>(0);
   const lowTimeSecRef = useRef<number>(99);
   const gameOverLockedRef = useRef(false);
@@ -553,9 +569,8 @@ export function GameArena() {
     blackMsRef.current = initMs;
     lastWhiteBucketRef.current = getClockDisplayBucket(initMs);
     lastBlackBucketRef.current = getClockDisplayBucket(initMs);
-    setWhiteMs(initMs);
-    setBlackMs(initMs);
-  }, [phase, selectedTc, queueTc]);
+    emitClocks();
+  }, [phase, selectedTc, queueTc, emitClocks]);
 
   // Show database sync error if a match fails to persist
   useEffect(() => {
@@ -834,12 +849,12 @@ export function GameArena() {
           const updated = whiteMsRef.current + incMs;
           whiteMsRef.current = updated;
           lastWhiteBucketRef.current = getClockDisplayBucket(updated);
-          setWhiteMs(updated);
+          emitClocks();
         } else {
           const updated = blackMsRef.current + incMs;
           blackMsRef.current = updated;
           lastBlackBucketRef.current = getClockDisplayBucket(updated);
-          setBlackMs(updated);
+          emitClocks();
         }
       }
       setFenHistory((prev) => [...prev, nextFen]);
@@ -927,11 +942,11 @@ export function GameArena() {
           if (move.color === "w") {
             whiteMsRef.current = remoteClockMs;
             lastWhiteBucketRef.current = getClockDisplayBucket(remoteClockMs);
-            setWhiteMs(remoteClockMs);
+            emitClocks();
           } else {
             blackMsRef.current = remoteClockMs;
             lastBlackBucketRef.current = getClockDisplayBucket(remoteClockMs);
-            setBlackMs(remoteClockMs);
+            emitClocks();
           }
         }
 
@@ -1014,12 +1029,12 @@ export function GameArena() {
       if (Math.abs(whiteMsRef.current - authWhite) > whiteThreshold) {
         whiteMsRef.current = authWhite;
         lastWhiteBucketRef.current = getClockDisplayBucket(authWhite);
-        setWhiteMs(authWhite);
+        emitClocks();
       }
       if (Math.abs(blackMsRef.current - authBlack) > blackThreshold) {
         blackMsRef.current = authBlack;
         lastBlackBucketRef.current = getClockDisplayBucket(authBlack);
-        setBlackMs(authBlack);
+        emitClocks();
       }
     },
     []
@@ -1112,8 +1127,8 @@ export function GameArena() {
       setMoveSeq(0);
       setKingBadges(null);
       setViewPly(0);
-      setWhiteMs(tcCfg.initialMs);
-      setBlackMs(tcCfg.initialMs);
+      viewPlyRef.current = 0;
+      emitClocks();
       setMatchImpact(null);
       setEndReason("");
       setPostGameOpen(false);
@@ -1216,7 +1231,7 @@ export function GameArena() {
         const nextBucket = getClockDisplayBucket(next);
         if (nextBucket !== lastWhiteBucketRef.current) {
           lastWhiteBucketRef.current = nextBucket;
-          setWhiteMs(next);
+          emitClocks();
         }
         if (isMyTurn && next <= 10_000 && next > 0) {
           const sec = Math.ceil(next / 1000);
@@ -1235,7 +1250,7 @@ export function GameArena() {
         const nextBucket = getClockDisplayBucket(next);
         if (nextBucket !== lastBlackBucketRef.current) {
           lastBlackBucketRef.current = nextBucket;
-          setBlackMs(next);
+          emitClocks();
         }
         if (isMyTurn && next <= 10_000 && next > 0) {
           const sec = Math.ceil(next / 1000);
@@ -1296,11 +1311,11 @@ export function GameArena() {
                 if (myColor === "w") {
                   whiteMsRef.current = endRes.serverRemainingMs;
                   lastWhiteBucketRef.current = getClockDisplayBucket(endRes.serverRemainingMs);
-                  setWhiteMs(endRes.serverRemainingMs);
+                  emitClocks();
                 } else {
                   blackMsRef.current = endRes.serverRemainingMs;
                   lastBlackBucketRef.current = getClockDisplayBucket(endRes.serverRemainingMs);
-                  setBlackMs(endRes.serverRemainingMs);
+                  emitClocks();
                 }
               }
               return;
@@ -1385,11 +1400,11 @@ export function GameArena() {
               if (myColor === "b") {
                 whiteMsRef.current = endRes.serverRemainingMs;
                 lastWhiteBucketRef.current = getClockDisplayBucket(endRes.serverRemainingMs);
-                setWhiteMs(endRes.serverRemainingMs);
+                emitClocks();
               } else {
                 blackMsRef.current = endRes.serverRemainingMs;
                 lastBlackBucketRef.current = getClockDisplayBucket(endRes.serverRemainingMs);
-                setBlackMs(endRes.serverRemainingMs);
+                emitClocks();
               }
             }
             oppZeroSinceRef.current = null;
@@ -1727,7 +1742,7 @@ export function GameArena() {
       const myColor = playerColorRef.current;
       const chess = chessRef.current;
       if (chess.turn() !== myColor) return false;
-      if (!isPremove && viewPly !== movesSan.length) return false;
+      if (!isPremove && viewPlyRef.current !== movesCountRef.current) return false;
 
       if (!isPremove) {
         updatePremoves([]);
@@ -1753,6 +1768,7 @@ export function GameArena() {
         { from: move.from, to: move.to, san: move.san, captured: Boolean(move.captured) },
       ]);
       setMoveSeq((s) => s + 1);
+      viewPlyRef.current = sanList.length;
       setViewPly(sanList.length);
 
       if (chess.isCheck()) soundEngine.play("check");
@@ -1766,16 +1782,18 @@ export function GameArena() {
         reason: string;
         winnerColor: "w" | "b" | "d";
       } | null = null;
-      if (chess.isCheckmate()) {
-        terminalResult = { outcome: "win", reason: "Checkmate", winnerColor: myColor };
-      } else if (chess.isStalemate()) {
-        terminalResult = { outcome: "draw", reason: "Stalemate", winnerColor: "d" };
-      } else if (chess.isThreefoldRepetition()) {
-        terminalResult = { outcome: "draw", reason: "Threefold Repetition", winnerColor: "d" };
-      } else if (chess.isInsufficientMaterial()) {
-        terminalResult = { outcome: "draw", reason: "Insufficient Material", winnerColor: "d" };
-      } else if (chess.isDraw()) {
-        terminalResult = { outcome: "draw", reason: "50-Move Rule Draw", winnerColor: "d" };
+      if (chess.isGameOver()) {
+        if (chess.isCheckmate()) {
+          terminalResult = { outcome: "win", reason: "Checkmate", winnerColor: myColor };
+        } else if (chess.isStalemate()) {
+          terminalResult = { outcome: "draw", reason: "Stalemate", winnerColor: "d" };
+        } else if (chess.isThreefoldRepetition()) {
+          terminalResult = { outcome: "draw", reason: "Threefold Repetition", winnerColor: "d" };
+        } else if (chess.isInsufficientMaterial()) {
+          terminalResult = { outcome: "draw", reason: "Insufficient Material", winnerColor: "d" };
+        } else if (chess.isDraw()) {
+          terminalResult = { outcome: "draw", reason: "50-Move Rule Draw", winnerColor: "d" };
+        }
       }
 
       const isHuman = isHumanMatchRef.current;
@@ -1788,12 +1806,12 @@ export function GameArena() {
             const updated = whiteMsRef.current + incMs;
             whiteMsRef.current = updated;
             lastWhiteBucketRef.current = getClockDisplayBucket(updated);
-            setWhiteMs(updated);
+            emitClocks();
           } else {
             const updated = blackMsRef.current + incMs;
             blackMsRef.current = updated;
             lastBlackBucketRef.current = getClockDisplayBucket(updated);
-            setBlackMs(updated);
+            emitClocks();
           }
         }
       }
@@ -1898,8 +1916,19 @@ export function GameArena() {
 
       return true;
     },
-    [viewPly, movesSan.length, updatePremoves, requestAIMove]
+    [updatePremoves, requestAIMove, emitClocks]
   );
+
+  const handleOpenManualFeedback = useCallback(() => {
+    setFeedbackSource("corner_button");
+    setFeedbackModalOpen(true);
+  }, []);
+  const handleCloseFeedback = useCallback(() => {
+    setFeedbackModalOpen(false);
+  }, []);
+  const handleFeedbackSubmitted = useCallback(() => {
+    setFeedbackClientState(recordFeedbackSubmitted());
+  }, []);
 
   useEffect(() => {
     handlePlayerMoveRef.current = handlePlayerMove;
@@ -2566,7 +2595,6 @@ export function GameArena() {
     const isMe = (side === "bottom") === isBottomPlayer;
     const matAdv = color === "w" ? captured.whiteAdvantage : -captured.whiteAdvantage;
     const caps = color === "w" ? captured.byWhite : captured.byBlack;
-    const clockMs = color === "w" ? whiteMs : blackMs;
 
     if (isMe) {
       return {
@@ -2579,7 +2607,7 @@ export function GameArena() {
         pieceColor: color,
         capturedPieces: caps,
         materialAdvantage: matAdv,
-        clockMs,
+        clockStore: clockStoreRef.current,
         isActiveTurn: side === "top" ? topIsActive : bottomIsActive,
         isThinking: false,
         isAI: false,
@@ -2599,7 +2627,7 @@ export function GameArena() {
       pieceColor: color,
       capturedPieces: caps,
       materialAdvantage: matAdv,
-      clockMs,
+      clockStore: clockStoreRef.current,
       isActiveTurn: side === "top" ? topIsActive : bottomIsActive,
       isThinking: aiThinking && phase === "playing",
       isAI: Boolean(opp?.isAI),
@@ -3443,7 +3471,7 @@ export function GameArena() {
 
             {/* MOBILE IN-GAME & POST-GAME CONTROLS */}
             <div className="px-3 sm:px-0 mt-1.5 flex flex-col gap-2 lg:hidden">
-              {(isPlaying || phase === "ended") && (
+              {!isDesktopLg && (isPlaying || phase === "ended") && (
                 <MoveHistory
                   movesSan={movesSan}
                   viewPly={viewPly}
@@ -3898,12 +3926,14 @@ export function GameArena() {
                       onPlayNext={() => startMatchmaking(activeTc)}
                       onOpenShareCard={matchImpact ? () => setShareOpen(true) : undefined}
                     />
-                    <MoveHistory
-                      movesSan={movesSan}
-                      viewPly={viewPly}
-                      onSelectPly={setViewPly}
-                      classifications={reviewReport ? reviewReport.classificationsByPly : undefined}
-                    />
+                    {isDesktopLg && (
+                      <MoveHistory
+                        movesSan={movesSan}
+                        viewPly={viewPly}
+                        onSelectPly={setViewPly}
+                        classifications={reviewReport ? reviewReport.classificationsByPly : undefined}
+                      />
+                    )}
                   </div>
                 ) : (
                 <div className="flex flex-col gap-4">
@@ -3941,7 +3971,9 @@ export function GameArena() {
                         {profile.personalElo} ELO
                       </span>
                     </div>
-                    <MoveHistory movesSan={movesSan} viewPly={viewPly} onSelectPly={setViewPly} />
+                    {isDesktopLg && (
+                      <MoveHistory movesSan={movesSan} viewPly={viewPly} onSelectPly={setViewPly} />
+                    )}
                   </div>
 
                   {/* Inline Quick Reactions */}
@@ -4256,132 +4288,144 @@ export function GameArena() {
         </nav>
       )}
 
-      {/* Modals */}
-      <ZillaSelectorModal
-        open={selectorOpen}
-        canClose={profile.onboarded}
-        onClose={() => setSelectorOpen(false)}
-        premovesEnabled={premovesEnabled}
-        onTogglePremoves={handleTogglePremoves}
-        humansOnly={humansOnly}
-        onToggleHumansOnly={handleToggleHumansOnly}
-        challengeBanner={
-          pendingChallenge
-            ? {
-                hostName: pendingChallenge.hostName,
-                hostZillaName: pendingChallenge.hostZillaName,
-                timeControl: pendingChallenge.timeControl,
-              }
-            : null
-        }
-        onOpenAuth={() => {
-          setAuthInitialTab("login");
-          setAuthModalOpen(true);
-        }}
-        onConfirmAndPlay={(zillaId, nickname) => {
-          if (pendingChallenge) {
-            acceptFriendChallenge(pendingChallenge.roomId, zillaId, nickname);
-          } else if (phase === "idle") {
-            pendingLaunchRef.current = { zillaId, nickname };
-            setTcPickerOpen(true);
+      {/* Modals (conditionally mounted when open to avoid reconciling 7 hidden trees per move) */}
+      {selectorOpen && (
+        <ZillaSelectorModal
+          open={selectorOpen}
+          canClose={profile.onboarded}
+          onClose={() => setSelectorOpen(false)}
+          premovesEnabled={premovesEnabled}
+          onTogglePremoves={handleTogglePremoves}
+          humansOnly={humansOnly}
+          onToggleHumansOnly={handleToggleHumansOnly}
+          challengeBanner={
+            pendingChallenge
+              ? {
+                  hostName: pendingChallenge.hostName,
+                  hostZillaName: pendingChallenge.hostZillaName,
+                  timeControl: pendingChallenge.timeControl,
+                }
+              : null
           }
-        }}
-      />
+          onOpenAuth={() => {
+            setAuthInitialTab("login");
+            setAuthModalOpen(true);
+          }}
+          onConfirmAndPlay={(zillaId, nickname) => {
+            if (pendingChallenge) {
+              acceptFriendChallenge(pendingChallenge.roomId, zillaId, nickname);
+            } else if (phase === "idle") {
+              pendingLaunchRef.current = { zillaId, nickname };
+              setTcPickerOpen(true);
+            }
+          }}
+        />
+      )}
 
-      <TimeControlPickerModal
-        open={tcPickerOpen}
-        zillaName={playerZilla.name}
-        zillaBnName={playerZilla.bnName}
-        queueActivity={queueActivity}
-        humansOnly={humansOnly}
-        onToggleHumansOnly={handleToggleHumansOnly}
-        onSelect={handleSelectTimeControlFromModal}
-        onClose={() => {
-          pendingLaunchRef.current = null;
-          setTcPickerOpen(false);
-        }}
-      />
+      {tcPickerOpen && (
+        <TimeControlPickerModal
+          open={tcPickerOpen}
+          zillaName={playerZilla.name}
+          zillaBnName={playerZilla.bnName}
+          queueActivity={queueActivity}
+          humansOnly={humansOnly}
+          onToggleHumansOnly={handleToggleHumansOnly}
+          onSelect={handleSelectTimeControlFromModal}
+          onClose={() => {
+            pendingLaunchRef.current = null;
+            setTcPickerOpen(false);
+          }}
+        />
+      )}
 
-      <AuthModal
-        open={authModalOpen}
-        initialTab={authInitialTab}
-        onClose={(authed) => {
-          setAuthModalOpen(false);
-          if (!authed && !profile.onboarded) {
-            setSelectorOpen(true);
-          }
-        }}
-      />
+      {authModalOpen && (
+        <AuthModal
+          open={authModalOpen}
+          initialTab={authInitialTab}
+          onClose={(authed) => {
+            setAuthModalOpen(false);
+            if (!authed && !profile.onboarded) {
+              setSelectorOpen(true);
+            }
+          }}
+        />
+      )}
 
-      <ChallengeFriendModal
-        open={challengeModalOpen}
-        creating={challengeCreating}
-        roomId={challengeRoomId}
-        timeControl={challengeTc}
-        error={challengeError}
-        onChangeTimeControl={(tc) => setChallengeTc(tc)}
-        onCreateRoom={(tc) => createAndWaitForFriend(tc)}
-        onCancel={closeChallengeModal}
-      />
+      {challengeModalOpen && (
+        <ChallengeFriendModal
+          open={challengeModalOpen}
+          creating={challengeCreating}
+          roomId={challengeRoomId}
+          timeControl={challengeTc}
+          error={challengeError}
+          onChangeTimeControl={(tc) => setChallengeTc(tc)}
+          onCreateRoom={(tc) => createAndWaitForFriend(tc)}
+          onCancel={closeChallengeModal}
+        />
+      )}
 
       {matchImpact && opponent && (
         <>
-          <PostGameModal
-            open={postGameOpen}
-            onClose={() => setPostGameOpen(false)}
-            impact={matchImpact}
-            reasonLabel={endReason}
-            playerName={profile.nickname}
-            playerZilla={playerZilla}
-            opponentName={opponent.nickname}
-            opponentZillaName={opponent.isAI ? "AI Opponent" : opponent.zillaName}
-            opponentZillaCode={opponent.isAI ? "AI" : opponent.zillaCode}
-            opponentIsAI={opponent.isAI}
-            winStreak={profile.winStreak}
-            onPlayNext={() => startMatchmaking(activeTc)}
-            onOpenShareCard={() => {
-              setPostGameOpen(false);
-              setShareOpen(true);
-            }}
-            onCopyChallenge={handleCopyChallenge}
-            onReviewBoard={() => setPostGameOpen(false)}
-            canReviewGame={movesSan.length >= 4}
-            playerAccuracy={
-              reviewReport
-                ? playerColor === "w"
-                  ? reviewReport.white.accuracy
-                  : reviewReport.black.accuracy
-                : null
-            }
-            onStartGameReview={handleStartGameReview}
-            showSaveAccountPrompt={!profile.isRegistered}
-            onOpenSignup={() => {
-              setPostGameOpen(false);
-              setAuthInitialTab("signup");
-              setAuthModalOpen(true);
-            }}
-            canReportOpponent={isHumanMatch && Boolean(opponent && !opponent.isAI)}
-            alreadyReported={Boolean(roomId && reportedRoomId === roomId)}
-            onOpenReport={() => {
-              setPostGameOpen(false);
-              setReportModalOpen(true);
-            }}
-          />
-          <ShareCardModal
-            open={shareOpen}
-            onClose={() => setShareOpen(false)}
-            finalFen={fenHistory[fenHistory.length - 1] ?? START_FEN}
-            playerColor={playerColor}
-            lastMove={lastMovesHistory[lastMovesHistory.length - 1] ?? null}
-            playerName={profile.nickname}
-            playerZilla={playerZilla}
-            opponentName={opponent.nickname}
-            opponentZillaName={opponent.isAI ? "AI Bot" : opponent.zillaName}
-            timeControl={activeTc}
-            reasonLabel={endReason}
-            impact={matchImpact}
-          />
-          {isHumanMatch && !opponent.isAI && (
+          {postGameOpen && (
+            <PostGameModal
+              open={postGameOpen}
+              onClose={() => setPostGameOpen(false)}
+              impact={matchImpact}
+              reasonLabel={endReason}
+              playerName={profile.nickname}
+              playerZilla={playerZilla}
+              opponentName={opponent.nickname}
+              opponentZillaName={opponent.isAI ? "AI Opponent" : opponent.zillaName}
+              opponentZillaCode={opponent.isAI ? "AI" : opponent.zillaCode}
+              opponentIsAI={opponent.isAI}
+              winStreak={profile.winStreak}
+              onPlayNext={() => startMatchmaking(activeTc)}
+              onOpenShareCard={() => {
+                setPostGameOpen(false);
+                setShareOpen(true);
+              }}
+              onCopyChallenge={handleCopyChallenge}
+              onReviewBoard={() => setPostGameOpen(false)}
+              canReviewGame={movesSan.length >= 4}
+              playerAccuracy={
+                reviewReport
+                  ? playerColor === "w"
+                    ? reviewReport.white.accuracy
+                    : reviewReport.black.accuracy
+                  : null
+              }
+              onStartGameReview={handleStartGameReview}
+              showSaveAccountPrompt={!profile.isRegistered}
+              onOpenSignup={() => {
+                setPostGameOpen(false);
+                setAuthInitialTab("signup");
+                setAuthModalOpen(true);
+              }}
+              canReportOpponent={isHumanMatch && Boolean(opponent && !opponent.isAI)}
+              alreadyReported={Boolean(roomId && reportedRoomId === roomId)}
+              onOpenReport={() => {
+                setPostGameOpen(false);
+                setReportModalOpen(true);
+              }}
+            />
+          )}
+          {shareOpen && (
+            <ShareCardModal
+              open={shareOpen}
+              onClose={() => setShareOpen(false)}
+              finalFen={fenHistory[fenHistory.length - 1] ?? START_FEN}
+              playerColor={playerColor}
+              lastMove={lastMovesHistory[lastMovesHistory.length - 1] ?? null}
+              playerName={profile.nickname}
+              playerZilla={playerZilla}
+              opponentName={opponent.nickname}
+              opponentZillaName={opponent.isAI ? "AI Bot" : opponent.zillaName}
+              timeControl={activeTc}
+              reasonLabel={endReason}
+              impact={matchImpact}
+            />
+          )}
+          {reportModalOpen && isHumanMatch && !opponent.isAI && (
             <ReportPlayerModal
               open={reportModalOpen}
               onClose={() => setReportModalOpen(false)}
@@ -4403,22 +4447,26 @@ export function GameArena() {
         </>
       )}
 
-      <FeedbackResolvedModal
-        open={resolvedModalOpen}
-        items={pendingResolvedItems}
-        onAcknowledge={() => handleAcknowledgeResolved(false)}
-        onSendMore={() => handleAcknowledgeResolved(true)}
-      />
+      {resolvedModalOpen && (
+        <FeedbackResolvedModal
+          open={resolvedModalOpen}
+          items={pendingResolvedItems}
+          onAcknowledge={() => handleAcknowledgeResolved(false)}
+          onSendMore={() => handleAcknowledgeResolved(true)}
+        />
+      )}
 
-      <MyGamesAnnouncementModal
-        open={myGamesAnnouncementOpen}
-        isRegistered={Boolean(profile.isRegistered)}
-        playerName={profile.nickname}
-        onOpenMyGames={handleOpenMyGamesFromAnnouncement}
-        onCreateAccount={() => handleAuthFromAnnouncement("signup")}
-        onSignIn={() => handleAuthFromAnnouncement("login")}
-        onClose={handleCloseMyGamesAnnouncement}
-      />
+      {myGamesAnnouncementOpen && (
+        <MyGamesAnnouncementModal
+          open={myGamesAnnouncementOpen}
+          isRegistered={Boolean(profile.isRegistered)}
+          playerName={profile.nickname}
+          onOpenMyGames={handleOpenMyGamesFromAnnouncement}
+          onCreateAccount={() => handleAuthFromAnnouncement("signup")}
+          onSignIn={() => handleAuthFromAnnouncement("login")}
+          onClose={handleCloseMyGamesAnnouncement}
+        />
+      )}
 
       <FeedbackWidget
         open={feedbackModalOpen}
@@ -4439,14 +4487,9 @@ export function GameArena() {
                 ? mobileTab
                 : "lobby"
         }
-        onOpenManual={() => {
-          setFeedbackSource("corner_button");
-          setFeedbackModalOpen(true);
-        }}
-        onClose={() => setFeedbackModalOpen(false)}
-        onSubmitted={() => {
-          setFeedbackClientState(recordFeedbackSubmitted());
-        }}
+        onOpenManual={handleOpenManualFeedback}
+        onClose={handleCloseFeedback}
+        onSubmitted={handleFeedbackSubmitted}
       />
     </div>
   );

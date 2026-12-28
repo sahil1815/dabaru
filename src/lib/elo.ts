@@ -246,18 +246,27 @@ export interface CapturedSummary {
 }
 
 export function computeCapturedMaterial(fen: string): CapturedSummary {
-  const chess = new Chess(fen);
-  const board = chess.board();
   const counts: Record<Color, Record<Exclude<PieceSymbol, "k">, number>> = {
     w: { q: 0, r: 0, b: 0, n: 0, p: 0 },
     b: { q: 0, r: 0, b: 0, n: 0, p: 0 },
   };
 
-  for (const row of board) {
-    for (const sq of row) {
-      if (sq && sq.type !== "k") {
-        counts[sq.color][sq.type] += 1;
-      }
+  // Zero-allocation scan over FEN piece-placement field (no new Chess() per move)
+  const placementEnd = fen.indexOf(" ");
+  const limit = placementEnd === -1 ? fen.length : placementEnd;
+  for (let i = 0; i < limit; i++) {
+    const ch = fen[i];
+    switch (ch) {
+      case "P": counts.w.p += 1; break;
+      case "N": counts.w.n += 1; break;
+      case "B": counts.w.b += 1; break;
+      case "R": counts.w.r += 1; break;
+      case "Q": counts.w.q += 1; break;
+      case "p": counts.b.p += 1; break;
+      case "n": counts.b.n += 1; break;
+      case "b": counts.b.b += 1; break;
+      case "r": counts.b.r += 1; break;
+      case "q": counts.b.q += 1; break;
     }
   }
 

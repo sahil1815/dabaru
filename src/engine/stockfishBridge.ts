@@ -124,10 +124,47 @@ class StockfishBridge {
   private activeSearch = false;
   private pendingStops = 0;
   private retryAfterMs = 0;
+  private lastUseLimit: boolean | null = null;
+  private lastUciElo: number | null = null;
+  private lastSkillLevel: number | null = null;
+  private lastMultiPv: number | null = null;
   private idleTimer: number | null = null;
   private readyResolvers: Array<() => void> = [];
   private static readonly IDLE_TERMINATE_MS = 45_000;
   private static readonly BOOT_RETRY_COOLDOWN_MS = 10_000;
+
+  private resetCachedOptions(): void {
+    this.lastUseLimit = null;
+    this.lastUciElo = null;
+    this.lastSkillLevel = null;
+    this.lastMultiPv = null;
+  }
+
+  private applyUciOptions(opts: {
+    useLimit: boolean;
+    uciElo: number;
+    skillLevel: number;
+    multiPv: number;
+  }): void {
+    const w = this.worker;
+    if (!w) return;
+    if (this.lastUseLimit !== opts.useLimit) {
+      w.postMessage(`setoption name UCI_LimitStrength value ${opts.useLimit ? "true" : "false"}`);
+      this.lastUseLimit = opts.useLimit;
+    }
+    if (opts.useLimit && this.lastUciElo !== opts.uciElo) {
+      w.postMessage(`setoption name UCI_Elo value ${opts.uciElo}`);
+      this.lastUciElo = opts.uciElo;
+    }
+    if (this.lastSkillLevel !== opts.skillLevel) {
+      w.postMessage(`setoption name Skill Level value ${opts.skillLevel}`);
+      this.lastSkillLevel = opts.skillLevel;
+    }
+    if (this.lastMultiPv !== opts.multiPv) {
+      w.postMessage(`setoption name MultiPV value ${opts.multiPv}`);
+      this.lastMultiPv = opts.multiPv;
+    }
+  }
 
   private sendStop(): void {
     if (!this.activeSearch || !this.worker) return;
@@ -206,14 +243,25 @@ class StockfishBridge {
     return this.ready && Boolean(this.worker);
   }
 
-  public async ensureReady(): Promise<boolean> {
+  public async ensureReady(maxWaitMs?: number): Promise<boolean> {
     this.cancelIdleTimer();
     if (this.failed) return false;
     if (this.ready && this.worker) return true;
-    if (this.initPromise) return this.initPromise;
     if (Date.now() < this.retryAfterMs) return false;
 
-    this.initPromise = this.boot();
+    if (!this.initPromise) {
+      this.initPromise = this.boot();
+    }
+
+    if (typeof maxWaitMs === "number" && maxWaitMs > 0) {
+      return Promise.race([
+        this.initPromise,
+        new Promise<boolean>((resolve) => {
+          window.setTimeout(() => resolve(this.ready && Boolean(this.worker)), maxWaitMs);
+        }),
+      ]);
+    }
+
     return this.initPromise;
   }
 
@@ -224,7 +272,7 @@ class StockfishBridge {
     }
 
     try {
-      const resp = await fetch("/stockfish/manifest.json", { cache: "no-store" });
+      const resp = await fetch("/stockfish/manifest.json?v=2", { cache: "no-store" });
       if (!resp.ok) {
         this.initPromise = null;
         this.retryAfterMs = Date.now() + StockfishBridge.BOOT_RETRY_COOLDOWN_MS;
@@ -307,6 +355,7 @@ class StockfishBridge {
       }
 
       this.retryAfterMs = 0;
+      this.resetCachedOptions();
       this.ready = true;
       return true;
     } catch {
@@ -615,9 +664,12 @@ class StockfishBridge {
       }, moveTimeMs + 1800);
 
       this.activeSearch = true;
-      this.worker!.postMessage("setoption name UCI_LimitStrength value false");
-      this.worker!.postMessage("setoption name Skill Level value 20");
-      this.worker!.postMessage(`setoption name MultiPV value ${multiPv}`);
+      this.applyUciOptions({
+        useLimit: false,
+        uciElo: 0,
+        skillLevel: 20,
+        multiPv,
+      });
       this.worker!.postMessage(`position fen ${fen}`);
       this.worker!.postMessage(`go depth ${depth} movetime ${moveTimeMs}`);
     });
@@ -629,7 +681,7 @@ class StockfishBridge {
     moveTimeMs: number
   ): Promise<StockfishResult | null> {
     this.cancelIdleTimer();
-    const ok = await this.ensureReady();
+    const ok = await this.ensureReady(2500);
     if (!ok || !this.worker) return null;
 
     const myEpoch = ++this.searchEpoch;
@@ -674,14 +726,12 @@ class StockfishBridge {
       }, cfg.clampedMs + 2200);
 
       this.activeSearch = true;
-      this.worker!.postMessage(
-        `setoption name UCI_LimitStrength value ${cfg.useLimit ? "true" : "false"}`
-      );
-      if (cfg.useLimit) {
-        this.worker!.postMessage(`setoption name UCI_Elo value ${cfg.uciElo}`);
-      }
-      this.worker!.postMessage(`setoption name Skill Level value ${cfg.skillLevel}`);
-      this.worker!.postMessage(`setoption name MultiPV value ${cfg.multiPv}`);
+      this.applyUciOptions({
+        useLimit: cfg.useLimit,
+        uciElo: cfg.uciElo,
+        skillLevel: cfg.skillLevel,
+        multiPv: cfg.multiPv,
+      });
       this.worker!.postMessage(`position fen ${fen}`);
       this.worker!.postMessage(`go depth ${cfg.depth} movetime ${cfg.clampedMs}`);
     });
@@ -696,6 +746,7 @@ class StockfishBridge {
     }
     this.activeSearch = false;
     this.pendingStops = 0;
+    this.resetCachedOptions();
     const readyList = this.readyResolvers.splice(0);
     for (const fn of readyList) fn();
     this.pendingResolve = null;

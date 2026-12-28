@@ -308,20 +308,21 @@ let nodeCount = 0;
 function shouldAbort(): boolean {
   if (aborted) return true;
   nodeCount++;
-  if (allowTimeout && (nodeCount & 1023) === 0 && Date.now() > deadline) {
-    aborted = true;
-    return true;
+  if ((nodeCount & 1023) === 0) {
+    if (allowTimeout && Date.now() > deadline) {
+      aborted = true;
+      return true;
+    }
+    if (!allowTimeout && nodeCount > 3000) {
+      aborted = true;
+      return true;
+    }
   }
   return false;
 }
 
 function quiescence(chess: Chess, alpha: number, beta: number, qDepth: number, ply: number): number {
   if (shouldAbort()) return 0;
-
-  if (chess.isGameOver()) {
-    if (chess.isCheckmate()) return -99999 + ply * 50;
-    return 0;
-  }
 
   const inCheck = chess.inCheck();
   let bestScore = -Infinity;
@@ -337,6 +338,10 @@ function quiescence(chess: Chess, alpha: number, beta: number, qDepth: number, p
   }
 
   const allMoves = chess.moves({ verbose: true });
+  if (inCheck && allMoves.length === 0) {
+    return -99999 + ply * 50;
+  }
+
   const candidates = inCheck
     ? allMoves
     : allMoves.filter((m) => Boolean(m.captured || m.promotion));
@@ -354,14 +359,21 @@ function quiescence(chess: Chess, alpha: number, beta: number, qDepth: number, p
   return bestScore > -Infinity ? bestScore : alpha;
 }
 
-function negamax(chess: Chess, depth: number, alpha: number, beta: number, ply: number): number {
+function negamax(
+  chess: Chess,
+  depth: number,
+  alpha: number,
+  beta: number,
+  ply: number,
+  qDepthLimit = 3
+): number {
   if (shouldAbort()) return 0;
   if (chess.isGameOver()) {
     if (chess.isCheckmate()) return -99999 + ply * 50;
     return 0;
   }
   if (depth <= 0) {
-    return quiescence(chess, alpha, beta, 3, ply);
+    return quiescence(chess, alpha, beta, qDepthLimit, ply);
   }
 
   const moves = chess.moves({ verbose: true });
@@ -370,7 +382,7 @@ function negamax(chess: Chess, depth: number, alpha: number, beta: number, ply: 
   let best = -Infinity;
   for (const m of moves) {
     chess.move(m);
-    const score = -negamax(chess, depth - 1, -beta, -alpha, ply + 1);
+    const score = -negamax(chess, depth - 1, -beta, -alpha, ply + 1, qDepthLimit);
     chess.undo();
     if (aborted) return 0;
     if (score > best) best = score;
@@ -449,6 +461,7 @@ function findBestMove(fen: string, historySan: string[], targetElo: number, time
 
   for (let d = 1; d <= maxDepth; d++) {
     allowTimeout = d > 1;
+    const qDepthLimit = d === 1 ? 1 : 3;
     const currentScores: Array<{ move: Move; score: number; exact: boolean }> = [];
     let alpha = -Infinity;
     const beta = Infinity;
@@ -458,7 +471,7 @@ function findBestMove(fen: string, historySan: string[], targetElo: number, time
     for (const m of legal) {
       const searchAlpha = alpha === -Infinity ? -Infinity : alpha - (maxGap + 1);
       chess.move(m);
-      const score = -negamax(chess, d - 1, -beta, -searchAlpha, 1);
+      const score = -negamax(chess, d - 1, -beta, -searchAlpha, 1, qDepthLimit);
       chess.undo();
       if (aborted) break;
       currentScores.push({ move: m, score, exact: score > searchAlpha });

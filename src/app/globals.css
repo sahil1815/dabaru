@@ -143,22 +143,18 @@ dialog[open]::backdrop {
   }
 }
 
-/* Smooth Chess.com-style piece slide animation */
+/* Smooth Chess.com-style piece slide animation (pure GPU translate3d, zero blur snap) */
 @keyframes piece-slide {
   0% {
-    transform: translate3d(var(--slide-x, 0%), var(--slide-y, 0%), 0) scale(1.06);
-  }
-  80% {
-    transform: translate3d(0, 0, 0) scale(1.01);
+    transform: translate3d(var(--slide-x, 0%), var(--slide-y, 0%), 0);
   }
   100% {
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 .piece-slide-anim {
-  animation: piece-slide 85ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  will-change: transform;
+  animation: piece-slide 105ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 /* Capture impact burst ring */

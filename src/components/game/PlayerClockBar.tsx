@@ -1,10 +1,57 @@
 "use client";
 
-import React from "react";
+import React, { useSyncExternalStore } from "react";
 import { type Color, type PieceSymbol } from "chess.js";
 import { Flame, Bot, Clock } from "lucide-react";
 import { StauntonPiece } from "@/components/board/StauntonPieces";
 import { type ReactionChip } from "@/data/rivals";
+
+export interface ClockStore {
+  subscribe: (listener: () => void) => () => void;
+  getMs: (color: Color) => number;
+}
+
+const NOOP_SUBSCRIBE = () => () => {};
+
+const LiveClockDisplay = React.memo(function LiveClockDisplay({
+  clockStore,
+  pieceColor,
+  fallbackMs,
+  isActiveTurn,
+  nickname,
+}: {
+  clockStore?: ClockStore;
+  pieceColor: Color;
+  fallbackMs: number;
+  isActiveTurn: boolean;
+  nickname: string;
+}) {
+  const clockMs = useSyncExternalStore(
+    clockStore ? clockStore.subscribe : NOOP_SUBSCRIBE,
+    () => (clockStore ? clockStore.getMs(pieceColor) : fallbackMs),
+    () => fallbackMs
+  );
+  const isLowTime = clockMs <= 10_000;
+  const formatted = formatChessClock(clockMs);
+
+  return (
+    <div
+      className={`shrink-0 min-w-[92px] sm:min-w-[106px] px-3 py-1.5 rounded-lg font-mono font-bold text-xl sm:text-2xl tabular-nums leading-none flex items-center justify-end gap-1.5 transition-colors ${
+        isLowTime && isActiveTurn
+          ? "bg-[#EF4444] text-white clock-danger"
+          : isActiveTurn
+            ? "bg-white text-[#111215] shadow-[0_2px_12px_rgba(0,0,0,0.35)]"
+            : isLowTime
+              ? "bg-[#EF4444]/20 text-[#FCA5A5] border border-[#EF4444]/30"
+              : "bg-[#191B1F] text-[#9096A2] border border-white/[0.08]"
+      }`}
+      aria-label={`${nickname} clock ${formatted}`}
+    >
+      {isActiveTurn && <Clock className="w-3.5 h-3.5 opacity-65 shrink-0" />}
+      <span>{formatted}</span>
+    </div>
+  );
+});
 
 export function formatChessClock(ms: number): string {
   const clamped = Math.max(0, ms);
@@ -31,7 +78,8 @@ interface PlayerClockBarProps {
   pieceColor: Color;
   capturedPieces: Array<Exclude<PieceSymbol, "k">>;
   materialAdvantage: number; // positive if THIS player is ahead
-  clockMs: number;
+  clockMs?: number;
+  clockStore?: ClockStore;
   isActiveTurn: boolean;
   isThinking?: boolean;
   isAI?: boolean;
@@ -48,14 +96,14 @@ export const PlayerClockBar = React.memo(function PlayerClockBar({
   pieceColor,
   capturedPieces,
   materialAdvantage,
-  clockMs,
+  clockMs = 0,
+  clockStore,
   isActiveTurn,
   isThinking = false,
   isAI = false,
   reaction = null,
   position,
 }: PlayerClockBarProps) {
-  const isLowTime = clockMs <= 10_000;
   const capturedColor: Color = pieceColor === "w" ? "b" : "w";
 
   return (
@@ -147,22 +195,14 @@ export const PlayerClockBar = React.memo(function PlayerClockBar({
         </div>
       </div>
 
-      {/* Right: Digital clock */}
-      <div
-        className={`shrink-0 min-w-[92px] sm:min-w-[106px] px-3 py-1.5 rounded-lg font-mono font-bold text-xl sm:text-2xl tabular-nums leading-none flex items-center justify-end gap-1.5 transition-colors ${
-          isLowTime && isActiveTurn
-            ? "bg-[#EF4444] text-white clock-danger"
-            : isActiveTurn
-              ? "bg-white text-[#111215] shadow-[0_2px_12px_rgba(0,0,0,0.35)]"
-              : isLowTime
-                ? "bg-[#EF4444]/20 text-[#FCA5A5] border border-[#EF4444]/30"
-                : "bg-[#191B1F] text-[#9096A2] border border-white/[0.08]"
-        }`}
-        aria-label={`${nickname} clock ${formatChessClock(clockMs)}`}
-      >
-        {isActiveTurn && <Clock className="w-3.5 h-3.5 opacity-65 shrink-0" />}
-        <span>{formatChessClock(clockMs)}</span>
-      </div>
+      {/* Right: Digital clock (isolated via useSyncExternalStore so 10Hz ticks never re-render parent) */}
+      <LiveClockDisplay
+        clockStore={clockStore}
+        pieceColor={pieceColor}
+        fallbackMs={clockMs}
+        isActiveTurn={isActiveTurn}
+        nickname={nickname}
+      />
     </div>
   );
 });

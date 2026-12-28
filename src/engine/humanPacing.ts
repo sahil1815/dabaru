@@ -38,21 +38,21 @@ const PACE_FACTOR: Record<AiPaceMode, number> = {
 };
 
 const NORMAL_MAX_MS: Record<TimeControlId, number> = {
-  "1+0": 1150,
-  "2+1": 1300,
-  "3+0": 1650,
-  "3+2": 1850,
-  "5+0": 2200,
-  "10+0": 2800,
+  "1+0": 700,
+  "2+1": 800,
+  "3+0": 950,
+  "3+2": 1050,
+  "5+0": 1200,
+  "10+0": 1450,
 };
 
 const SLOW_MAX_MS: Record<TimeControlId, number> = {
-  "1+0": 1500,
-  "2+1": 1800,
-  "3+0": 2500,
-  "3+2": 2700,
-  "5+0": 3200,
-  "10+0": 3800,
+  "1+0": 1100,
+  "2+1": 1300,
+  "3+0": 1600,
+  "3+2": 1700,
+  "5+0": 1800,
+  "10+0": 1800,
 };
 
 export function computeHumanThinkDelayMs(input: PacingInput): number {
@@ -85,20 +85,20 @@ export function computeHumanThinkDelayMs(input: PacingInput): number {
 
   if (isForced || legalMoveCount <= 2) {
     // Forced move: crisp natural reply
-    minDelay = 260;
-    maxDelay = 460;
+    minDelay = 120;
+    maxDelay = 240;
   } else if (ply < 8) {
-    // Opening phase: smooth rhythm
-    minDelay = 320;
-    maxDelay = 620;
+    // Opening phase: snappy rhythm
+    minDelay = 160;
+    maxDelay = 320;
   } else if (isCaptureOrCheck) {
-    minDelay = 480;
-    maxDelay = 1050;
+    minDelay = 260;
+    maxDelay = 600;
   } else {
     // Tactical / complex middlegame
     const complexity = Math.min(1, legalMoveCount / 38);
-    minDelay = 450;
-    maxDelay = 920 + complexity * 260;
+    minDelay = 220;
+    maxDelay = 420 + complexity * 100;
   }
 
   if (isBeginner) {
@@ -121,13 +121,13 @@ export function computeHumanThinkDelayMs(input: PacingInput): number {
 
   let clamped: number;
   if (pace === "fast") {
-    clamped = Math.max(200, Math.min(900, raw));
+    clamped = Math.max(120, Math.min(420, raw));
   } else if (pace === "slow") {
-    const maxSlow = timeControl ? (SLOW_MAX_MS[timeControl] ?? 2500) : 2500;
-    clamped = Math.max(650, Math.min(maxSlow, raw));
+    const maxSlow = timeControl ? (SLOW_MAX_MS[timeControl] ?? 1800) : 1800;
+    clamped = Math.max(450, Math.min(maxSlow, raw));
   } else {
-    const maxNormal = timeControl ? (NORMAL_MAX_MS[timeControl] ?? 1650) : 1650;
-    clamped = Math.max(280, Math.min(maxNormal, raw));
+    const maxNormal = timeControl ? (NORMAL_MAX_MS[timeControl] ?? 950) : 950;
+    clamped = Math.max(160, Math.min(maxNormal, raw));
   }
 
   // Anti-flag clock safeguards

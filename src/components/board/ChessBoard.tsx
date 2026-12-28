@@ -193,43 +193,49 @@ export const ChessBoard = React.memo(function ChessBoard({
   // Track last move completed via drag-and-drop so we don't double-animate it
   const draggedMoveKeyRef = useRef<string | null>(null);
 
-  const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
-  const [activeDrag, setActiveDrag] = useState<ActiveDragVisual | null>(null);
-  const [hoverSquare, setHoverSquare] = useState<Square | null>(null);
-  const [promotion, setPromotion] = useState<PendingPromotion | null>(null);
+  const [selectedState, setSelectedState] = useState<{ fen: string; sq: Square } | null>(null);
+  const [activeDragState, setActiveDragState] = useState<{ fen: string; visual: ActiveDragVisual } | null>(null);
+  const [hoverState, setHoverState] = useState<{ fen: string; sq: Square } | null>(null);
+  const [promotionState, setPromotionState] = useState<{ fen: string; promo: PendingPromotion } | null>(null);
+
+  const selectedSquare = selectedState?.fen === fen ? selectedState.sq : null;
+  const activeDrag = activeDragState?.fen === fen ? activeDragState.visual : null;
+  const hoverSquare = hoverState?.fen === fen ? hoverState.sq : null;
+  const promotion = promotionState?.fen === fen ? promotionState.promo : null;
+
+  const setSelectedSquare = useCallback(
+    (sq: Square | null) => setSelectedState(sq ? { fen, sq } : null),
+    [fen]
+  );
+  const setActiveDrag = useCallback(
+    (visual: ActiveDragVisual | null) => setActiveDragState(visual ? { fen, visual } : null),
+    [fen]
+  );
+  const setHoverSquare = useCallback(
+    (sq: Square | null) => setHoverState(sq ? { fen, sq } : null),
+    [fen]
+  );
+  const setPromotion = useCallback(
+    (promo: PendingPromotion | null) => setPromotionState(promo ? { fen, promo } : null),
+    [fen]
+  );
 
   const dragRef = useRef<DragSession | null>(null);
   const dragGhostRef = useRef<HTMLDivElement | null>(null);
   const hoverSquareRef = useRef<Square | null>(null);
 
+  // Ref-only cleanup when FEN advances (zero post-paint setState double-render)
   useEffect(() => {
     dragRef.current = null;
     hoverSquareRef.current = null;
     boardRectRef.current = null;
-    setPromotion(null);
-    setSelectedSquare(null);
-    setActiveDrag(null);
-    setHoverSquare(null);
   }, [fen]);
-
-  useEffect(() => {
-    draggedMoveKeyRef.current = null;
-  }, [moveSeq]);
-
-  useEffect(() => {
-    if (!interactive) {
-      setPromotion(null);
-      setSelectedSquare(null);
-    }
-  }, [interactive]);
 
   useEffect(() => {
     if (!interactive && !canPremove) {
       dragRef.current = null;
       hoverSquareRef.current = null;
       boardRectRef.current = null;
-      setActiveDrag(null);
-      setHoverSquare(null);
     }
   }, [interactive, canPremove]);
 
@@ -378,7 +384,7 @@ export const ChessBoard = React.memo(function ChessBoard({
       }
       return ok;
     },
-    [chess, onMove, orientation, moveSeq]
+    [chess, onMove, orientation, moveSeq, setPromotion, setSelectedSquare]
   );
 
   const handlePointerDown = useCallback(
@@ -478,6 +484,8 @@ export const ChessBoard = React.memo(function ChessBoard({
       onClearPremoves,
       playerColor,
       chess,
+      setSelectedSquare,
+      setActiveDrag,
     ]
   );
 
@@ -509,7 +517,7 @@ export const ChessBoard = React.memo(function ChessBoard({
         setHoverSquare(nextHover);
       }
     },
-    [clientToSquare]
+    [clientToSquare, setActiveDrag, setHoverSquare]
   );
 
   const finishPointer = useCallback(
@@ -546,7 +554,7 @@ export const ChessBoard = React.memo(function ChessBoard({
         boardRectRef.current = null;
       }
     },
-    [clientToSquare, interactive, canPremove, displayBoard, playerColor, fen, attemptMove, onEnqueuePremove, onClearPremoves]
+    [clientToSquare, interactive, canPremove, displayBoard, playerColor, fen, attemptMove, onEnqueuePremove, onClearPremoves, setActiveDrag, setHoverSquare, setSelectedSquare]
   );
 
   return (
@@ -595,6 +603,10 @@ export const ChessBoard = React.memo(function ChessBoard({
             const showRankCoord = visCol === 0;
             const showFileCoord = visRow === 7;
             const coordColor = isLight ? DARK_SQ : LIGHT_SQ;
+            const disableSlideForPremove =
+              canPremove && premoves.length > 0 && premoveSquareState.has(sq);
+            const activeSlide =
+              displayPiece && !disableSlideForPremove ? slideSources.get(sq) : undefined;
 
             return (
               <div
@@ -602,7 +614,7 @@ export const ChessBoard = React.memo(function ChessBoard({
                 data-square={sq}
                 role="gridcell"
                 aria-label={`${sq}${piece ? ` ${piece.color === "w" ? "white" : "black"} ${piece.type}` : ""}`}
-                className="relative w-full h-full flex items-center justify-center"
+                className={`relative w-full h-full flex items-center justify-center${activeSlide ? " z-20" : ""}`}
                 style={{ backgroundColor: baseBg }}
               >
                 {/* Last move / selected highlight */}
@@ -673,34 +685,29 @@ export const ChessBoard = React.memo(function ChessBoard({
                   />
                 )}
 
-                {/* Staunton SVG Piece (with smooth GPU slide on click/AI/remote moves) */}
-                {displayPiece && (() => {
-                  const disableSlideForPremove =
-                    canPremove && premoves.length > 0 && premoveSquareState.has(sq);
-                  const slide = disableSlideForPremove ? undefined : slideSources.get(sq);
-                  return (
-                    <div
-                      key={`${displayPiece.color}-${displayPiece.type}`}
-                      style={
-                        slide
-                          ? ({
-                              "--slide-x": slide.xPct,
-                              "--slide-y": slide.yPct,
-                            } as React.CSSProperties)
-                          : undefined
-                      }
-                      className={`relative z-10 w-[86%] h-[86%] flex items-center justify-center pointer-events-none drop-shadow-[0_2px_2px_rgba(0,0,0,0.28)] ${
-                        isBeingDragged
-                          ? "opacity-30 scale-95"
-                          : slide
-                            ? "piece-slide-anim"
-                            : "opacity-100"
-                      }`}
-                    >
-                      <StauntonPiece color={displayPiece.color} type={displayPiece.type} className="w-full h-full" />
-                    </div>
-                  );
-                })()}
+                {/* Staunton SVG Piece (smooth GPU slide over all squares, zero filter thrash) */}
+                {displayPiece && (
+                  <div
+                    key={`${displayPiece.color}-${displayPiece.type}`}
+                    style={
+                      activeSlide
+                        ? ({
+                            "--slide-x": activeSlide.xPct,
+                            "--slide-y": activeSlide.yPct,
+                          } as React.CSSProperties)
+                        : undefined
+                    }
+                    className={`relative z-10 w-[86%] h-[86%] flex items-center justify-center pointer-events-none ${
+                      isBeingDragged
+                        ? "opacity-30 scale-95"
+                        : activeSlide
+                          ? "piece-slide-anim"
+                          : "opacity-100"
+                    }`}
+                  >
+                    <StauntonPiece color={displayPiece.color} type={displayPiece.type} className="w-full h-full" />
+                  </div>
+                )}
 
                 {/* Numbered step badge for queued multi-premoves */}
                 {canPremove && premoves.length >= 2 && pmInfo?.stepBadge && (
