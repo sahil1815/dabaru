@@ -4,7 +4,9 @@ import { type RowDataPacket } from "mysql2/promise";
 import { DISTRICT_MAP } from "@/data/districts";
 import {
   checkUsernameAvailability,
+  clearGuestSessionCookie,
   createAuthSession,
+  getGuestIdFromCookies,
   hashPassword,
   mapPlayerRowToProfile,
   MAX_PASSWORD_LENGTH,
@@ -81,13 +83,14 @@ async function handlePost(req: NextRequest) {
       );
     }
 
-    // Check whether guest row exists and is eligible for in-place upgrade (preserving locked Zilla!)
+    // Only allow in-place guest upgrade when the signed guest cookie matches guestPlayerId
     let upgradeGuestId: string | null = null;
     let lockedGuestZillaId: string | null = null;
-    if (guestId) {
+    const verifiedGuestId = await getGuestIdFromCookies();
+    if (guestId && verifiedGuestId && verifiedGuestId === guestId) {
       const [gRows] = await pool.query<DbPlayerRow[]>(
         "SELECT id, zilla_id, is_registered FROM players WHERE id = ? LIMIT 1",
-        [guestId]
+        [verifiedGuestId]
       );
       if (gRows.length > 0 && Number(gRows[0].is_registered ?? 0) === 0) {
         upgradeGuestId = String(gRows[0].id);
@@ -194,6 +197,7 @@ async function handlePost(req: NextRequest) {
       profile: mapPlayerRowToProfile(p, today, validZilla),
     });
     setSessionCookie(res, "user", token, maxAgeSec);
+    clearGuestSessionCookie(res);
     return res;
   } catch (err: unknown) {
     const mysqlErr = err as { code?: string };

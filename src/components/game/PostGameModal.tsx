@@ -129,7 +129,6 @@ export function PostGameModal({
   onOpenReport,
 }: PostGameModalProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
-  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -150,8 +149,6 @@ export function PostGameModal({
 
   const handleCopy = () => {
     onCopyChallenge();
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 2400);
   };
 
   return (
@@ -203,14 +200,14 @@ export function PostGameModal({
           </button>
 
           {/* Main verdict headline */}
-          <h1
+          <h2
             id="postgame-title"
             className={`text-3xl font-black tracking-tight ${
               isWin ? "text-[#4ADE80]" : isDraw ? "text-[#F5B731]" : "text-white"
             }`}
           >
             {isWin ? "You Won!" : isDraw ? "Draw" : "You Lost"}
-          </h1>
+          </h2>
           <p className="text-xs font-semibold text-[#D1D5DB] mt-0.5">
             {formatReasonSubtitle(reasonLabel)}
           </p>
@@ -409,15 +406,7 @@ export function PostGameModal({
               onClick={handleCopy}
               className="btn-chess-secondary py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              {copied ? (
-                <>
-                  <Check className="w-3.5 h-3.5 text-[#22C55E]" /> Link Copied!
-                </>
-              ) : (
-                <>
-                  <Link2 className="w-3.5 h-3.5 text-[#9096A2]" /> Challenge Friend
-                </>
-              )}
+              <Link2 className="w-3.5 h-3.5 text-[#9096A2]" /> Challenge Friend
             </button>
           </div>
 

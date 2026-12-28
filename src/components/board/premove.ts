@@ -118,11 +118,20 @@ export function applyPremovesToBoard(
 export function getPremoveTargetsFromBoard(
   board: VirtualBoardCell[][],
   from: Square,
-  playerColor: Color
+  playerColor: Color,
+  fenOrCastling?: string
 ): Square[] {
   const { rankIdx, fileIdx } = squareToBoardCoords(from);
   const piece = board[rankIdx]?.[fileIdx];
   if (!piece || piece.color !== playerColor) return [];
+
+  let castlingRights = "KQkq";
+  if (fenOrCastling !== undefined) {
+    const trimmed = fenOrCastling.trim();
+    const parts = trimmed.split(/\s+/);
+    const field = parts.length >= 3 ? parts[2] : trimmed;
+    castlingRights = field === "-" ? "" : field;
+  }
 
   const chessRank = 7 - rankIdx; // 0=rank 1..7=rank 8
   const targets = new Set<Square>();
@@ -200,11 +209,11 @@ export function getPremoveTargetsFromBoard(
         }
       }
       if (playerColor === "w" && from === "e1") {
-        targets.add("g1");
-        targets.add("c1");
+        if (castlingRights.includes("K")) targets.add("g1");
+        if (castlingRights.includes("Q")) targets.add("c1");
       } else if (playerColor === "b" && from === "e8") {
-        targets.add("g8");
-        targets.add("c8");
+        if (castlingRights.includes("k")) targets.add("g8");
+        if (castlingRights.includes("q")) targets.add("c8");
       }
       break;
     }
@@ -225,5 +234,5 @@ export function getPremoveTargets(fen: string, from: Square, playerColor: Color)
   } catch {
     return [];
   }
-  return getPremoveTargetsFromBoard(chess.board(), from, playerColor);
+  return getPremoveTargetsFromBoard(chess.board(), from, playerColor, fen);
 }

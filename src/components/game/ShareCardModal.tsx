@@ -24,6 +24,23 @@ interface ShareCardModalProps {
   impact: MatchImpact;
 }
 
+function dataUrlToFile(dataUrl: string, filename: string): File | null {
+  try {
+    const [header, base64] = dataUrl.split(",");
+    if (!header || !base64) return null;
+    const mimeMatch = header.match(/data:([^;]+)/);
+    const mime = mimeMatch ? mimeMatch[1] : "image/png";
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return new File([bytes], filename, { type: mime });
+  } catch {
+    return null;
+  }
+}
+
 export function ShareCardModal({
   open,
   onClose,
@@ -44,6 +61,7 @@ export function ShareCardModal({
   const [downloading, setDownloading] = useState(false);
   const [downloaded, setDownloaded] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [exportedDataUrl, setExportedDataUrl] = useState<string | null>(null);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -51,9 +69,14 @@ export function ShareCardModal({
     if (open) {
       safeShowModal(dialog);
     } else {
+      setExportedDataUrl(null);
       safeCloseDialog(dialog);
     }
   }, [open]);
+
+  useEffect(() => {
+    setExportedDataUrl(null);
+  }, [format]);
 
   const isWin = impact.outcome === "win";
   const isDraw = impact.outcome === "draw";
@@ -72,8 +95,33 @@ export function ShareCardModal({
         pixelRatio: 2,
         backgroundColor: "#111215",
       });
+      setExportedDataUrl(dataUrl);
+      const filename = `dabaru-${playerZilla.id}-${format}-${Date.now()}.png`;
+      const file = dataUrlToFile(dataUrl, filename);
+      if (
+        file &&
+        typeof navigator !== "undefined" &&
+        typeof navigator.share === "function" &&
+        typeof navigator.canShare === "function" &&
+        navigator.canShare({ files: [file] })
+      ) {
+        try {
+          await navigator.share({
+            files: [file],
+            title: "Dabaru Chess Victory Card",
+          });
+          setDownloaded(true);
+          window.setTimeout(() => setDownloaded(false), 2600);
+          return;
+        } catch (err) {
+          if (err instanceof DOMException && err.name === "AbortError") {
+            return;
+          }
+          // fall through to <a download>
+        }
+      }
       const link = document.createElement("a");
-      link.download = `dabaru-${playerZilla.id}-${format}-${Date.now()}.png`;
+      link.download = filename;
       link.href = dataUrl;
       link.click();
       setDownloaded(true);
@@ -90,15 +138,18 @@ export function ShareCardModal({
       ref={dialogRef}
       aria-labelledby="share-card-title"
       onCancel={onClose}
+      onClose={() => {
+        if (open) onClose();
+      }}
       className="w-[min(560px,calc(100vw-1rem))] rounded-2xl bg-[#191B1F] text-white border border-white/[0.08] shadow-[0_24px_64px_rgba(0,0,0,0.75)] overflow-hidden"
     >
       <div className="flex flex-col max-h-[calc(100dvh-2rem)]">
         {/* Top bar */}
         <div className="px-4 py-3 border-b border-white/[0.08] bg-[#131518] flex items-center justify-between gap-2">
           <div>
-            <h1 id="share-card-title" className="text-base font-bold text-white">
+            <h2 id="share-card-title" className="text-base font-bold text-white">
               Share Your Zilla Victory Card
-            </h1>
+            </h2>
             <p className="text-[11px] text-[#9096A2]">Ready for Facebook Feed &amp; Messenger Story</p>
           </div>
           <button
@@ -252,6 +303,19 @@ export function ShareCardModal({
             </div>
           </div>
         </div>
+
+        {exportedDataUrl && (
+          <div className="px-4 pb-2 flex flex-col items-center gap-1.5">
+            <p className="text-[11px] font-semibold text-[#F5B731]">
+              Long-press image to save
+            </p>
+            <img
+              src={exportedDataUrl}
+              alt="Dabaru Share Card"
+              className="max-h-40 rounded-lg border border-white/[0.12]"
+            />
+          </div>
+        )}
 
         {errorMsg && (
           <p className="px-4 pb-2 text-center text-xs text-[#FCA5A5]">{errorMsg}</p>

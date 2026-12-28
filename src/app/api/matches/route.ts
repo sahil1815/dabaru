@@ -1,8 +1,15 @@
+import { Chess } from "chess.js";
 import { NextRequest, NextResponse } from "next/server";
 import { type RowDataPacket } from "mysql2/promise";
 import { DISTRICTS, DISTRICT_MAP } from "@/data/districts";
 import { AI_OPPONENT_ZILLA_ID } from "@/data/rivals";
-import { checkUsernameAvailability, generateUniqueUsername, getSessionFromCookies } from "@/lib/auth";
+import {
+  checkUsernameAvailability,
+  generateUniqueUsername,
+  resolveAuthenticatedPlayer,
+  setGuestSessionCookie,
+  VALID_GUEST_ID_RE,
+} from "@/lib/auth";
 import {
   calculatePersonalEloDeltaForMatch,
   calculateZillaEloDelta,
@@ -26,6 +33,87 @@ import {
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+function computeOppZillaDelta(p1Outcome: MatchOutcome, p1ZillaDelta: number): number {
+  if (p1Outcome === "win") return -Math.max(4, Math.round(p1ZillaDelta * 0.65));
+  if (p1Outcome === "loss") return Math.max(5, Math.round(Math.abs(p1ZillaDelta) * 0.8));
+  return -p1ZillaDelta;
+}
+
+function validateAiClaimedResult(
+  outcome: MatchOutcome,
+  reason: string,
+  movesCount: number,
+  playerColor: "w" | "b" | null,
+  movesSan: string | null
+): { valid: boolean; error?: string } {
+  if (movesCount < 4 && outcome === "win") {
+    return { valid: false, error: "Invalid AI match outcome." };
+  }
+
+  const lower = reason.toLowerCase();
+  const isBoardTerminalClaim =
+    lower.includes("checkmate") ||
+    lower.includes("stalemate") ||
+    lower.includes("draw") ||
+    lower.includes("repetition") ||
+    lower.includes("insufficient");
+
+  if (!movesSan || !isBoardTerminalClaim) {
+    return { valid: true };
+  }
+
+  const tokens = movesSan
+    .split(/\s+/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+  if (tokens.length === 0) {
+    return { valid: false, error: "Invalid AI match move history." };
+  }
+
+  const chess = new Chess();
+  for (const san of tokens) {
+    try {
+      const moved = chess.move(san);
+      if (!moved) {
+        return { valid: false, error: "Invalid AI match move history." };
+      }
+    } catch {
+      return { valid: false, error: "Invalid AI match move history." };
+    }
+  }
+
+  if (lower.includes("checkmate")) {
+    if (!chess.isCheckmate() || outcome === "draw") {
+      return { valid: false, error: "Claimed checkmate does not match move history." };
+    }
+    const winningColor: "w" | "b" = chess.turn() === "w" ? "b" : "w";
+    if (playerColor) {
+      const expectedOutcome: MatchOutcome = playerColor === winningColor ? "win" : "loss";
+      if (outcome !== expectedOutcome) {
+        return { valid: false, error: "Claimed outcome does not match checkmate result." };
+      }
+    }
+  } else if (lower.includes("stalemate")) {
+    if (!chess.isStalemate() || outcome !== "draw") {
+      return { valid: false, error: "Claimed stalemate does not match move history." };
+    }
+  } else if (lower.includes("repetition")) {
+    if (!chess.isThreefoldRepetition() || outcome !== "draw") {
+      return { valid: false, error: "Claimed repetition draw does not match move history." };
+    }
+  } else if (lower.includes("insufficient")) {
+    if (!chess.isInsufficientMaterial() || outcome !== "draw") {
+      return { valid: false, error: "Claimed insufficient-material draw does not match move history." };
+    }
+  } else if (lower.includes("draw")) {
+    if (!chess.isDraw() || outcome !== "draw") {
+      return { valid: false, error: "Claimed draw does not match move history." };
+    }
+  }
+
+  return { valid: true };
+}
 
 function computeRanks(rows: DbDistrictRow[]) {
   const sorted = [...rows].sort((a, b) => {
@@ -68,7 +156,7 @@ async function handlePost(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "Invalid JSON" }, { status: 400 });
   }
 
-  const playerId = typeof body.playerId === "string" ? body.playerId.trim().slice(0, 64) : "";
+  const bodyPlayerId = typeof body.playerId === "string" ? body.playerId.trim().slice(0, 64) : "";
   const rawRoomId = typeof body.roomId === "string" ? body.roomId.trim().slice(0, 32).toUpperCase() : "";
   const playerZillaId =
     typeof body.playerZillaId === "string" && DISTRICT_MAP[body.playerZillaId]
@@ -105,12 +193,29 @@ async function handlePost(req: NextRequest) {
   const movesSan =
     typeof body.movesSan === "string" ? body.movesSan.trim().slice(0, 8000) || null : null;
 
-  if (!playerId) {
-    return NextResponse.json({ ok: false, error: "Missing playerId" }, { status: 400 });
+  if (isAI) {
+    const aiCheck = validateAiClaimedResult(outcome, reason, movesCount, playerColor, movesSan);
+    if (!aiCheck.valid) {
+      return NextResponse.json({ ok: false, error: aiCheck.error || "Invalid AI match." }, { status: 400 });
+    }
+  } else if (!rawRoomId || rawRoomId.startsWith("AI-") || rawRoomId.startsWith("FRIEND-")) {
+    return NextResponse.json(
+      { ok: false, error: "Missing roomId for human match." },
+      { status: 400 }
+    );
   }
 
   await ensureSchema();
   const pool = getPool();
+
+  // Prefer authenticated user session, then verified guest cookie, then valid-format legacy/new guest ID
+  const auth = await resolveAuthenticatedPlayer(pool);
+  const effectivePlayerId =
+    auth.playerId || (VALID_GUEST_ID_RE.test(bodyPlayerId) ? bodyPlayerId : "");
+
+  if (!effectivePlayerId) {
+    return NextResponse.json({ ok: false, error: "Missing playerId" }, { status: 400 });
+  }
 
   const ipRl = await checkRateLimit(pool, {
     scope: "match_ip",
@@ -121,10 +226,6 @@ async function handlePost(req: NextRequest) {
   if (!ipRl.allowed) {
     return rateLimitResponse(ipRl.retryAfterSec, "Too many match submissions. Please slow down.");
   }
-
-  // Prefer authenticated session playerId when available
-  const userSession = await getSessionFromCookies(pool, "user");
-  const effectivePlayerId = userSession?.playerId || playerId;
 
   const playerRl = await checkRateLimit(pool, {
     scope: "match_player",
@@ -139,11 +240,23 @@ async function handlePost(req: NextRequest) {
     );
   }
 
-  // Ensure a unique username if inserting a brand-new player row
+  // Strictly block recording matches against a registered player without their authenticated session
   const [existsCheck] = await pool.query<RowDataPacket[]>(
-    "SELECT id FROM players WHERE id = ? LIMIT 1",
+    "SELECT id, is_registered FROM players WHERE id = ? LIMIT 1",
     [effectivePlayerId]
   );
+  if (
+    existsCheck.length > 0 &&
+    Number(existsCheck[0].is_registered ?? 0) === 1 &&
+    (!auth.isAuthenticatedUser || auth.playerId !== effectivePlayerId)
+  ) {
+    return NextResponse.json(
+      { ok: false, error: "Sign in required to record matches for this registered account." },
+      { status: 401 }
+    );
+  }
+  const isNewGuestRow = existsCheck.length === 0 && !auth.isAuthenticatedUser;
+
   let insertNick = playerName;
   if (existsCheck.length === 0) {
     const avail = await checkUsernameAvailability(pool, playerName, undefined, playerZillaId);
@@ -172,6 +285,16 @@ async function handlePost(req: NextRequest) {
       [effectivePlayerId]
     );
     const player = pRows[0];
+    if (
+      Number(player.is_registered ?? 0) === 1 &&
+      (!auth.isAuthenticatedUser || auth.playerId !== effectivePlayerId)
+    ) {
+      await conn.rollback();
+      return NextResponse.json(
+        { ok: false, error: "Sign in required to record matches for this registered account." },
+        { status: 401 }
+      );
+    }
     const effectivePlayerName = String(player.nickname || insertNick);
     // Authoritative locked Zilla from DB — NEVER let match payload override an existing player's district
     const lockedPlayerZillaId = DISTRICT_MAP[player.zilla_id] ? player.zilla_id : playerZillaId;
@@ -183,6 +306,10 @@ async function handlePost(req: NextRequest) {
     //   bit 4 = guest player's personal stats written
     let shouldWriteSharedMatch = true;
     let alreadyRecordedForPlayer = false;
+    let authoritativeOutcome: MatchOutcome = outcome;
+    let authoritativeReason: string = reason;
+    let effectivePlayerColor: "w" | "b" | null = playerColor;
+    let effectiveMovesCount: number = movesCount;
     let authoritativeOpponentZillaId = opponentZillaId;
     let authoritativeOpponentElo = opponentElo;
     let authoritativeOpponentId: string | null = null;
@@ -197,46 +324,93 @@ async function handlePost(req: NextRequest) {
             : "queue";
     if (!isAI && rawRoomId && !rawRoomId.startsWith("AI-") && !rawRoomId.startsWith("FRIEND-")) {
       const [roomRows] = await conn.query<RowDataPacket[]>(
-        "SELECT room_id, mode, recorded, host_id, host_zilla_id, host_elo, guest_id, guest_zilla_id, guest_elo FROM live_rooms WHERE room_id = ? LIMIT 1 FOR UPDATE",
+        `SELECT status, winner_color, end_reason, moves_json, mode, recorded,
+                host_id, host_zilla_id, host_elo, host_color,
+                guest_id, guest_zilla_id, guest_elo
+         FROM live_rooms WHERE room_id = ? LIMIT 1 FOR UPDATE`,
         [rawRoomId]
       );
-      if (roomRows.length > 0) {
-        const room = roomRows[0];
-        const isHost = effectivePlayerId === String(room.host_id);
-        const isGuest = effectivePlayerId === String(room.guest_id || "");
-        const playerBit = isHost ? 2 : isGuest ? 4 : 0;
-        const recordedFlags = Number(room.recorded ?? 0);
+      if (roomRows.length === 0) {
+        await conn.rollback();
+        return NextResponse.json({ ok: false, error: "Match room not found." }, { status: 404 });
+      }
+      const room = roomRows[0];
+      const isHost = effectivePlayerId === String(room.host_id);
+      const isGuest = effectivePlayerId === String(room.guest_id || "");
+      const playerBit = isHost ? 2 : isGuest ? 4 : 0;
+      if (playerBit === 0) {
+        await conn.rollback();
+        return NextResponse.json(
+          { ok: false, error: "Not a participant in this match room." },
+          { status: 403 }
+        );
+      }
 
-        authoritativeMatchMode = String(room.mode) === "friend" ? "friend" : "queue";
-        authoritativeOpponentId = isHost
-          ? (room.guest_id ? String(room.guest_id) : null)
-          : String(room.host_id);
+      const roomStatus = String(room.status || "");
+      const winnerColor = room.winner_color ? String(room.winner_color) : "";
+      if (
+        roomStatus !== "ended" ||
+        winnerColor === "a" ||
+        (winnerColor !== "w" && winnerColor !== "b" && winnerColor !== "d")
+      ) {
+        await conn.rollback();
+        return NextResponse.json(
+          { ok: false, error: "Match room has not ended with a valid result." },
+          { status: 409 }
+        );
+      }
 
-        const roomOppZilla = isHost
-          ? String(room.guest_zilla_id || "")
-          : String(room.host_zilla_id || "");
-        if (DISTRICT_MAP[roomOppZilla]) {
-          authoritativeOpponentZillaId = roomOppZilla;
+      const myRoomColor: "w" | "b" = isHost
+        ? (room.host_color === "w" ? "w" : "b")
+        : (room.host_color === "w" ? "b" : "w");
+      authoritativeOutcome =
+        winnerColor === "d" ? "draw" : winnerColor === myRoomColor ? "win" : "loss";
+      effectivePlayerColor = myRoomColor;
+      if (typeof room.end_reason === "string" && room.end_reason.trim().length > 0) {
+        authoritativeReason = room.end_reason.trim().slice(0, 48);
+      }
+      if (typeof room.moves_json === "string" && room.moves_json.length > 0) {
+        try {
+          const parsedMoves: unknown = JSON.parse(room.moves_json);
+          if (Array.isArray(parsedMoves)) {
+            effectiveMovesCount = Math.max(0, Math.min(500, parsedMoves.length));
+          }
+        } catch {
+          // keep client movesCount fallback if malformed
         }
-        const rawRoomOppElo = isHost ? room.guest_elo : room.host_elo;
-        if (rawRoomOppElo !== null && rawRoomOppElo !== undefined && Number.isFinite(Number(rawRoomOppElo))) {
-          authoritativeOpponentElo = Math.max(
-            MIN_AI_RATING,
-            Math.min(2800, Math.round(Number(rawRoomOppElo)))
-          );
-        }
+      }
 
-        if (playerBit !== 0 && (recordedFlags & playerBit) !== 0) {
-          alreadyRecordedForPlayer = true;
-          shouldWriteSharedMatch = false;
-        } else {
-          shouldWriteSharedMatch = (recordedFlags & 1) === 0;
-          const nextFlags = recordedFlags | 1 | playerBit;
-          await conn.query(
-            "UPDATE live_rooms SET status = 'ended', recorded = ?, end_reason = COALESCE(end_reason, ?) WHERE room_id = ?",
-            [nextFlags, reason, rawRoomId]
-          );
-        }
+      const recordedFlags = Number(room.recorded ?? 0);
+
+      authoritativeMatchMode = String(room.mode) === "friend" ? "friend" : "queue";
+      authoritativeOpponentId = isHost
+        ? (room.guest_id ? String(room.guest_id) : null)
+        : String(room.host_id);
+
+      const roomOppZilla = isHost
+        ? String(room.guest_zilla_id || "")
+        : String(room.host_zilla_id || "");
+      if (DISTRICT_MAP[roomOppZilla]) {
+        authoritativeOpponentZillaId = roomOppZilla;
+      }
+      const rawRoomOppElo = isHost ? room.guest_elo : room.host_elo;
+      if (rawRoomOppElo !== null && rawRoomOppElo !== undefined && Number.isFinite(Number(rawRoomOppElo))) {
+        authoritativeOpponentElo = Math.max(
+          MIN_AI_RATING,
+          Math.min(2800, Math.round(Number(rawRoomOppElo)))
+        );
+      }
+
+      if ((recordedFlags & playerBit) !== 0) {
+        alreadyRecordedForPlayer = true;
+        shouldWriteSharedMatch = false;
+      } else {
+        shouldWriteSharedMatch = (recordedFlags & 1) === 0;
+        const nextFlags = recordedFlags | 1 | playerBit;
+        await conn.query(
+          "UPDATE live_rooms SET status = 'ended', recorded = ?, end_reason = COALESCE(end_reason, ?) WHERE room_id = ?",
+          [nextFlags, authoritativeReason, rawRoomId]
+        );
       }
     }
 
@@ -264,11 +438,11 @@ async function handlePost(req: NextRequest) {
     const nextAiRating =
       alreadyRecordedForPlayer || !isAI
         ? currentAiRating
-        : computeNextAiRating(currentAiRating, outcome);
+        : computeNextAiRating(currentAiRating, authoritativeOutcome);
 
     const nextStreak = alreadyRecordedForPlayer
       ? prevStreak
-      : outcome === "win"
+      : authoritativeOutcome === "win"
         ? prevStreak + 1
         : 0;
     const nextBestStreak = alreadyRecordedForPlayer
@@ -280,38 +454,57 @@ async function handlePost(req: NextRequest) {
       : calculatePersonalEloDeltaForMatch(
           prevPersonalElo,
           effectiveOpponentElo,
-          outcome,
+          authoritativeOutcome,
           Boolean(isAI)
         );
     const newPersonalElo = alreadyRecordedForPlayer
       ? prevPersonalElo
       : Math.max(400, prevPersonalElo + personalDelta);
 
-    const zillaDelta =
+    let zillaDelta =
       alreadyRecordedForPlayer || isSameZillaMatch
         ? 0
         : calculateZillaEloDelta(
             Number(pZilla.elo),
             oZilla ? Number(oZilla.elo) : effectiveOpponentElo,
-            outcome,
-            nextStreak
+            authoritativeOutcome,
+            nextStreak,
+            {
+              isAI: Boolean(isAI),
+              aiRating: isAI ? effectiveOpponentElo : undefined,
+            }
           );
-    const oppZillaDelta =
+    let oppZillaDelta =
       alreadyRecordedForPlayer || isSameZillaMatch
         ? 0
         : oZilla
-          ? outcome === "win"
-            ? -Math.max(4, Math.round(zillaDelta * 0.65))
-            : outcome === "loss"
-              ? Math.max(5, Math.round(Math.abs(zillaDelta) * 0.8))
-              : -zillaDelta
+          ? computeOppZillaDelta(authoritativeOutcome, zillaDelta)
           : 0;
+
+    // When Player 2 records after Player 1 already settled the districts, align Player 2's today_zilla_elo
+    // with the actual delta applied to Player 2's district during Player 1's write.
+    if (!shouldWriteSharedMatch && !alreadyRecordedForPlayer && !isSameZillaMatch && !isAI && rawRoomId) {
+      const [firstMatchRows] = await conn.query<RowDataPacket[]>(
+        "SELECT outcome, zilla_delta FROM matches WHERE room_id = ? LIMIT 1",
+        [rawRoomId]
+      );
+      if (firstMatchRows.length > 0) {
+        const p1OutcomeRaw = String(firstMatchRows[0].outcome);
+        const p1Outcome: MatchOutcome =
+          p1OutcomeRaw === "win" || p1OutcomeRaw === "loss" || p1OutcomeRaw === "draw"
+            ? p1OutcomeRaw
+            : "draw";
+        const p1ZillaDelta = Number(firstMatchRows[0].zilla_delta ?? 0);
+        zillaDelta = computeOppZillaDelta(p1Outcome, p1ZillaDelta);
+        oppZillaDelta = p1ZillaDelta;
+      }
+    }
 
     const baseToday = player.today_date === today ? Number(player.today_zilla_elo) : 0;
     const nextToday = alreadyRecordedForPlayer ? baseToday : baseToday + zillaDelta;
-    const finalWins = Number(player.wins) + (!alreadyRecordedForPlayer && outcome === "win" ? 1 : 0);
-    const finalLosses = Number(player.losses) + (!alreadyRecordedForPlayer && outcome === "loss" ? 1 : 0);
-    const finalDraws = Number(player.draws) + (!alreadyRecordedForPlayer && outcome === "draw" ? 1 : 0);
+    const finalWins = Number(player.wins) + (!alreadyRecordedForPlayer && authoritativeOutcome === "win" ? 1 : 0);
+    const finalLosses = Number(player.losses) + (!alreadyRecordedForPlayer && authoritativeOutcome === "loss" ? 1 : 0);
+    const finalDraws = Number(player.draws) + (!alreadyRecordedForPlayer && authoritativeOutcome === "draw" ? 1 : 0);
 
     // Always update this player's own stats row unless this exact (room_id, player_id) was already recorded
     if (!alreadyRecordedForPlayer) {
@@ -329,9 +522,9 @@ async function handlePost(req: NextRequest) {
           nextBestStreak,
           nextToday,
           today,
-          outcome === "win" ? 1 : 0,
-          outcome === "loss" ? 1 : 0,
-          outcome === "draw" ? 1 : 0,
+          authoritativeOutcome === "win" ? 1 : 0,
+          authoritativeOutcome === "loss" ? 1 : 0,
+          authoritativeOutcome === "draw" ? 1 : 0,
           tc,
           effectivePlayerId,
         ]
@@ -361,9 +554,9 @@ async function handlePost(req: NextRequest) {
 
         // Apply ELO, W/L/D & prev_rank snapshot to player's Zilla
         const pPrevRank = beforeRanks.get(pZilla.id) ?? 32;
-        const pWinInc = outcome === "win" ? 1 : 0;
-        const pLossInc = outcome === "loss" ? 1 : 0;
-        const pDrawInc = outcome === "draw" ? 1 : 0;
+        const pWinInc = authoritativeOutcome === "win" ? 1 : 0;
+        const pLossInc = authoritativeOutcome === "loss" ? 1 : 0;
+        const pDrawInc = authoritativeOutcome === "draw" ? 1 : 0;
         newPlayerZillaElo = Math.max(800, Number(lockedP.elo) + zillaDelta);
         await conn.query(
           `UPDATE districts
@@ -380,9 +573,9 @@ async function handlePost(req: NextRequest) {
         let oPrevRank = 32;
         if (!isAI && oZilla && lockedO && oZilla.id !== pZilla.id) {
           oPrevRank = beforeRanks.get(oZilla.id) ?? 32;
-          oWinInc = outcome === "loss" ? 1 : 0;
-          oLossInc = outcome === "win" ? 1 : 0;
-          oDrawInc = outcome === "draw" ? 1 : 0;
+          oWinInc = authoritativeOutcome === "loss" ? 1 : 0;
+          oLossInc = authoritativeOutcome === "win" ? 1 : 0;
+          oDrawInc = authoritativeOutcome === "draw" ? 1 : 0;
           newOppZillaElo = Math.max(800, Number(lockedO.elo) + oppZillaDelta);
           await conn.query(
             `UPDATE districts
@@ -446,13 +639,13 @@ async function handlePost(req: NextRequest) {
           isAI,
           authoritativeMatchMode,
           tc,
-          outcome,
-          reason,
+          authoritativeOutcome,
+          authoritativeReason,
           personalDelta,
           zillaDelta,
-          movesCount,
+          effectiveMovesCount,
           finalFen,
-          playerColor,
+          effectivePlayerColor,
           prevPersonalElo,
           movesSan,
         ]
@@ -476,14 +669,14 @@ async function handlePost(req: NextRequest) {
       } else if (overtakenName) {
         tickerText = `🚨 ${pZilla.name} just passed ${overtakenName} for #${newRank} after ${effectivePlayerName}'s win!`;
         tickerType = "overtake";
-      } else if (outcome === "win" && nextStreak >= 3) {
+      } else if (authoritativeOutcome === "win" && nextStreak >= 3) {
         tickerText = `🔥 ${effectivePlayerName} is on a ${nextStreak}-game streak for ${pZilla.name} (+${zillaDelta} ELO)!`;
         tickerType = "streak";
-      } else if (outcome === "win") {
+      } else if (authoritativeOutcome === "win") {
         tickerText = oZilla
           ? `⚔️ ${effectivePlayerName} (${pZilla.name}) defeated ${opponentName} (${oZilla.name}) in ${tc} (+${zillaDelta} ELO)!`
           : `⚔️ ${effectivePlayerName} (${pZilla.name}) defeated ${opponentName} (AI) in ${tc} (+${zillaDelta} ELO)!`;
-      } else if (outcome === "loss") {
+      } else if (authoritativeOutcome === "loss") {
         tickerText = oZilla
           ? `💥 ${opponentName} (${oZilla.name}) beat ${effectivePlayerName} (${pZilla.name}) in ${tc}!`
           : `💥 ${opponentName} (AI) beat ${effectivePlayerName} (${pZilla.name}) in ${tc} (${zillaDelta} ELO)!`;
@@ -563,12 +756,12 @@ async function handlePost(req: NextRequest) {
     );
     const [mcRows] = await conn.query<RowDataPacket[]>("SELECT COUNT(*) AS cnt FROM matches");
 
-    return NextResponse.json({
+    const res = NextResponse.json({
       ok: true,
       dbConnected: true,
       deduplicated: alreadyRecordedForPlayer || !shouldWriteSharedMatch,
       impact: {
-        outcome,
+        outcome: authoritativeOutcome,
         personalDelta,
         newPersonalElo,
         zillaDelta,
@@ -607,6 +800,13 @@ async function handlePost(req: NextRequest) {
       })),
       totalMatches: Number(mcRows[0]?.cnt ?? 0),
     });
+    if (
+      Number(player.is_registered ?? 0) === 0 &&
+      (isNewGuestRow || !auth.hasVerifiedGuestCookie)
+    ) {
+      setGuestSessionCookie(res, effectivePlayerId);
+    }
+    return res;
   } catch (err) {
     await conn.rollback();
     console.error("[/api/matches] DB error:", err);

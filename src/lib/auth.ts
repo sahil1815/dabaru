@@ -17,7 +17,57 @@ export const MAX_PASSWORD_LENGTH = 128;
 export const DUMMY_SCRYPT_HASH = `scrypt$${"0".repeat(32)}$${"0".repeat(128)}`;
 
 export const USER_SESSION_COOKIE = "dabaru_user_session";
+export const GUEST_SESSION_COOKIE = "dabaru_guest_session";
 export const ADMIN_SESSION_COOKIE = "dabaru_admin_session";
+export const VALID_GUEST_ID_RE = /^[a-zA-Z0-9_-]{6,64}$/;
+
+const GUEST_COOKIE_TTL_SEC = 365 * 86400;
+
+function getGuestSigningSecret(): string {
+  return (
+    process.env.GUEST_SESSION_SECRET ||
+    process.env.ADMIN_PASSWORD ||
+    process.env.DATABASE_URL ||
+    "dabaru-dev-guest-secret"
+  );
+}
+
+function signGuestId(playerId: string): string {
+  const hmacHex = crypto
+    .createHmac("sha256", getGuestSigningSecret())
+    .update(playerId)
+    .digest("hex");
+  return `${playerId}.${hmacHex}`;
+}
+
+function verifyGuestToken(token: string | undefined | null): string | null {
+  if (!token) return null;
+  const dotIdx = token.lastIndexOf(".");
+  if (dotIdx <= 0) return null;
+  const playerId = token.slice(0, dotIdx);
+  const sigHex = token.slice(dotIdx + 1);
+  if (!VALID_GUEST_ID_RE.test(playerId) || !/^[0-9a-f]{64}$/i.test(sigHex)) {
+    return null;
+  }
+  const expectedHex = crypto
+    .createHmac("sha256", getGuestSigningSecret())
+    .update(playerId)
+    .digest("hex");
+  const sigBuf = Buffer.from(sigHex, "hex");
+  const expectedBuf = Buffer.from(expectedHex, "hex");
+  if (sigBuf.length !== expectedBuf.length) return null;
+  if (!crypto.timingSafeEqual(sigBuf, expectedBuf)) return null;
+  return playerId;
+}
+
+export function toPublicPlayerId(playerId: string): string {
+  const digest = crypto
+    .createHash("sha256")
+    .update(`${playerId}:public`)
+    .digest("hex")
+    .slice(0, 14);
+  return `p_${digest}`;
+}
 
 const USERNAME_RE = /^[A-Za-z0-9_-]{3,22}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -200,6 +250,28 @@ export async function createAuthSession(
   return { token, maxAgeSec };
 }
 
+interface CachedAuthSession {
+  playerId: string | null;
+  role: "user" | "admin";
+  expiresAtMs: number;
+  cachedAtMs: number;
+}
+
+const AUTH_SESSION_CACHE_TTL_MS = 60_000;
+const MAX_AUTH_SESSION_CACHE = 2_000;
+
+declare global {
+  // eslint-disable-next-line no-var
+  var __dabaruAuthSessionCache: Map<string, CachedAuthSession> | undefined;
+}
+
+function getAuthSessionCache(): Map<string, CachedAuthSession> {
+  if (!globalThis.__dabaruAuthSessionCache) {
+    globalThis.__dabaruAuthSessionCache = new Map();
+  }
+  return globalThis.__dabaruAuthSessionCache;
+}
+
 export async function getSessionFromCookies(
   pool: Pool,
   role: "user" | "admin"
@@ -210,14 +282,53 @@ export async function getSessionFromCookies(
   if (!token || token.length < 32) return null;
 
   const tokenHash = hashToken(token);
+  const cacheKey = `${role}:${tokenHash}`;
+  const now = Date.now();
+  const cache = getAuthSessionCache();
+  const cached = cache.get(cacheKey);
+  if (
+    cached &&
+    cached.expiresAtMs > now &&
+    now - cached.cachedAtMs < AUTH_SESSION_CACHE_TTL_MS
+  ) {
+    return {
+      playerId: cached.playerId,
+      role: cached.role,
+      tokenHash,
+    };
+  }
+  if (cached) {
+    cache.delete(cacheKey);
+  }
+
   const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT player_id, role FROM auth_sessions
+    `SELECT player_id, role, expires_at FROM auth_sessions
      WHERE token_hash = ? AND role = ? AND expires_at > NOW() LIMIT 1`,
     [tokenHash, role]
   );
   if (rows.length === 0) return null;
+
+  const playerId = rows[0].player_id ? String(rows[0].player_id) : null;
+  const rawExp = rows[0].expires_at ? new Date(rows[0].expires_at).getTime() : now + AUTH_SESSION_CACHE_TTL_MS;
+  const expiresAtMs = Number.isFinite(rawExp) ? rawExp : now + AUTH_SESSION_CACHE_TTL_MS;
+  cache.set(cacheKey, {
+    playerId,
+    role,
+    expiresAtMs,
+    cachedAtMs: now,
+  });
+  if (cache.size > MAX_AUTH_SESSION_CACHE) {
+    const overflow = cache.size - MAX_AUTH_SESSION_CACHE;
+    let removed = 0;
+    for (const k of cache.keys()) {
+      cache.delete(k);
+      removed += 1;
+      if (removed >= overflow) break;
+    }
+  }
+
   return {
-    playerId: rows[0].player_id ? String(rows[0].player_id) : null,
+    playerId,
     role,
     tokenHash,
   };
@@ -226,13 +337,79 @@ export async function getSessionFromCookies(
 export async function revokeSessionFromCookies(
   pool: Pool,
   role: "user" | "admin"
-): Promise<void> {
+): Promise<string | null> {
   const cookieStore = await cookies();
   const name = role === "admin" ? ADMIN_SESSION_COOKIE : USER_SESSION_COOKIE;
   const token = cookieStore.get(name)?.value;
-  if (!token) return;
+  if (!token) return null;
   const tokenHash = hashToken(token);
+  getAuthSessionCache().delete(`${role}:${tokenHash}`);
+  const [rows] = await pool.query<RowDataPacket[]>(
+    "SELECT player_id FROM auth_sessions WHERE token_hash = ? AND role = ? LIMIT 1",
+    [tokenHash, role]
+  );
+  const playerId = rows.length > 0 && rows[0].player_id ? String(rows[0].player_id) : null;
   await pool.query("DELETE FROM auth_sessions WHERE token_hash = ?", [tokenHash]);
+  return playerId;
+}
+
+export async function getGuestIdFromCookies(): Promise<string | null> {
+  const cookieStore = await cookies();
+  const token = cookieStore.get(GUEST_SESSION_COOKIE)?.value;
+  return verifyGuestToken(token);
+}
+
+export function setGuestSessionCookie(res: NextResponse, playerId: string): void {
+  const cleanId = playerId.trim();
+  if (!VALID_GUEST_ID_RE.test(cleanId)) return;
+  res.cookies.set(GUEST_SESSION_COOKIE, signGuestId(cleanId), {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: GUEST_COOKIE_TTL_SEC,
+  });
+}
+
+export function clearGuestSessionCookie(res: NextResponse): void {
+  res.cookies.set(GUEST_SESSION_COOKIE, "", {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: 0,
+  });
+}
+
+export async function resolveAuthenticatedPlayer(
+  pool: Pool,
+  _reqFallbackGuestId?: string | null
+): Promise<{
+  playerId: string | null;
+  isAuthenticatedUser: boolean;
+  hasVerifiedGuestCookie: boolean;
+}> {
+  const userSession = await getSessionFromCookies(pool, "user");
+  if (userSession?.playerId) {
+    return {
+      playerId: userSession.playerId,
+      isAuthenticatedUser: true,
+      hasVerifiedGuestCookie: false,
+    };
+  }
+  const guestId = await getGuestIdFromCookies();
+  if (guestId) {
+    return {
+      playerId: guestId,
+      isAuthenticatedUser: false,
+      hasVerifiedGuestCookie: true,
+    };
+  }
+  return {
+    playerId: null,
+    isAuthenticatedUser: false,
+    hasVerifiedGuestCookie: false,
+  };
 }
 
 export function setSessionCookie(

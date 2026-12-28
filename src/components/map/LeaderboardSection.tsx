@@ -167,6 +167,7 @@ export function LeaderboardSection({
       >
         {hasOpenedPlayers && (
           <TopPlayersLeaderboard
+            isActive={activeTab === "players"}
             maxHeightClass={variant === "mobile" ? "max-h-[calc(100dvh-390px)]" : "max-h-[450px]"}
             compact={variant === "mobile"}
           />

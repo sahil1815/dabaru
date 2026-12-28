@@ -62,9 +62,20 @@ class EngineController {
     if (typeof window === "undefined" || typeof Worker === "undefined") return null;
     if (!this.fallbackWorker) {
       try {
-        this.fallbackWorker = new Worker(
+        const worker = new Worker(
           new URL("./chessAIWorker.ts", import.meta.url)
         );
+        worker.onerror = () => {
+          try {
+            worker.terminate();
+          } catch {
+            // ignore terminate error
+          }
+          if (this.fallbackWorker === worker) {
+            this.fallbackWorker = null;
+          }
+        };
+        this.fallbackWorker = worker;
       } catch {
         this.fallbackWorker = null;
         return null;
@@ -77,27 +88,40 @@ class EngineController {
     fen: string,
     historySan: string[],
     targetElo: number,
-    timeBudgetMs: number
+    timeBudgetMs: number,
+    signal?: AbortSignal
   ): Promise<{ from: string; to: string; promotion?: string } | null> {
+    if (signal?.aborted) return Promise.resolve(null);
     const worker = this.getFallbackWorker();
     if (!worker) return Promise.resolve(null);
     const id = `ab-${++this.reqCounter}`;
 
     return new Promise((resolve) => {
-      const timer = window.setTimeout(() => {
+      let settled = false;
+      const cleanup = () => {
+        window.clearTimeout(timer);
         worker.removeEventListener("message", handler);
-        resolve(null);
-      }, timeBudgetMs + 1500);
+        worker.removeEventListener("error", onError);
+        signal?.removeEventListener("abort", onAbort);
+      };
+      const finish = (value: { from: string; to: string; promotion?: string } | null) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve(value);
+      };
+
+      const timer = window.setTimeout(() => finish(null), timeBudgetMs + 1500);
+      const onError = () => finish(null);
+      const onAbort = () => finish(null);
 
       const handler = (ev: MessageEvent<{ id: string; from: string; to: string; promotion?: string }>) => {
         if (ev.data?.id !== id) return;
-        window.clearTimeout(timer);
-        worker.removeEventListener("message", handler);
         if (!ev.data.from || !ev.data.to) {
-          resolve(null);
+          finish(null);
           return;
         }
-        resolve({
+        finish({
           from: ev.data.from,
           to: ev.data.to,
           promotion: ev.data.promotion,
@@ -105,6 +129,8 @@ class EngineController {
       };
 
       worker.addEventListener("message", handler);
+      worker.addEventListener("error", onError);
+      signal?.addEventListener("abort", onAbort, { once: true });
       worker.postMessage({ id, fen, historySan, targetElo, timeBudgetMs });
     });
   }
@@ -131,6 +157,7 @@ class EngineController {
     signal?: AbortSignal;
   }): Promise<EngineMoveResult | null> {
     const { fen, historySan, targetElo, aiRemainingMs, timeControl, pace, signal } = params;
+    if (signal?.aborted) return null;
     const chess = new Chess(fen);
     const legal = chess.moves({ verbose: true });
     if (legal.length === 0) return null;
@@ -152,82 +179,91 @@ class EngineController {
     let chosen: { from: string; to: string; promotion?: string } | null = null;
     let engineUsed: EngineMoveResult["engineUsed"] = "alphabeta";
 
-    // For ultra-low beginner AI ladder ratings (<= 850), blend realistic human beginner moves
-    // so a 350 bot genuinely plays like a 350 beginner rather than a Stockfish engine.
-    const beginnerProb = getBeginnerMoveProbability(targetElo);
-    if (beginnerProb > 0 && Math.random() < beginnerProb) {
-      const bm = pickBeginnerHumanMove(legal, targetElo);
-      if (bm) {
-        chosen = bm;
-        engineUsed = stockfishBridge.isReady() ? "stockfish" : "alphabeta";
-        if (!stockfishBridge.isReady()) {
-          void stockfishBridge.ensureReady().catch(() => {});
-        }
-      }
-    }
-
-    // Try Stockfish WASM first (calibrated by Skill Level, depth & MultiPV)
-    if (!chosen) {
-      try {
-        const sf = await stockfishBridge.findMove(fen, targetElo, searchBudget);
-        if (sf && legal.some((m) => m.from === sf.from && m.to === sf.to)) {
-          chosen = sf;
-          engineUsed = "stockfish";
-        }
-      } catch {
-        chosen = null;
-      }
-    }
-
-    if (signal?.aborted) return null;
-
-    // Seamless fallback to built-in TypeScript Alpha-Beta + Quiescence + PST Web Worker
-    if (!chosen) {
-      const ab = await this.queryAlphaBeta(fen, historySan, targetElo, searchBudget);
-      if (ab && legal.some((m) => m.from === ab.from && m.to === ab.to)) {
-        chosen = ab;
-        engineUsed = "alphabeta";
-      }
-    }
-
-    if (signal?.aborted) return null;
-
-    // Final safety guarantee: pick highest-material capture or first sound legal move (never random under-promotion)
-    if (!chosen) {
-      const safeLegal = legal.filter((x) => !x.promotion || x.promotion === "q");
-      const fallbackPool = safeLegal.length > 0 ? safeLegal : legal;
-      const m =
-        legal.find((x) => x.san.includes("#")) ??
-        fallbackPool.find((x) => Boolean(x.captured)) ??
-        fallbackPool[0];
-      chosen = { from: m.from, to: m.to, promotion: m.promotion };
-      engineUsed = "fallback";
-    }
-
-    // Apply human-like pacing delay so moves feel natural
-    const elapsed = performance.now() - startTime;
-    const waitMs = Math.max(0, targetDelayMs - elapsed);
-    if (waitMs > 20) {
-      await new Promise<void>((resolve) => {
-        const t = window.setTimeout(resolve, waitMs);
-        signal?.addEventListener(
-          "abort",
-          () => {
-            window.clearTimeout(t);
-            resolve();
-          },
-          { once: true }
-        );
-      });
-    }
-
-    if (signal?.aborted) return null;
-
-    return {
-      ...chosen,
-      engineUsed,
-      thinkMs: Math.round(performance.now() - startTime),
+    const onAbort = () => {
+      stockfishBridge.stopSearch();
     };
+    signal?.addEventListener("abort", onAbort, { once: true });
+
+    try {
+      // For ultra-low beginner AI ladder ratings (<= 850), blend realistic human beginner moves
+      // so a 350 bot genuinely plays like a 350 beginner rather than a Stockfish engine.
+      const beginnerProb = getBeginnerMoveProbability(targetElo);
+      if (beginnerProb > 0 && Math.random() < beginnerProb) {
+        const bm = pickBeginnerHumanMove(legal, targetElo);
+        if (bm) {
+          chosen = bm;
+          engineUsed = "fallback";
+          if (!stockfishBridge.isReady()) {
+            void stockfishBridge.ensureReady().catch(() => {});
+          }
+        }
+      }
+
+      // Try Stockfish WASM first (calibrated by Skill Level, depth & MultiPV)
+      if (!chosen) {
+        try {
+          const sf = await stockfishBridge.findMove(fen, targetElo, searchBudget);
+          if (sf && legal.some((m) => m.from === sf.from && m.to === sf.to)) {
+            chosen = sf;
+            engineUsed = "stockfish";
+          }
+        } catch {
+          chosen = null;
+        }
+      }
+
+      if (signal?.aborted) return null;
+
+      // Seamless fallback to built-in TypeScript Alpha-Beta + Quiescence + PST Web Worker
+      if (!chosen) {
+        const ab = await this.queryAlphaBeta(fen, historySan, targetElo, searchBudget, signal);
+        if (ab && legal.some((m) => m.from === ab.from && m.to === ab.to)) {
+          chosen = ab;
+          engineUsed = "alphabeta";
+        }
+      }
+
+      if (signal?.aborted) return null;
+
+      // Final safety guarantee: pick highest-material capture or first sound legal move (never random under-promotion)
+      if (!chosen) {
+        const safeLegal = legal.filter((x) => !x.promotion || x.promotion === "q");
+        const fallbackPool = safeLegal.length > 0 ? safeLegal : legal;
+        const m =
+          legal.find((x) => x.san.includes("#")) ??
+          fallbackPool.find((x) => Boolean(x.captured)) ??
+          fallbackPool[0];
+        chosen = { from: m.from, to: m.to, promotion: m.promotion };
+        engineUsed = "fallback";
+      }
+
+      // Apply human-like pacing delay so moves feel natural
+      const elapsed = performance.now() - startTime;
+      const waitMs = Math.max(0, targetDelayMs - elapsed);
+      if (waitMs > 20) {
+        await new Promise<void>((resolve) => {
+          const t = window.setTimeout(resolve, waitMs);
+          signal?.addEventListener(
+            "abort",
+            () => {
+              window.clearTimeout(t);
+              resolve();
+            },
+            { once: true }
+          );
+        });
+      }
+
+      if (signal?.aborted) return null;
+
+      return {
+        ...chosen,
+        engineUsed,
+        thinkMs: Math.round(performance.now() - startTime),
+      };
+    } finally {
+      signal?.removeEventListener("abort", onAbort);
+    }
   }
 
   public dispose(): void {

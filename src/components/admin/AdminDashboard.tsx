@@ -385,11 +385,23 @@ const TC_STYLES: Record<
     borderHover: "border-[#F5B731]/35",
     badgeBg: "bg-[#F5B731]/15 text-[#F5B731]",
   },
+  "2+1": {
+    accentText: "text-[#FB923C]",
+    barBg: "bg-[#FB923C]",
+    borderHover: "border-[#FB923C]/35",
+    badgeBg: "bg-[#FB923C]/15 text-[#FDBA74]",
+  },
   "3+0": {
     accentText: "text-[#81B64C]",
     barBg: "bg-[#81B64C]",
     borderHover: "border-[#81B64C]/35",
     badgeBg: "bg-[#81B64C]/18 text-[#9AE05E]",
+  },
+  "3+2": {
+    accentText: "text-[#A3E635]",
+    barBg: "bg-[#A3E635]",
+    borderHover: "border-[#A3E635]/35",
+    badgeBg: "bg-[#A3E635]/15 text-[#BEF264]",
   },
   "5+0": {
     accentText: "text-[#34D399]",
@@ -413,16 +425,22 @@ const OUTCOME_META: Record<keyof OutcomeCounters, { label: string; color: string
   other: { label: "Other", color: "text-[#9B9892]", bar: "bg-[#5C5953]" },
 };
 
+function pliesToMoves(plies: number): number {
+  return Math.round((plies / 2) * 10) / 10;
+}
+
 export function AdminDashboard() {
   const [checking, setChecking] = useState(true);
   const [configured, setConfigured] = useState(true);
   const [authenticated, setAuthenticated] = useState(false);
+  const [sessionError, setSessionError] = useState<string | null>(null);
   const [password, setPassword] = useState("");
   const [loginError, setLoginError] = useState<string | null>(null);
   const [loggingIn, setLoggingIn] = useState(false);
 
   const [data, setData] = useState<AdminOverview | null>(null);
   const [loading, setLoading] = useState(false);
+  const [overviewError, setOverviewError] = useState<string | null>(null);
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [selectedHour, setSelectedHour] = useState<number | null>(null);
   const [userFilter, setUserFilter] = useState<AdminUserFilter>("all");
@@ -464,11 +482,18 @@ export function AdminDashboard() {
   const [resetMessage, setResetMessage] = useState<{ type: "ok" | "error"; text: string } | null>(null);
 
   const checkSession = useCallback(async () => {
+    setSessionError(null);
     try {
       const res = await fetch("/api/admin/session", { cache: "no-store" });
+      if (!res.ok && res.status !== 401) {
+        setSessionError("Failed to verify admin session. Please check your connection and retry.");
+        return;
+      }
       const s = (await res.json()) as { configured?: boolean; authenticated?: boolean };
       setConfigured(Boolean(s.configured));
       setAuthenticated(Boolean(s.authenticated));
+    } catch {
+      setSessionError("Failed to verify admin session. Please check your connection and retry.");
     } finally {
       setChecking(false);
     }
@@ -476,19 +501,27 @@ export function AdminDashboard() {
 
   const loadOverview = useCallback(async () => {
     setLoading(true);
+    setOverviewError(null);
     try {
       const res = await fetch("/api/admin/overview", { cache: "no-store" });
       if (res.status === 401) {
         setAuthenticated(false);
         return;
       }
-      if (res.ok) {
-        const json = (await res.json()) as AdminOverview;
-        setData(json);
-        if (json.feedbackSummary) {
-          setFeedbackCounts(json.feedbackSummary);
-        }
+      const json = (await res.json().catch(() => ({}))) as Partial<AdminOverview> & {
+        ok?: boolean;
+        error?: string;
+      };
+      if (!res.ok || !json.ok) {
+        setOverviewError(json.error || "Failed to load admin overview.");
+        return;
       }
+      setData(json as AdminOverview);
+      if (json.feedbackSummary) {
+        setFeedbackCounts(json.feedbackSummary);
+      }
+    } catch {
+      setOverviewError("Network error while loading admin overview.");
     } finally {
       setLoading(false);
     }
@@ -522,14 +555,17 @@ export function AdminDashboard() {
         }
       })
       .catch(() => {});
-    if (!autoRefresh) return;
+  }, [authenticated, loadOverview]);
+
+  useEffect(() => {
+    if (!authenticated || !autoRefresh || activeTab !== "overview") return;
     const id = window.setInterval(() => {
       if (document.visibilityState !== "hidden") {
         loadOverview();
       }
     }, 20_000);
     return () => window.clearInterval(id);
-  }, [authenticated, autoRefresh, loadOverview]);
+  }, [authenticated, autoRefresh, activeTab, loadOverview]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -749,7 +785,21 @@ export function AdminDashboard() {
             </div>
           </div>
 
-          {!configured ? (
+          {sessionError ? (
+            <div className="rounded-xl bg-[#E02828]/15 border border-[#E02828]/40 p-4 text-xs text-[#FCA5A5] space-y-3">
+              <p className="font-semibold">{sessionError}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setChecking(true);
+                  void checkSession();
+                }}
+                className="px-3 py-1.5 rounded-lg bg-[#201E1B] hover:bg-[#33302C] border border-[#E02828]/40 text-white font-bold cursor-pointer inline-flex items-center gap-1.5"
+              >
+                <RefreshCw className="w-3.5 h-3.5" /> Retry
+              </button>
+            </div>
+          ) : !configured ? (
             <div className="rounded-xl bg-[#4A3A1A]/50 border border-[#F5B731]/40 p-4 text-xs text-[#FDE39C] space-y-2">
               <p className="font-bold">ADMIN_PASSWORD is not set yet.</p>
               <p className="text-[#E5D4A0] leading-relaxed">
@@ -871,6 +921,18 @@ export function AdminDashboard() {
       </header>
 
       <main className="max-w-[1320px] mx-auto px-3 sm:px-5 py-5 space-y-6 pb-14">
+        {overviewError && (
+          <div className="rounded-xl bg-[#E02828]/15 border border-[#E02828]/40 px-4 py-3 text-xs text-[#FCA5A5] flex items-center justify-between gap-3 flex-wrap">
+            <span className="font-semibold">{overviewError}</span>
+            <button
+              type="button"
+              onClick={() => void loadOverview()}
+              className="px-3 py-1 rounded-md bg-[#201E1B] hover:bg-[#33302C] border border-[#E02828]/40 text-white font-bold cursor-pointer inline-flex items-center gap-1.5"
+            >
+              <RefreshCw className="w-3 h-3" /> Retry
+            </button>
+          </div>
+        )}
         {/* Sub-Navigation */}
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="flex rounded-lg bg-[#262421] border border-[#3A3833] p-0.5">
@@ -1003,11 +1065,11 @@ export function AdminDashboard() {
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {TIME_CONTROL_IDS.map((tcId) => {
                   const tc = data.byTimeControl[tcId];
                   const style = TC_STYLES[tcId];
-                  const Icon = tcId === "1+0" ? Zap : tcId === "10+0" ? Timer : Clock;
+                  const Icon = tcId === "1+0" || tcId === "2+1" ? Zap : tcId === "10+0" ? Timer : Clock;
                   return (
                     <div
                       key={tcId}
@@ -1049,7 +1111,7 @@ export function AdminDashboard() {
                         </div>
                         <div>
                           <div className="text-[9px] uppercase text-[#8E8B86]">Avg Moves</div>
-                          <div className="font-mono font-bold text-white">{tc.avgMoves}</div>
+                          <div className="font-mono font-bold text-white">{pliesToMoves(tc.avgMoves)}</div>
                         </div>
                         <div
                           className="text-right"
@@ -1200,7 +1262,7 @@ export function AdminDashboard() {
                     </div>
                     <div className="rounded-lg bg-[#262421] p-2 border border-[#34322D]">
                       <div className="text-[10px] uppercase text-[#8E8B86]">Avg Moves</div>
-                      <div className="font-mono text-sm font-bold text-white">{data.matchModes.friend.avgMoves}</div>
+                      <div className="font-mono text-sm font-bold text-white">{pliesToMoves(data.matchModes.friend.avgMoves)}</div>
                     </div>
                   </div>
 
@@ -1271,7 +1333,7 @@ export function AdminDashboard() {
                     </div>
                     <div className="rounded-lg bg-[#262421] p-2 border border-[#34322D]">
                       <div className="text-[10px] uppercase text-[#8E8B86]">Avg Moves</div>
-                      <div className="font-mono text-sm font-bold text-white">{data.matchModes.randomHuman.avgMoves}</div>
+                      <div className="font-mono text-sm font-bold text-white">{pliesToMoves(data.matchModes.randomHuman.avgMoves)}</div>
                     </div>
                   </div>
 
@@ -1500,7 +1562,7 @@ export function AdminDashboard() {
                   </div>
                   <div className="space-y-2.5">
                     {data.peak.dailyTrend.map((d) => (
-                      <div key={d.date} className="grid grid-cols-[50px_1fr_148px] items-center gap-2.5 text-xs">
+                      <div key={d.date} className="grid grid-cols-[50px_1fr_178px] items-center gap-2.5 text-xs">
                         <span className="font-mono text-[#BABABA]">{d.label}</span>
                         <div className="h-4 rounded bg-[#1E1C19] overflow-hidden">
                           <div
@@ -1509,7 +1571,7 @@ export function AdminDashboard() {
                           />
                         </div>
                         <span className="font-mono text-right text-[11px] text-[#E5E3DE] whitespace-nowrap">
-                          {d.matches}m · <span className="text-[#60A5FA]">{formatPlaytime(d.playSeconds)}</span> · <span className="text-[#9AE05E]">+{d.newUsers}u</span>
+                          {d.matches} games · <span className="text-[#60A5FA]">{formatPlaytime(d.playSeconds)}</span> · <span className="text-[#9AE05E]">+{d.newUsers}u</span>
                         </span>
                       </div>
                     ))}
@@ -1531,7 +1593,7 @@ export function AdminDashboard() {
                           </div>
                           <div className="text-[10px] text-[#8E8B86] mb-1.5">{b.range}</div>
                           <div className="flex items-baseline justify-between font-mono text-xs">
-                            <span className="text-[#9AE05E] font-bold">{b.matches}m</span>
+                            <span className="text-[#9AE05E] font-bold">{b.matches} games</span>
                             <span className="text-[#60A5FA]">{formatPlaytime(b.playSeconds)}</span>
                           </div>
                         </div>
@@ -1579,7 +1641,7 @@ export function AdminDashboard() {
                     Player Retention &amp; Engagement
                   </h2>
                   <span className="text-[11px] font-mono text-[#9B9892]">
-                    {formatNumber(data.playtime.totalMoves)} total moves
+                    {formatNumber(Math.round(data.playtime.totalMoves / 2))} total moves
                   </span>
                 </div>
 
@@ -1637,7 +1699,7 @@ export function AdminDashboard() {
                     How Matches End
                   </h2>
                   <span className="text-[11px] font-mono text-[#9B9892]">
-                    Avg {data.matchesSummary.avgMoves} moves/game
+                    Avg {pliesToMoves(data.matchesSummary.avgMoves)} moves/game
                   </span>
                 </div>
 
@@ -1652,7 +1714,7 @@ export function AdminDashboard() {
                             <span className={`font-bold ${meta.color}`}>{meta.label}</span>
                             <span className="font-mono text-[#E5E3DE]">
                               <strong>{formatNumber(o.count)}</strong> ({o.sharePct}%) ·{" "}
-                              <span className="text-[#9B9892]">avg {o.avgMoves}m</span>
+                              <span className="text-[#9B9892]">avg {pliesToMoves(o.avgMoves)} moves</span>
                             </span>
                           </div>
                           <div className="h-2 rounded-full bg-[#181614] overflow-hidden">
@@ -1868,10 +1930,11 @@ export function AdminDashboard() {
                   className="mt-4 pt-4 border-t border-[#3A3833] grid grid-cols-1 sm:grid-cols-3 gap-3 items-end"
                 >
                   <div>
-                    <label className="block text-[11px] font-bold text-[#BABABA] mb-1">
+                    <label htmlFor="admin-reset-confirm" className="block text-[11px] font-bold text-[#BABABA] mb-1">
                       Type <span className="font-mono text-[#FF8585]">RESET DABARU</span> to confirm
                     </label>
                     <input
+                      id="admin-reset-confirm"
                       type="text"
                       value={resetConfirmText}
                       onChange={(e) => setResetConfirmText(e.target.value)}
@@ -1881,10 +1944,11 @@ export function AdminDashboard() {
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-bold text-[#BABABA] mb-1">
+                    <label htmlFor="admin-reset-password" className="block text-[11px] font-bold text-[#BABABA] mb-1">
                       Re-enter Admin Password
                     </label>
                     <input
+                      id="admin-reset-password"
                       type="password"
                       value={resetPassword}
                       onChange={(e) => setResetPassword(e.target.value)}
@@ -2220,7 +2284,12 @@ export function AdminDashboard() {
                           </span>{" "}
                           <span className="text-[#9B9892]">{m.reason}</span>
                         </td>
-                        <td className="py-2 px-2 text-right font-mono text-[#BABABA]">{m.movesCount}</td>
+                        <td
+                          className="py-2 px-2 text-right font-mono text-[#BABABA]"
+                          title={`${m.movesCount} plies`}
+                        >
+                          {Math.ceil(m.movesCount / 2)}
+                        </td>
                         <td className="py-2 px-2 text-right font-mono font-bold">
                           <span className={m.zillaDelta >= 0 ? "text-[#81B64C]" : "text-[#FF8585]"}>
                             {m.zillaDelta >= 0 ? `+${m.zillaDelta}` : m.zillaDelta}

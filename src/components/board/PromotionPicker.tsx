@@ -76,7 +76,11 @@ export function PromotionPicker({
             }}
             onClick={(e) => {
               e.stopPropagation();
-              if (pressedActionRef.current === "cancel" || e.detail === 0) {
+              if (
+                pressedActionRef.current === "cancel" ||
+                e.detail === 0 ||
+                (pressedActionRef.current === null && Date.now() - mountedAtRef.current > 120)
+              ) {
                 pressedActionRef.current = null;
                 onCancel();
               }
@@ -97,7 +101,11 @@ export function PromotionPicker({
             }}
             onClick={(e) => {
               e.stopPropagation();
-              if (pressedActionRef.current === piece || e.detail === 0) {
+              if (
+                pressedActionRef.current === piece ||
+                e.detail === 0 ||
+                (pressedActionRef.current === null && Date.now() - mountedAtRef.current > 120)
+              ) {
                 pressedActionRef.current = null;
                 onSelect(piece);
               }
@@ -117,7 +125,11 @@ export function PromotionPicker({
             }}
             onClick={(e) => {
               e.stopPropagation();
-              if (pressedActionRef.current === "cancel" || e.detail === 0) {
+              if (
+                pressedActionRef.current === "cancel" ||
+                e.detail === 0 ||
+                (pressedActionRef.current === null && Date.now() - mountedAtRef.current > 120)
+              ) {
                 pressedActionRef.current = null;
                 onCancel();
               }

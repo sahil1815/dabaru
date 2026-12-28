@@ -8,6 +8,9 @@ import { type ReactionChip } from "@/data/rivals";
 
 export function formatChessClock(ms: number): string {
   const clamped = Math.max(0, ms);
+  if (clamped > 0 && clamped < 100) {
+    return "0:00.1";
+  }
   const totalSeconds = Math.floor(clamped / 1000);
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;

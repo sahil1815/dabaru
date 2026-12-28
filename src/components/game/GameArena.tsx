@@ -316,8 +316,22 @@ export function GameArena() {
       if (reviewAbortRef.current) {
         reviewAbortRef.current.abort();
       }
+      if (premoveTimerRef.current !== null) {
+        window.clearTimeout(premoveTimerRef.current);
+        premoveTimerRef.current = null;
+      }
       stockfishBridge.stopAnalysis();
     };
+  }, []);
+
+  const [isDesktopLg, setIsDesktopLg] = useState(true);
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const sync = () => setIsDesktopLg(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
   }, []);
 
   // Safety & Abort controls
@@ -326,10 +340,13 @@ export function GameArena() {
   const [abortCountdownSec, setAbortCountdownSec] = useState<number | null>(null);
   const [opponentDisconnectSec, setOpponentDisconnectSec] = useState<number | null>(null);
   const [inactivityWarning, setInactivityWarning] = useState<{ sec: number; isMe: boolean } | null>(null);
+  const [awaitingTerminalAck, setAwaitingTerminalAck] = useState(false);
+  const awaitingTerminalAckRef = useRef(false);
 
   // Chess.com-style Multi-Premove Queue state & ON/OFF preference
   const [premovesEnabled, setPremovesEnabled] = useState(true);
   const [premoves, setPremoves] = useState<PremoveItem[]>([]);
+  const premoveTimerRef = useRef<number | null>(null);
   // Humans Only (skip AI fallback) preference & inline queue availability notice
   const [humansOnly, setHumansOnly] = useState(false);
   const humansOnlyRef = useRef(false);
@@ -357,6 +374,10 @@ export function GameArena() {
   );
 
   const clearPremoves = useCallback(() => {
+    if (premoveTimerRef.current !== null) {
+      window.clearTimeout(premoveTimerRef.current);
+      premoveTimerRef.current = null;
+    }
     if (premovesRef.current.length === 0) return;
     updatePremoves([]);
   }, [updatePremoves]);
@@ -433,6 +454,8 @@ export function GameArena() {
   const aiFirstMoveRoomRef = useRef<string | null>(null);
   const oppZeroSinceRef = useRef<number | null>(null);
   const verifyingFlagRef = useRef(false);
+  const nextFlagRetryAtRef = useRef(0);
+  const turnStartedMonoRef = useRef<number>(getMonoNow());
   const finishGameRef = useRef<
     (outcome: MatchOutcome, reason: string, opts?: { skipEndRoom?: boolean; expectedPly?: number }) => Promise<void>
   >(async () => {});
@@ -599,6 +622,12 @@ export function GameArena() {
         window.clearTimeout(confirmResignTimerRef.current);
         confirmResignTimerRef.current = null;
       }
+      if (premoveTimerRef.current !== null) {
+        window.clearTimeout(premoveTimerRef.current);
+        premoveTimerRef.current = null;
+      }
+      awaitingTerminalAckRef.current = false;
+      setAwaitingTerminalAck(false);
       setConfirmResign(false);
       updatePremoves([]);
       setAiThinking(false);
@@ -607,6 +636,7 @@ export function GameArena() {
       setInactivityWarning(null);
       oppZeroSinceRef.current = null;
       verifyingFlagRef.current = false;
+      nextFlagRetryAtRef.current = 0;
       setPhase("ended");
       phaseRef.current = "ended";
       setEndReason(reason);
@@ -618,7 +648,7 @@ export function GameArena() {
 
       const rid = roomIdRef.current;
       if (notifyRemote && isHumanMatchRef.current && rid) {
-        void matchmakingProvider.endRoom(rid, "a", reason);
+        void matchmakingProvider.endRoom(rid, "a", reason, chessRef.current.history().length);
       } else {
         matchmakingProvider.cleanup();
       }
@@ -644,6 +674,12 @@ export function GameArena() {
         window.clearTimeout(confirmResignTimerRef.current);
         confirmResignTimerRef.current = null;
       }
+      if (premoveTimerRef.current !== null) {
+        window.clearTimeout(premoveTimerRef.current);
+        premoveTimerRef.current = null;
+      }
+      awaitingTerminalAckRef.current = false;
+      setAwaitingTerminalAck(false);
       setConfirmResign(false);
       updatePremoves([]);
       setAiThinking(false);
@@ -652,6 +688,7 @@ export function GameArena() {
       setInactivityWarning(null);
       oppZeroSinceRef.current = null;
       verifyingFlagRef.current = false;
+      nextFlagRetryAtRef.current = 0;
       setPhase("ended");
       phaseRef.current = "ended";
       setEndReason(reason);
@@ -660,6 +697,7 @@ export function GameArena() {
       const opp = opponentRef.current;
       const isHuman = isHumanMatchRef.current;
       const rid = roomIdRef.current;
+      const matchRoomId = rid;
       const tc = activeTcRef.current;
 
       // Compute Chess.com-style on-board King badges immediately
@@ -730,6 +768,7 @@ export function GameArena() {
         ),
         new Promise<void>((resolve) => window.setTimeout(resolve, 850)),
       ]);
+      if (roomIdRef.current !== matchRoomId || phaseRef.current !== "ended") return;
       setMatchImpact(impact);
       setFeedbackClientState(incrementMatchesSinceFeature());
       setPostGameOpen(true);
@@ -748,10 +787,12 @@ export function GameArena() {
 
   // Trigger AI move whenever it is the AI opponent's turn
   const requestAIMove = useCallback(async () => {
-    if (gameOverLockedRef.current || !opponent || !opponent.isAI) return;
+    const opp = opponentRef.current;
+    const myColor = playerColorRef.current;
+    if (gameOverLockedRef.current || !opp || !opp.isAI) return;
     const chess = chessRef.current;
     if (chess.isGameOver()) return;
-    if (chess.turn() === playerColor) return;
+    if (chess.turn() === myColor) return;
 
     aiAbortRef.current?.abort();
     const ctrl = new AbortController();
@@ -762,7 +803,7 @@ export function GameArena() {
     const result = await engineController.chooseMove({
       fen: chess.fen(),
       historySan: chess.history(),
-      targetElo: opponent.elo,
+      targetElo: opp.elo,
       aiRemainingMs,
       timeControl: activeTcRef.current,
       pace: aiPaceRef.current,
@@ -785,6 +826,22 @@ export function GameArena() {
 
       const nextFen = chess.fen();
       const sanList = chess.history();
+      movesCountRef.current = sanList.length;
+      turnStartedMonoRef.current = getMonoNow();
+      const incMs = TIME_CONTROLS[activeTcRef.current].incrementMs;
+      if (!chess.isGameOver() && sanList.length >= 2 && incMs > 0) {
+        if (move.color === "w") {
+          const updated = whiteMsRef.current + incMs;
+          whiteMsRef.current = updated;
+          lastWhiteBucketRef.current = getClockDisplayBucket(updated);
+          setWhiteMs(updated);
+        } else {
+          const updated = blackMsRef.current + incMs;
+          blackMsRef.current = updated;
+          lastBlackBucketRef.current = getClockDisplayBucket(updated);
+          setBlackMs(updated);
+        }
+      }
       setFenHistory((prev) => [...prev, nextFen]);
       setMovesSan(sanList);
       setLastMovesHistory((prev) => [
@@ -803,39 +860,39 @@ export function GameArena() {
 
       // Check game over after AI move
       if (chess.isCheckmate()) {
-        finishGame("loss", "Checkmate");
+        void finishGameRef.current("loss", "Checkmate");
         return;
       }
       if (chess.isStalemate()) {
-        finishGame("draw", "Stalemate");
+        void finishGameRef.current("draw", "Stalemate");
         return;
       }
       if (chess.isThreefoldRepetition()) {
-        finishGame("draw", "Threefold Repetition");
+        void finishGameRef.current("draw", "Threefold Repetition");
         return;
       }
       if (chess.isInsufficientMaterial()) {
-        finishGame("draw", "Insufficient Material");
+        void finishGameRef.current("draw", "Insufficient Material");
         return;
       }
       if (chess.isDraw()) {
-        finishGame("draw", "50-Move Rule Draw");
+        void finishGameRef.current("draw", "50-Move Rule Draw");
         return;
       }
 
       // Contextual AI reaction chips
       if (chess.inCheck()) {
         const chip = pickContextualAIReaction("check");
-        if (chip) showOpponentReaction(chip);
+        if (chip) showOpponentReactionRef.current(chip);
       } else if (move.captured) {
         const chip = pickContextualAIReaction("capture");
-        if (chip) showOpponentReaction(chip);
+        if (chip) showOpponentReactionRef.current(chip);
       } else if (aiRemainingMs < 15_000) {
         const chip = pickContextualAIReaction("lowTime");
-        if (chip) showOpponentReaction(chip);
+        if (chip) showOpponentReactionRef.current(chip);
       } else if (sanList.length === 2) {
         const chip = pickContextualAIReaction("opening");
-        if (chip) showOpponentReaction(chip);
+        if (chip) showOpponentReactionRef.current(chip);
       }
 
       // Fire any queued premove immediately after AI replies
@@ -843,7 +900,7 @@ export function GameArena() {
     } catch {
       // ignore invalid stale move
     }
-  }, [opponent, playerColor, finishGame, showOpponentReaction]);
+  }, []);
 
   // Apply remote human move (deduplicated by explicit ply index)
   const applyRemoteMove = useCallback(
@@ -864,6 +921,7 @@ export function GameArena() {
         // Opponent moved in time — clear any pending timeout grace check
         oppZeroSinceRef.current = null;
         verifyingFlagRef.current = false;
+        nextFlagRetryAtRef.current = 0;
 
         if (typeof remoteClockMs === "number") {
           if (move.color === "w") {
@@ -881,10 +939,14 @@ export function GameArena() {
         if (isHuman) {
           matchmakingProvider.setPollingState(
             activeTcRef.current === "1+0" ||
+              activeTcRef.current === "2+1" ||
               whiteMsRef.current < 15_000 ||
               blackMsRef.current < 15_000,
             chess.turn() === playerColorRef.current
           );
+        }
+        if (chess.turn() === playerColorRef.current) {
+          turnStartedMonoRef.current = getMonoNow();
         }
 
         const nextFen = chess.fen();
@@ -984,10 +1046,17 @@ export function GameArena() {
       aiFirstMoveRoomRef.current = null;
       oppZeroSinceRef.current = null;
       verifyingFlagRef.current = false;
+      nextFlagRetryAtRef.current = 0;
+      awaitingTerminalAckRef.current = false;
+      setAwaitingTerminalAck(false);
       lowTimeSecRef.current = 99;
       if (confirmResignTimerRef.current) {
         window.clearTimeout(confirmResignTimerRef.current);
         confirmResignTimerRef.current = null;
+      }
+      if (premoveTimerRef.current !== null) {
+        window.clearTimeout(premoveTimerRef.current);
+        premoveTimerRef.current = null;
       }
       setConfirmResign(false);
       setOpponentDisconnectSec(null);
@@ -1022,10 +1091,11 @@ export function GameArena() {
       lastWhiteBucketRef.current = getClockDisplayBucket(tcCfg.initialMs);
       lastBlackBucketRef.current = getClockDisplayBucket(tcCfg.initialMs);
       lastTickRef.current = getMonoNow();
+      turnStartedMonoRef.current = getMonoNow();
 
       if (params.isHuman) {
         matchmakingProvider.setPollingState(
-          params.timeControl === "1+0",
+          params.timeControl === "1+0" || params.timeControl === "2+1",
           params.playerColor === "w"
         );
       }
@@ -1133,6 +1203,7 @@ export function GameArena() {
       if (isHuman) {
         matchmakingProvider.setPollingState(
           activeTcRef.current === "1+0" ||
+            activeTcRef.current === "2+1" ||
             whiteMsRef.current < 15_000 ||
             blackMsRef.current < 15_000,
           isMyTurn
@@ -1185,7 +1256,7 @@ export function GameArena() {
           void finishGameRef.current("loss", "Timeout (Flagged)");
           return;
         }
-        if (verifyingFlagRef.current) return;
+        if (verifyingFlagRef.current || now < nextFlagRetryAtRef.current) return;
         verifyingFlagRef.current = true;
         const expectedPly = movesCountRef.current;
         const oppColor: "w" | "b" = myColor === "w" ? "b" : "w";
@@ -1216,6 +1287,7 @@ export function GameArena() {
               return;
             }
             if (endRes.rejected) {
+              nextFlagRetryAtRef.current = getMonoNow() + 1200;
               if (
                 endRes.reason === "CLOCK_REMAINING" &&
                 typeof endRes.serverRemainingMs === "number" &&
@@ -1234,6 +1306,8 @@ export function GameArena() {
               return;
             }
             void finishGameRef.current("loss", "Timeout (Flagged)", { skipEndRoom: true });
+          } catch {
+            nextFlagRetryAtRef.current = getMonoNow() + 1200;
           } finally {
             verifyingFlagRef.current = false;
           }
@@ -1252,7 +1326,13 @@ export function GameArena() {
         oppZeroSinceRef.current = now;
         return;
       }
-      if (now - oppZeroSinceRef.current < 1200 || verifyingFlagRef.current) return;
+      if (
+        now - oppZeroSinceRef.current < 1200 ||
+        verifyingFlagRef.current ||
+        now < nextFlagRetryAtRef.current
+      ) {
+        return;
+      }
 
       verifyingFlagRef.current = true;
       const expectedPly = movesCountRef.current;
@@ -1264,6 +1344,10 @@ export function GameArena() {
             expectedPly
           );
           if (gameOverLockedRef.current || roomIdRef.current !== rid) return;
+          if (check.networkError) {
+            nextFlagRetryAtRef.current = getMonoNow() + 1200;
+            return;
+          }
           if (check.status === "ended") {
             const lower = (check.endReason || "").toLowerCase();
             if (check.winnerColor === "a" || !check.winnerColor || lower.includes("abort")) {
@@ -1292,6 +1376,7 @@ export function GameArena() {
           );
           if (gameOverLockedRef.current || roomIdRef.current !== rid) return;
           if (endRes.rejected) {
+            nextFlagRetryAtRef.current = getMonoNow() + 1200;
             if (
               endRes.reason === "CLOCK_REMAINING" &&
               typeof endRes.serverRemainingMs === "number" &&
@@ -1326,6 +1411,8 @@ export function GameArena() {
             return;
           }
           void finishGameRef.current("win", "Timeout (Flagged)", { skipEndRoom: true });
+        } catch {
+          nextFlagRetryAtRef.current = getMonoNow() + 1200;
         } finally {
           verifyingFlagRef.current = false;
         }
@@ -1636,7 +1723,7 @@ export function GameArena() {
       promotion?: Exclude<PieceSymbol, "k" | "p">,
       isPremove = false
     ): boolean => {
-      if (phaseRef.current !== "playing" || gameOverLockedRef.current) return false;
+      if (phaseRef.current !== "playing" || gameOverLockedRef.current || awaitingTerminalAckRef.current) return false;
       const myColor = playerColorRef.current;
       const chess = chessRef.current;
       if (chess.turn() !== myColor) return false;
@@ -1693,18 +1780,36 @@ export function GameArena() {
 
       const isHuman = isHumanMatchRef.current;
       const rid = roomIdRef.current;
+      const clientThinkMs = Math.max(0, Math.round(getMonoNow() - turnStartedMonoRef.current));
+      if (!terminalResult && sanList.length >= 2) {
+        const incMs = TIME_CONTROLS[activeTcRef.current].incrementMs;
+        if (incMs > 0) {
+          if (myColor === "w") {
+            const updated = whiteMsRef.current + incMs;
+            whiteMsRef.current = updated;
+            lastWhiteBucketRef.current = getClockDisplayBucket(updated);
+            setWhiteMs(updated);
+          } else {
+            const updated = blackMsRef.current + incMs;
+            blackMsRef.current = updated;
+            lastBlackBucketRef.current = getClockDisplayBucket(updated);
+            setBlackMs(updated);
+          }
+        }
+      }
       if (isHuman && rid) {
         const ongoingBlurMs =
           blurStartedAtRef.current !== null
             ? Math.max(0, Date.now() - blurStartedAtRef.current)
             : 0;
-        matchmakingProvider.sendMove({
+        const movePayload = {
           roomId: rid,
           index: sanList.length - 1,
           from: move.from,
           to: move.to,
           promotion: move.promotion,
           clockRemainingMs: myColor === "w" ? whiteMsRef.current : blackMsRef.current,
+          clientThinkMs,
           tabSwitches: matchTabSwitchesRef.current,
           blurMs: matchBlurMsRef.current + ongoingBlurMs,
           endGame: terminalResult
@@ -1713,15 +1818,68 @@ export function GameArena() {
                 reason: terminalResult.reason,
               }
             : undefined,
-        });
-        if (!terminalResult) {
-          matchmakingProvider.setPollingState(
-            activeTcRef.current === "1+0" ||
-              whiteMsRef.current < 15_000 ||
-              blackMsRef.current < 15_000,
-            false
-          );
+        };
+        if (terminalResult) {
+          awaitingTerminalAckRef.current = true;
+          setAwaitingTerminalAck(true);
+          const pendingTerminal = terminalResult;
+          const undoOptimisticMove = () => {
+            try {
+              chessRef.current.undo();
+            } catch {
+              // ignore
+            }
+            const revertedSan = chessRef.current.history();
+            movesCountRef.current = revertedSan.length;
+            setFenHistory((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev));
+            setLastMovesHistory((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev));
+            setMovesSan(revertedSan);
+            setViewPly(revertedSan.length);
+            setMoveSeq((s) => s + 1);
+          };
+          void matchmakingProvider.sendMoveAndAwaitAck(movePayload, 4500).then((ack) => {
+            awaitingTerminalAckRef.current = false;
+            setAwaitingTerminalAck(false);
+            if (roomIdRef.current !== rid || gameOverLockedRef.current) return;
+            if (ack.flagged) {
+              undoOptimisticMove();
+              if (!gameOverLockedRef.current) {
+                void finishGameRef.current("loss", ack.endReason || "Timeout (Flagged)", {
+                  skipEndRoom: true,
+                });
+              }
+              return;
+            }
+            if (ack.illegal) {
+              undoOptimisticMove();
+              return;
+            }
+            if (ack.ok && ack.winnerColor) {
+              const serverOut: MatchOutcome =
+                ack.winnerColor === "d"
+                  ? "draw"
+                  : ack.winnerColor === playerColorRef.current
+                    ? "win"
+                    : "loss";
+              void finishGameRef.current(serverOut, ack.endReason || pendingTerminal.reason, {
+                skipEndRoom: true,
+              });
+              return;
+            }
+            void finishGameRef.current(pendingTerminal.outcome, pendingTerminal.reason, {
+              skipEndRoom: true,
+            });
+          });
+          return true;
         }
+        matchmakingProvider.sendMove(movePayload);
+        matchmakingProvider.setPollingState(
+          activeTcRef.current === "1+0" ||
+            activeTcRef.current === "2+1" ||
+            whiteMsRef.current < 15_000 ||
+            blackMsRef.current < 15_000,
+          false
+        );
       }
 
       if (terminalResult) {
@@ -1761,7 +1919,12 @@ export function GameArena() {
     }
     const [first, ...rest] = queue;
     updatePremoves(rest);
-    window.setTimeout(() => {
+    if (premoveTimerRef.current !== null) {
+      window.clearTimeout(premoveTimerRef.current);
+      premoveTimerRef.current = null;
+    }
+    premoveTimerRef.current = window.setTimeout(() => {
+      premoveTimerRef.current = null;
       if (
         gameOverLockedRef.current ||
         phaseRef.current !== "playing" ||
@@ -1788,7 +1951,9 @@ export function GameArena() {
       if (isHumanMatch && roomId) {
         matchmakingProvider.sendReaction(roomId, chip);
       } else if (opponent?.isAI && Math.random() < 0.42) {
+        const currentRid = roomIdRef.current;
         window.setTimeout(() => {
+          if (gameOverLockedRef.current || roomIdRef.current !== currentRid) return;
           const reply = pickContextualAIReaction(chip.category === "gg" ? "endgame" : "capture");
           if (reply) showOpponentReaction(reply);
         }, 900 + Math.random() * 900);
@@ -1850,8 +2015,6 @@ export function GameArena() {
       }
 
       setChallengeRoomId(created.roomId);
-      setCopiedChallenge(true);
-      window.setTimeout(() => setCopiedChallenge(false), 2000);
 
       const ctrl = new AbortController();
       challengeAbortRef.current = ctrl;
@@ -1989,7 +2152,19 @@ export function GameArena() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      if (selectorOpen || postGameOpen || shareOpen || tcPickerOpen || feedbackModalOpen || resolvedModalOpen) return;
+      if (
+        selectorOpen ||
+        postGameOpen ||
+        shareOpen ||
+        tcPickerOpen ||
+        feedbackModalOpen ||
+        resolvedModalOpen ||
+        authModalOpen ||
+        challengeModalOpen ||
+        myGamesAnnouncementOpen
+      ) {
+        return;
+      }
       if (e.key === "ArrowLeft") {
         if (movesSan.length > 0) e.preventDefault();
         setViewPly((p) => Math.max(0, p - 1));
@@ -2002,7 +2177,19 @@ export function GameArena() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [movesSan.length, selectorOpen, postGameOpen, shareOpen, tcPickerOpen, feedbackModalOpen, resolvedModalOpen, clearPremoves]);
+  }, [
+    movesSan.length,
+    selectorOpen,
+    postGameOpen,
+    shareOpen,
+    tcPickerOpen,
+    feedbackModalOpen,
+    resolvedModalOpen,
+    authModalOpen,
+    challengeModalOpen,
+    myGamesAnnouncementOpen,
+    clearPremoves,
+  ]);
 
   // Fetch unseen resolved feedback items once per player session
   useEffect(() => {
@@ -2328,7 +2515,10 @@ export function GameArena() {
   const displayFen = fenHistory[viewPly] ?? START_FEN;
   const displayLastMove = lastMovesHistory[viewPly] ?? null;
   const isAtLivePly = viewPly === movesSan.length;
-  const canMoveNow = phase === "playing" && isAtLivePly && chessRef.current.turn() === playerColor;
+  const currentTurn: Color =
+    (fenHistory[fenHistory.length - 1] ?? START_FEN).split(" ")[1] === "b" ? "b" : "w";
+  const canMoveNow =
+    phase === "playing" && isAtLivePly && !awaitingTerminalAck && currentTurn === playerColor;
   const captured = useMemo(() => computeCapturedMaterial(displayFen), [displayFen]);
 
   // Active Game Review overlays
@@ -2368,8 +2558,8 @@ export function GameArena() {
   const bottomColor: Color = orientation === "w" ? "w" : "b";
 
   const isBottomPlayer = bottomColor === playerColor;
-  const topIsActive = phase === "playing" && chessRef.current.turn() === topColor && movesSan.length > 0;
-  const bottomIsActive = phase === "playing" && chessRef.current.turn() === bottomColor && movesSan.length > 0;
+  const topIsActive = phase === "playing" && currentTurn === topColor && movesSan.length > 0;
+  const bottomIsActive = phase === "playing" && currentTurn === bottomColor && movesSan.length > 0;
 
   const getSideProps = (side: "top" | "bottom") => {
     const color = side === "top" ? topColor : bottomColor;
@@ -2508,12 +2698,26 @@ export function GameArena() {
         activeText: "text-[#F5D07A]",
         checkBg: "bg-[#F5B731] text-[#111215]",
       },
+      "2+1": {
+        iconWrap: "bg-[#FB923C]/14 border-[#FB923C]/30",
+        iconColor: "text-[#FB923C]",
+        activeBox: "bg-[#FB923C]/14 border-[#FB923C]",
+        activeText: "text-[#FDBA74]",
+        checkBg: "bg-[#FB923C] text-[#111215]",
+      },
       "3+0": {
         iconWrap: "bg-[#22C55E]/14 border-[#22C55E]/30",
         iconColor: "text-[#22C55E]",
         activeBox: "bg-[#22C55E]/14 border-[#22C55E]",
         activeText: "text-[#4ADE80]",
         checkBg: "bg-[#22C55E] text-[#062010]",
+      },
+      "3+2": {
+        iconWrap: "bg-[#A3E635]/14 border-[#A3E635]/30",
+        iconColor: "text-[#A3E635]",
+        activeBox: "bg-[#A3E635]/14 border-[#A3E635]",
+        activeText: "text-[#BEF264]",
+        checkBg: "bg-[#A3E635] text-[#0F1F05]",
       },
       "5+0": {
         iconWrap: "bg-[#2DD4BF]/14 border-[#2DD4BF]/30",
@@ -2573,9 +2777,9 @@ export function GameArena() {
               <div
                 className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 ${accent.iconWrap}`}
               >
-                {id === "1+0" ? (
+                {id === "1+0" || id === "2+1" ? (
                   <Zap className={`w-4 h-4 ${accent.iconColor}`} />
-                ) : id === "3+0" ? (
+                ) : id === "3+0" || id === "3+2" ? (
                   <Flame className={`w-4 h-4 ${accent.iconColor}`} />
                 ) : id === "5+0" ? (
                   <Clock className={`w-4 h-4 ${accent.iconColor}`} />
@@ -2812,7 +3016,7 @@ export function GameArena() {
         } lg:py-6 ${desktopView === "play" ? "lg:justify-center" : "lg:justify-start"}`}
       >
         {/* DEDICATED DESKTOP MY GAMES VIEW (account-only) */}
-        {desktopView === "history" && profile.isRegistered && (
+        {isDesktopLg && desktopView === "history" && profile.isRegistered && (
           <div className="hidden lg:block w-full">
             <GameHistoryView
               playerId={playerId}
@@ -2915,7 +3119,7 @@ export function GameArena() {
                     reviewBadge={activeReviewBadge}
                     bestMoveArrow={activeBestMoveArrow}
                     interactive={canMoveNow}
-                    canPremove={premovesEnabled && phase === "playing" && isAtLivePly && chessRef.current.turn() !== playerColor}
+                    canPremove={premovesEnabled && phase === "playing" && isAtLivePly && !awaitingTerminalAck && currentTurn !== playerColor}
                     premoves={premoves}
                     onEnqueuePremove={enqueuePremove}
                     onClearPremoves={clearPremoves}
@@ -2977,7 +3181,7 @@ export function GameArena() {
                 ) : movesSan.length < 2 && abortCountdownSec !== null ? (
                   <div className="w-full h-full flex items-center justify-between gap-2 px-3 rounded-lg bg-[#F5B731]/12 border border-[#F5B731]/30 text-[11px] font-semibold text-[#F5D07A]">
                     <span className="truncate">
-                      {chessRef.current.turn() === playerColor
+                      {currentTurn === playerColor
                         ? "Make your first move"
                         : "Waiting for opponent's first move"}
                     </span>
@@ -3899,7 +4103,7 @@ export function GameArena() {
         </div>
 
         {/* MOBILE HISTORY, MAP & LEADERBOARD TABS */}
-        {mobileTab === "history" && profile.isRegistered && (
+        {!isDesktopLg && mobileTab === "history" && profile.isRegistered && (
           <div className="lg:hidden w-full">
             <GameHistoryView
               playerId={playerId}

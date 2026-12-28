@@ -86,6 +86,14 @@ const PREMOVE_DARK = "rgba(211, 47, 47, 0.58)";
 const PREMOVE_NEXT_LIGHT = "rgba(244, 67, 54, 0.36)";
 const PREMOVE_NEXT_DARK = "rgba(211, 47, 47, 0.42)";
 
+function createSafeChess(fen: string): Chess {
+  try {
+    return new Chess(fen);
+  } catch {
+    return new Chess();
+  }
+}
+
 function squareToIndices(sq: Square): { rankIdx: number; fileIdx: number } {
   const fileIdx = sq.charCodeAt(0) - 97; // a=0..h=7
   const rankIdx = 8 - parseInt(sq[1], 10); // 8=0..1=7
@@ -195,11 +203,25 @@ export const ChessBoard = React.memo(function ChessBoard({
   const hoverSquareRef = useRef<Square | null>(null);
 
   useEffect(() => {
+    dragRef.current = null;
+    hoverSquareRef.current = null;
+    boardRectRef.current = null;
+    setPromotion(null);
+    setSelectedSquare(null);
+    setActiveDrag(null);
+    setHoverSquare(null);
+  }, [fen]);
+
+  useEffect(() => {
+    draggedMoveKeyRef.current = null;
+  }, [moveSeq]);
+
+  useEffect(() => {
     if (!interactive) {
       setPromotion(null);
       setSelectedSquare(null);
     }
-  }, [fen, interactive]);
+  }, [interactive]);
 
   useEffect(() => {
     if (!interactive && !canPremove) {
@@ -211,7 +233,7 @@ export const ChessBoard = React.memo(function ChessBoard({
     }
   }, [interactive, canPremove]);
 
-  const chess = useMemo(() => new Chess(fen), [fen]);
+  const chess = useMemo(() => createSafeChess(fen), [fen]);
   const board = useMemo(() => chess.board(), [chess]);
   const displayBoard = useMemo(
     () => (canPremove && premoves.length > 0 ? applyPremovesToBoard(board, premoves) : board),
@@ -257,7 +279,7 @@ export const ChessBoard = React.memo(function ChessBoard({
   const slideSources = useMemo(() => {
     const map = new Map<Square, { xPct: string; yPct: string }>();
     if (!lastMove || moveSeq <= 0) return map;
-    const key = `${lastMove.from}-${lastMove.to}`;
+    const key = `${moveSeq}:${lastMove.from}-${lastMove.to}`;
     if (draggedMoveKeyRef.current === key) return map;
     map.set(lastMove.to, getSlideOffset(lastMove.from, lastMove.to, orientation));
     const rook = getCastlingRookSlide(lastMoveMeta);
@@ -291,8 +313,8 @@ export const ChessBoard = React.memo(function ChessBoard({
 
   const premoveTargets = useMemo<Set<Square>>(() => {
     if (interactive || !canPremove || !activeSourceSquare) return new Set();
-    return new Set(getPremoveTargetsFromBoard(displayBoard, activeSourceSquare, playerColor));
-  }, [interactive, canPremove, activeSourceSquare, displayBoard, playerColor]);
+    return new Set(getPremoveTargetsFromBoard(displayBoard, activeSourceSquare, playerColor, fen));
+  }, [interactive, canPremove, activeSourceSquare, displayBoard, playerColor, fen]);
 
   const displayRanks = useMemo(
     () => (orientation === "w" ? [0, 1, 2, 3, 4, 5, 6, 7] : [7, 6, 5, 4, 3, 2, 1, 0]),
@@ -347,7 +369,7 @@ export const ChessBoard = React.memo(function ChessBoard({
         return true;
       }
 
-      draggedMoveKeyRef.current = viaDrag ? `${from}-${to}` : null;
+      draggedMoveKeyRef.current = viaDrag ? `${moveSeq + 1}:${from}-${to}` : null;
       const ok = onMove(from, to);
       if (ok) {
         setSelectedSquare(null);
@@ -356,7 +378,7 @@ export const ChessBoard = React.memo(function ChessBoard({
       }
       return ok;
     },
-    [chess, onMove, orientation]
+    [chess, onMove, orientation, moveSeq]
   );
 
   const handlePointerDown = useCallback(
@@ -511,7 +533,7 @@ export const ChessBoard = React.memo(function ChessBoard({
               setSelectedSquare(null);
             }
           } else if (canPremove) {
-            const validTargets = getPremoveTargetsFromBoard(displayBoard, from, playerColor);
+            const validTargets = getPremoveTargetsFromBoard(displayBoard, from, playerColor, fen);
             if (validTargets.includes(dropSq)) {
               onEnqueuePremove?.({ from, to: dropSq });
             } else {
@@ -524,7 +546,7 @@ export const ChessBoard = React.memo(function ChessBoard({
         boardRectRef.current = null;
       }
     },
-    [clientToSquare, interactive, canPremove, displayBoard, playerColor, attemptMove, onEnqueuePremove, onClearPremoves]
+    [clientToSquare, interactive, canPremove, displayBoard, playerColor, fen, attemptMove, onEnqueuePremove, onClearPremoves]
   );
 
   return (
@@ -861,7 +883,7 @@ export function StaticMiniBoard({
   orientation: Color;
   lastMove: { from: Square; to: Square } | null;
 }) {
-  const chess = useMemo(() => new Chess(fen), [fen]);
+  const chess = useMemo(() => createSafeChess(fen), [fen]);
   const board = useMemo(() => chess.board(), [chess]);
   const ranks = orientation === "w" ? [0, 1, 2, 3, 4, 5, 6, 7] : [7, 6, 5, 4, 3, 2, 1, 0];
   const files = orientation === "w" ? [0, 1, 2, 3, 4, 5, 6, 7] : [7, 6, 5, 4, 3, 2, 1, 0];

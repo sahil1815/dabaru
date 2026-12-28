@@ -1,19 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
 import { type RowDataPacket } from "mysql2/promise";
 import { DISTRICT_MAP } from "@/data/districts";
+import { resolveAuthenticatedPlayer } from "@/lib/auth";
 import { ensureSchema, getPool, isDbConfigured } from "@/lib/db";
+import { checkRateLimit, getClientIpHash, rateLimitResponse } from "@/lib/rateLimit";
 import { TIME_CONTROL_IDS } from "@/lib/timeControls";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   if (!isDbConfigured()) {
     return NextResponse.json({ ok: true, dbConnected: false, onlineCount: 1, playingCount: 0 });
   }
 
   try {
-    const body = (await req.json()) as {
+    let body: {
       sessionId?: string;
       zillaId?: string;
       playerId?: string;
@@ -21,9 +23,18 @@ export async function POST(req: NextRequest) {
       timeControl?: string | null;
       isAi?: boolean;
     };
+    try {
+      const parsed: unknown = await req.json();
+      if (!parsed || typeof parsed !== "object") {
+        return NextResponse.json({ ok: false, error: "Invalid JSON payload." }, { status: 400 });
+      }
+      body = parsed as typeof body;
+    } catch {
+      return NextResponse.json({ ok: false, error: "Invalid JSON payload." }, { status: 400 });
+    }
+
     const sessionId = typeof body.sessionId === "string" ? body.sessionId.trim().slice(0, 64) : "";
     const zillaId = typeof body.zillaId === "string" && DISTRICT_MAP[body.zillaId] ? body.zillaId : "dhaka";
-    const playerId = typeof body.playerId === "string" ? body.playerId.trim().slice(0, 64) || null : null;
     const activity =
       body.activity === "playing" || body.activity === "searching" ? body.activity : "lobby";
     const activeTimeControl =
@@ -41,12 +52,25 @@ export async function POST(req: NextRequest) {
     await ensureSchema();
     const pool = getPool();
 
+    const rl = await checkRateLimit(pool, {
+      scope: "heartbeat",
+      key: getClientIpHash(req),
+      limit: 20,
+      windowSec: 60,
+    });
+    if (!rl.allowed) {
+      return rateLimitResponse(rl.retryAfterSec, "Heartbeat rate limit exceeded.");
+    }
+
+    const auth = await resolveAuthenticatedPlayer(pool);
+    const playerId = auth.playerId;
+
     await pool.query(
       `INSERT INTO active_sessions (session_id, zilla_id, player_id, activity, time_control, is_ai, last_seen)
        VALUES (?, ?, ?, ?, ?, ?, NOW())
        ON DUPLICATE KEY UPDATE
          zilla_id = VALUES(zilla_id),
-         player_id = COALESCE(VALUES(player_id), player_id),
+         player_id = VALUES(player_id),
          activity = VALUES(activity),
          time_control = VALUES(time_control),
          is_ai = VALUES(is_ai),
@@ -81,4 +105,10 @@ export async function POST(req: NextRequest) {
     console.error("[/api/heartbeat] DB error:", err);
     return NextResponse.json({ ok: false, dbConnected: false }, { status: 500 });
   }
+}
+
+export async function POST(req: NextRequest) {
+  const res = await handlePost(req);
+  res.headers.set("Cache-Control", "no-store");
+  return res;
 }

@@ -10,40 +10,51 @@ export const dynamic = "force-dynamic";
 
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-const TIME_CONTROL_PACING: Record<TimeControlId, { initSec: number; secPerPly: number; minSec: number }> = {
-  "1+0": { initSec: 60, secPerPly: 1.8, minSec: 12 },
-  "3+0": { initSec: 180, secPerPly: 4.2, minSec: 18 },
-  "5+0": { initSec: 300, secPerPly: 6.5, minSec: 22 },
-  "10+0": { initSec: 600, secPerPly: 10.5, minSec: 28 },
-};
+const MODE_SQL = `CASE
+  WHEN is_ai = 1 THEN 'ai'
+  WHEN match_mode IN ('friend','queue') THEN match_mode
+  WHEN room_id LIKE 'FRIEND-%' OR CHAR_LENGTH(room_id) = 6 THEN 'friend'
+  ELSE 'queue'
+END`;
+
+const TC_SQL = `CASE
+  WHEN time_control IN ('1+0','2+1','3+0','3+2','5+0','10+0') THEN time_control
+  ELSE '1+0'
+END`;
+
+const OUTCOME_KEY_SQL = `CASE
+  WHEN outcome = 'draw' THEN 'draw'
+  WHEN LOWER(reason) LIKE '%checkmate%' THEN 'checkmate'
+  WHEN LOWER(reason) LIKE '%resign%' THEN 'resign'
+  WHEN LOWER(reason) LIKE '%timeout%' OR LOWER(reason) LIKE '%flag%' THEN 'timeout'
+  ELSE 'other'
+END`;
+
+const DURATION_SQL = `CASE
+  WHEN LOWER(reason) LIKE '%timeout%' OR LOWER(reason) LIKE '%flag%' THEN
+    CASE time_control
+      WHEN '2+1' THEN ROUND(LEAST(240, GREATEST(126, GREATEST(0, moves_count) * 2.8)))
+      WHEN '3+0' THEN ROUND(LEAST(360, GREATEST(189, GREATEST(0, moves_count) * 4.2)))
+      WHEN '3+2' THEN ROUND(LEAST(360, GREATEST(189, GREATEST(0, moves_count) * 5.0)))
+      WHEN '5+0' THEN ROUND(LEAST(600, GREATEST(315, GREATEST(0, moves_count) * 6.5)))
+      WHEN '10+0' THEN ROUND(LEAST(1200, GREATEST(630, GREATEST(0, moves_count) * 10.5)))
+      ELSE ROUND(LEAST(120, GREATEST(63, GREATEST(0, moves_count) * 1.8)))
+    END
+  ELSE
+    CASE time_control
+      WHEN '2+1' THEN ROUND(LEAST(228, GREATEST(16, GREATEST(0, moves_count) * 2.8)))
+      WHEN '3+0' THEN ROUND(LEAST(342, GREATEST(18, GREATEST(0, moves_count) * 4.2)))
+      WHEN '3+2' THEN ROUND(LEAST(342, GREATEST(20, GREATEST(0, moves_count) * 5.0)))
+      WHEN '5+0' THEN ROUND(LEAST(570, GREATEST(22, GREATEST(0, moves_count) * 6.5)))
+      WHEN '10+0' THEN ROUND(LEAST(1140, GREATEST(28, GREATEST(0, moves_count) * 10.5)))
+      ELSE ROUND(LEAST(114, GREATEST(12, GREATEST(0, moves_count) * 1.8)))
+    END
+END`;
 
 function formatHourLabel(hour: number): string {
   if (hour === 0) return "12 AM";
   if (hour === 12) return "12 PM";
   return hour < 12 ? `${hour} AM` : `${hour - 12} PM`;
-}
-
-function getDhakaParts(date: Date): { dateStr: string; hour: number; dayIdx: number } {
-  // Convert to UTC+6 (Asia/Dhaka has no DST)
-  const bstMs = date.getTime() + 6 * 3600 * 1000;
-  const d = new Date(bstMs);
-  return {
-    dateStr: d.toISOString().slice(0, 10),
-    hour: d.getUTCHours(),
-    dayIdx: d.getUTCDay(),
-  };
-}
-
-function estimateMatchDurationSec(timeControl: string, movesCount: number, reason: string): number {
-  const tc = normalizeTimeControl(timeControl);
-  const cfg = TIME_CONTROL_PACING[tc];
-  const moves = Math.max(0, Number.isFinite(movesCount) ? movesCount : 0);
-  const lower = reason.toLowerCase();
-
-  if (lower.includes("timeout") || lower.includes("flag")) {
-    return Math.round(Math.min(cfg.initSec * 1.9, cfg.initSec + Math.min(cfg.initSec * 0.65, moves * cfg.secPerPly * 0.5)));
-  }
-  return Math.round(Math.max(cfg.minSec, Math.min(cfg.initSec * 1.85, Math.max(4, moves) * cfg.secPerPly)));
 }
 
 function getTimeOfDayBucketIdx(hour: number): 0 | 1 | 2 | 3 {
@@ -186,23 +197,8 @@ async function handleGet() {
        LIMIT 200`
     );
 
-    const [playerLookupRows] = await pool.query<RowDataPacket[]>(
-      "SELECT id, username_lower FROM players"
-    );
-    const usernameToPlayerId = new Map<string, string>();
-    for (const r of playerLookupRows) {
-      const uname = typeof r.username_lower === "string" ? r.username_lower.trim().toLowerCase() : "";
-      if (uname) usernameToPlayerId.set(uname, String(r.id));
-    }
-
-    // 4. All matches for accurate BST peak-time, playtime, time controls, match modes & outcomes
-    const [matchRows] = await pool.query<RowDataPacket[]>(
-      `SELECT id, room_id, player_id, player_name, player_zilla_id, opponent_id, opponent_name, opponent_zilla_id,
-              is_ai, match_mode, time_control, outcome, reason, moves_count, personal_delta, zilla_delta, created_at
-       FROM matches
-       ORDER BY id DESC`
-    );
-
+    // 4. SQL-aggregated matches for BST peak-time, playtime, time controls, match modes & outcomes
+    // (No unbounded full-table row loads into JS RAM.)
     const hourly = Array.from({ length: 24 }, (_, hour) => ({
       hour,
       label: formatHourLabel(hour),
@@ -250,7 +246,24 @@ async function handleGet() {
       ])
     );
 
-    const tcBuckets: Record<
+    const tcBuckets = Object.fromEntries(
+      TIME_CONTROL_IDS.map((id) => [
+        id,
+        {
+          id,
+          label: id,
+          modeName: TIME_CONTROLS[id].modeName,
+          matches: 0,
+          matchesToday: 0,
+          humanMatches: 0,
+          queueMatches: 0,
+          friendMatches: 0,
+          aiMatches: 0,
+          playSeconds: 0,
+          movesSum: 0,
+        },
+      ])
+    ) as Record<
       TimeControlId,
       {
         id: TimeControlId;
@@ -265,15 +278,11 @@ async function handleGet() {
         playSeconds: number;
         movesSum: number;
       }
-    > = {
-      "1+0": { id: "1+0", label: "1+0", modeName: TIME_CONTROLS["1+0"].modeName, matches: 0, matchesToday: 0, humanMatches: 0, queueMatches: 0, friendMatches: 0, aiMatches: 0, playSeconds: 0, movesSum: 0 },
-      "3+0": { id: "3+0", label: "3+0", modeName: TIME_CONTROLS["3+0"].modeName, matches: 0, matchesToday: 0, humanMatches: 0, queueMatches: 0, friendMatches: 0, aiMatches: 0, playSeconds: 0, movesSum: 0 },
-      "5+0": { id: "5+0", label: "5+0", modeName: TIME_CONTROLS["5+0"].modeName, matches: 0, matchesToday: 0, humanMatches: 0, queueMatches: 0, friendMatches: 0, aiMatches: 0, playSeconds: 0, movesSum: 0 },
-      "10+0": { id: "10+0", label: "10+0", modeName: TIME_CONTROLS["10+0"].modeName, matches: 0, matchesToday: 0, humanMatches: 0, queueMatches: 0, friendMatches: 0, aiMatches: 0, playSeconds: 0, movesSum: 0 },
-    };
+    >;
 
     const districtMatchStats = new Map<string, { playSeconds: number; humanGames: number; aiGames: number }>();
 
+    let totalMatches = 0;
     let matchesToday = 0;
     let totalPlaySeconds = 0;
     let todayPlaySeconds = 0;
@@ -290,14 +299,12 @@ async function handleGet() {
     let friendPlaySeconds = 0;
     let friendMovesSum = 0;
     const friendOutcomes: OutcomeCounters = { checkmate: 0, resign: 0, timeout: 0, draw: 0, other: 0 };
-    const friendPlayers = new Set<string>();
 
     let queueMatches = 0;
     let queueMatchesToday = 0;
     let queuePlaySeconds = 0;
     let queueMovesSum = 0;
     const queueOutcomes: OutcomeCounters = { checkmate: 0, resign: 0, timeout: 0, draw: 0, other: 0 };
-    const queuePlayers = new Set<string>();
 
     let aiMatches = 0;
     let aiMatchesToday = 0;
@@ -307,25 +314,256 @@ async function handleGet() {
     let aiHumanLosses = 0;
     let aiHumanDraws = 0;
     const aiOutcomes: OutcomeCounters = { checkmate: 0, resign: 0, timeout: 0, draw: 0, other: 0 };
-    const aiPlayers = new Set<string>();
-    const randomAllPlayers = new Set<string>();
-
-    const playerModeCounts = new Map<
-      string,
-      { friendGames: number; randomHumanGames: number; aiGames: number }
-    >();
-    const addPlayerModeCount = (pid: string, mode: "friend" | "queue" | "ai") => {
-      if (!pid) return;
-      const cur = playerModeCounts.get(pid) ?? { friendGames: 0, randomHumanGames: 0, aiGames: 0 };
-      if (mode === "friend") cur.friendGames += 1;
-      else if (mode === "queue") cur.randomHumanGames += 1;
-      else cur.aiGames += 1;
-      playerModeCounts.set(pid, cur);
-    };
 
     const outcomes: OutcomeCounters = { checkmate: 0, resign: 0, timeout: 0, draw: 0, other: 0 };
     const outcomeMoves = { checkmate: 0, resign: 0, timeout: 0, draw: 0, other: 0 };
 
+    // 4a. Core mode x time_control x outcome aggregate (<= ~270 rows)
+    const [aggRows] = await pool.query<RowDataPacket[]>(
+      `SELECT
+         (${MODE_SQL}) AS mode_eff,
+         (${TC_SQL}) AS tc_eff,
+         (${OUTCOME_KEY_SQL}) AS outcome_key,
+         outcome,
+         COUNT(*) AS cnt,
+         SUM(CASE WHEN DATE(DATE_ADD(created_at, INTERVAL 6 HOUR)) = ? THEN 1 ELSE 0 END) AS today_cnt,
+         SUM(GREATEST(0, moves_count)) AS moves_sum,
+         SUM(${DURATION_SQL}) AS play_sec,
+         SUM(CASE WHEN DATE(DATE_ADD(created_at, INTERVAL 6 HOUR)) = ? THEN ${DURATION_SQL} ELSE 0 END) AS today_play_sec
+       FROM matches
+       GROUP BY mode_eff, tc_eff, outcome_key, outcome`,
+      [todayBst, todayBst]
+    );
+
+    for (const r of aggRows) {
+      const modeRaw = String(r.mode_eff || "queue");
+      const matchMode: "ai" | "queue" | "friend" =
+        modeRaw === "ai" ? "ai" : modeRaw === "friend" ? "friend" : "queue";
+      const tc = normalizeTimeControl(String(r.tc_eff || "1+0"));
+      const okRaw = String(r.outcome_key || "other");
+      const outcomeKey: keyof OutcomeCounters =
+        okRaw === "checkmate" || okRaw === "resign" || okRaw === "timeout" || okRaw === "draw"
+          ? okRaw
+          : "other";
+      const outcomeVal = String(r.outcome || "");
+      const cnt = Number(r.cnt ?? 0);
+      const todayCnt = Number(r.today_cnt ?? 0);
+      const movesSum = Number(r.moves_sum ?? 0);
+      const playSec = Number(r.play_sec ?? 0);
+      const todayPlaySec = Number(r.today_play_sec ?? 0);
+
+      totalMatches += cnt;
+      matchesToday += todayCnt;
+      totalPlaySeconds += playSec;
+      todayPlaySeconds += todayPlaySec;
+      totalMoves += movesSum;
+
+      const tb = tcBuckets[tc];
+      tb.matches += cnt;
+      tb.matchesToday += todayCnt;
+      tb.playSeconds += playSec;
+      tb.movesSum += movesSum;
+      if (matchMode === "ai") tb.aiMatches += cnt;
+      else if (matchMode === "friend") {
+        tb.humanMatches += cnt;
+        tb.friendMatches += cnt;
+      } else {
+        tb.humanMatches += cnt;
+        tb.queueMatches += cnt;
+      }
+
+      outcomes[outcomeKey] += cnt;
+      outcomeMoves[outcomeKey] += movesSum;
+
+      if (matchMode === "ai") {
+        aiMatches += cnt;
+        aiMatchesToday += todayCnt;
+        aiPlaySeconds += playSec;
+        aiMovesSum += movesSum;
+        aiOutcomes[outcomeKey] += cnt;
+        if (outcomeVal === "win") aiHumanWins += cnt;
+        else if (outcomeVal === "loss") aiHumanLosses += cnt;
+        else aiHumanDraws += cnt;
+      } else {
+        humanMatches += cnt;
+        humanMatchesToday += todayCnt;
+        humanPlaySeconds += playSec;
+        humanMovesSum += movesSum;
+        humanOutcomes[outcomeKey] += cnt;
+
+        if (matchMode === "friend") {
+          friendMatches += cnt;
+          friendMatchesToday += todayCnt;
+          friendPlaySeconds += playSec;
+          friendMovesSum += movesSum;
+          friendOutcomes[outcomeKey] += cnt;
+        } else {
+          queueMatches += cnt;
+          queueMatchesToday += todayCnt;
+          queuePlaySeconds += playSec;
+          queueMovesSum += movesSum;
+          queueOutcomes[outcomeKey] += cnt;
+        }
+      }
+    }
+
+    // 4b. Unique players per mode (4 scalar SQL queries)
+    const [
+      [friendUniqueRows],
+      [queueUniqueRows],
+      [aiUniqueRows],
+      [randomTotalUniqueRows],
+    ] = await Promise.all([
+      pool.query<RowDataPacket[]>(
+        `SELECT COUNT(DISTINCT pid) AS cnt FROM (
+           SELECT player_id AS pid FROM matches WHERE (${MODE_SQL}) = 'friend' AND player_id <> ''
+           UNION
+           SELECT opponent_id AS pid FROM matches WHERE (${MODE_SQL}) = 'friend' AND opponent_id IS NOT NULL AND opponent_id <> ''
+         ) t`
+      ),
+      pool.query<RowDataPacket[]>(
+        `SELECT COUNT(DISTINCT pid) AS cnt FROM (
+           SELECT player_id AS pid FROM matches WHERE (${MODE_SQL}) = 'queue' AND player_id <> ''
+           UNION
+           SELECT opponent_id AS pid FROM matches WHERE (${MODE_SQL}) = 'queue' AND opponent_id IS NOT NULL AND opponent_id <> ''
+         ) t`
+      ),
+      pool.query<RowDataPacket[]>(
+        `SELECT COUNT(DISTINCT player_id) AS cnt FROM matches WHERE (${MODE_SQL}) = 'ai' AND player_id <> ''`
+      ),
+      pool.query<RowDataPacket[]>(
+        `SELECT COUNT(DISTINCT pid) AS cnt FROM (
+           SELECT player_id AS pid FROM matches WHERE (${MODE_SQL}) IN ('queue','ai') AND player_id <> ''
+           UNION
+           SELECT opponent_id AS pid FROM matches WHERE (${MODE_SQL}) = 'queue' AND opponent_id IS NOT NULL AND opponent_id <> ''
+         ) t`
+      ),
+    ]);
+    const friendUniquePlayers = Number(friendUniqueRows[0]?.cnt ?? 0);
+    const queueUniquePlayers = Number(queueUniqueRows[0]?.cnt ?? 0);
+    const aiUniquePlayers = Number(aiUniqueRows[0]?.cnt ?? 0);
+    const randomTotalUniquePlayers = Number(randomTotalUniqueRows[0]?.cnt ?? 0);
+
+    // 4c. 24-hour BST hourly activity & Time-of-Day buckets (<= 72 rows)
+    const [hourlyRows] = await pool.query<RowDataPacket[]>(
+      `SELECT
+         HOUR(DATE_ADD(created_at, INTERVAL 6 HOUR)) AS hr,
+         (${MODE_SQL}) AS mode_eff,
+         COUNT(*) AS cnt,
+         SUM(${DURATION_SQL}) AS play_sec
+       FROM matches
+       GROUP BY hr, mode_eff`
+    );
+    for (const r of hourlyRows) {
+      const hr = Number(r.hr ?? 0);
+      if (hr < 0 || hr > 23) continue;
+      const modeRaw = String(r.mode_eff || "queue");
+      const cnt = Number(r.cnt ?? 0);
+      const playSec = Number(r.play_sec ?? 0);
+
+      hourly[hr].matches += cnt;
+      hourly[hr].playSeconds += playSec;
+      if (modeRaw === "ai") hourly[hr].aiMatches += cnt;
+      else if (modeRaw === "friend") {
+        hourly[hr].humanMatches += cnt;
+        hourly[hr].friendMatches += cnt;
+      } else {
+        hourly[hr].humanMatches += cnt;
+        hourly[hr].queueMatches += cnt;
+      }
+
+      const tod = timeOfDay[getTimeOfDayBucketIdx(hr)];
+      tod.matches += cnt;
+      tod.playSeconds += playSec;
+    }
+
+    // 4d. Weekday BST activity (<= 7 rows)
+    const [weekdayRows] = await pool.query<RowDataPacket[]>(
+      `SELECT
+         (DAYOFWEEK(DATE_ADD(created_at, INTERVAL 6 HOUR)) - 1) AS day_idx,
+         COUNT(*) AS cnt,
+         SUM(${DURATION_SQL}) AS play_sec
+       FROM matches
+       GROUP BY day_idx`
+    );
+    for (const r of weekdayRows) {
+      const dayIdx = Number(r.day_idx ?? -1);
+      if (dayIdx < 0 || dayIdx > 6) continue;
+      weekday[dayIdx].matches += Number(r.cnt ?? 0);
+      weekday[dayIdx].playSeconds += Number(r.play_sec ?? 0);
+    }
+
+    // 4e. Last 7 BST days trend (<= ~27 rows)
+    const [dailyMatchRows] = await pool.query<RowDataPacket[]>(
+      `SELECT
+         DATE(DATE_ADD(created_at, INTERVAL 6 HOUR)) AS bst_date,
+         (${MODE_SQL}) AS mode_eff,
+         COUNT(*) AS cnt,
+         SUM(${DURATION_SQL}) AS play_sec
+       FROM matches
+       WHERE created_at >= (NOW() - INTERVAL 8 DAY)
+       GROUP BY bst_date, mode_eff`
+    );
+    for (const r of dailyMatchRows) {
+      const ds =
+        r.bst_date instanceof Date
+          ? r.bst_date.toISOString().slice(0, 10)
+          : String(r.bst_date).slice(0, 10);
+      const dBucket = dailyMap.get(ds);
+      if (!dBucket) continue;
+      const modeRaw = String(r.mode_eff || "queue");
+      const cnt = Number(r.cnt ?? 0);
+      const playSec = Number(r.play_sec ?? 0);
+      dBucket.matches += cnt;
+      dBucket.playSeconds += playSec;
+      if (modeRaw === "friend") dBucket.friendMatches += cnt;
+      else if (modeRaw === "queue") dBucket.queueMatches += cnt;
+      else dBucket.aiMatches += cnt;
+    }
+
+    // 4f. Per-district match stats (2 queries, <= 64 rows each)
+    const [[districtPlayerRows], [districtOppRows]] = await Promise.all([
+      pool.query<RowDataPacket[]>(
+        `SELECT
+           player_zilla_id AS zid,
+           SUM(${DURATION_SQL}) AS play_sec,
+           SUM(CASE WHEN is_ai = 1 THEN 1 ELSE 0 END) AS ai_games,
+           SUM(CASE WHEN is_ai = 0 THEN 1 ELSE 0 END) AS human_games
+         FROM matches
+         GROUP BY player_zilla_id`
+      ),
+      pool.query<RowDataPacket[]>(
+        `SELECT
+           opponent_zilla_id AS zid,
+           SUM(${DURATION_SQL}) AS play_sec,
+           COUNT(*) AS human_games
+         FROM matches
+         WHERE is_ai = 0
+           AND opponent_zilla_id IS NOT NULL
+           AND opponent_zilla_id <> ''
+           AND opponent_zilla_id <> player_zilla_id
+         GROUP BY opponent_zilla_id`
+      ),
+    ]);
+    for (const r of districtPlayerRows) {
+      const zid = String(r.zid || "");
+      if (!DISTRICT_MAP[zid]) continue;
+      const ds = districtMatchStats.get(zid) ?? { playSeconds: 0, humanGames: 0, aiGames: 0 };
+      ds.playSeconds += Number(r.play_sec ?? 0);
+      ds.aiGames += Number(r.ai_games ?? 0);
+      ds.humanGames += Number(r.human_games ?? 0);
+      districtMatchStats.set(zid, ds);
+    }
+    for (const r of districtOppRows) {
+      const zid = String(r.zid || "");
+      if (!DISTRICT_MAP[zid]) continue;
+      const ds = districtMatchStats.get(zid) ?? { playSeconds: 0, humanGames: 0, aiGames: 0 };
+      ds.playSeconds += Number(r.play_sec ?? 0);
+      ds.humanGames += Number(r.human_games ?? 0);
+      districtMatchStats.set(zid, ds);
+    }
+
+    // 4g. Bounded recent match slices
     type FormattedMatch = {
       id: number;
       roomId: string | null;
@@ -343,14 +581,7 @@ async function handleGet() {
       zillaDelta: number;
       createdAt: string;
     };
-    const recentMatchesList: FormattedMatch[] = [];
-    const recentFriendMatchesList: FormattedMatch[] = [];
-    const recentQueueMatchesList: FormattedMatch[] = [];
-
-    for (const m of matchRows) {
-      const created = new Date(m.created_at);
-      const parts = getDhakaParts(created);
-      const isToday = parts.dateStr === todayBst;
+    const formatMatchRow = (m: RowDataPacket): FormattedMatch => {
       const isAI = Number(m.is_ai) === 1;
       const rawRoomId = m.room_id ? String(m.room_id).trim().toUpperCase() : "";
       const rawMode = typeof m.match_mode === "string" ? m.match_mode : "";
@@ -363,192 +594,92 @@ async function handleGet() {
             : rawRoomId.startsWith("FRIEND-") || rawRoomId.length === 6
               ? "friend"
               : "queue";
+      const oppZillaId = String(m.opponent_zilla_id || "");
+      const opponentZilla =
+        isAI || !DISTRICT_MAP[oppZillaId] ? null : DISTRICT_MAP[oppZillaId].name;
+      return {
+        id: Number(m.id),
+        roomId: rawRoomId || null,
+        matchMode,
+        playerName: String(m.player_name),
+        playerZilla: getDistrictById(String(m.player_zilla_id)).name,
+        opponentName: String(m.opponent_name || ""),
+        opponentZilla,
+        isAI,
+        timeControl: String(m.time_control),
+        outcome: String(m.outcome),
+        reason: String(m.reason || ""),
+        movesCount: Math.max(0, Number(m.moves_count ?? 0)),
+        personalDelta: Number(m.personal_delta ?? 0),
+        zillaDelta: Number(m.zilla_delta ?? 0),
+        createdAt: new Date(m.created_at).toISOString(),
+      };
+    };
 
-      const pId = String(m.player_id || "");
-      const oppNameRaw = String(m.opponent_name || "");
-      const oppKey = !isAI
-        ? (m.opponent_id
-            ? String(m.opponent_id)
-            : usernameToPlayerId.get(oppNameRaw.trim().toLowerCase()) || `name:${oppNameRaw.trim().toLowerCase()}`)
-        : "";
-      const resolvedOppPlayerId = !isAI
-        ? (m.opponent_id
-            ? String(m.opponent_id)
-            : usernameToPlayerId.get(oppNameRaw.trim().toLowerCase()) || "")
-        : "";
+    const RECENT_COLS = `id, room_id, player_name, player_zilla_id, opponent_name, opponent_zilla_id,
+      is_ai, match_mode, time_control, outcome, reason, moves_count, personal_delta, zilla_delta, created_at`;
+    const [[recentGeneralRows], [recentFriendRows], [recentQueueRows]] = await Promise.all([
+      pool.query<RowDataPacket[]>(`SELECT ${RECENT_COLS} FROM matches ORDER BY id DESC LIMIT 100`),
+      pool.query<RowDataPacket[]>(
+        `SELECT ${RECENT_COLS} FROM matches WHERE (${MODE_SQL}) = 'friend' ORDER BY id DESC LIMIT 50`
+      ),
+      pool.query<RowDataPacket[]>(
+        `SELECT ${RECENT_COLS} FROM matches WHERE (${MODE_SQL}) = 'queue' ORDER BY id DESC LIMIT 50`
+      ),
+    ]);
+    const recentMatchesList = recentGeneralRows.map(formatMatchRow);
+    const recentFriendMatchesList = recentFriendRows.map(formatMatchRow);
+    const recentQueueMatchesList = recentQueueRows.map(formatMatchRow);
 
-      const tc = normalizeTimeControl(m.time_control);
-      const moves = Math.max(0, Number(m.moves_count ?? 0));
-      const reason = String(m.reason || "");
-      const lowerReason = reason.toLowerCase();
-      const durationSec = estimateMatchDurationSec(tc, moves, reason);
-
-      if (isToday) {
-        matchesToday += 1;
-        todayPlaySeconds += durationSec;
+    // 4h. Per-mode counts ONLY for the displayed topPlayers (10) + recent users (200) IDs
+    const playerModeCounts = new Map<
+      string,
+      { friendGames: number; randomHumanGames: number; aiGames: number }
+    >();
+    const addPlayerModeCount = (pid: string, modeRaw: string, cnt: number) => {
+      if (!pid || cnt <= 0) return;
+      const cur = playerModeCounts.get(pid) ?? { friendGames: 0, randomHumanGames: 0, aiGames: 0 };
+      if (modeRaw === "friend") cur.friendGames += cnt;
+      else if (modeRaw === "queue") cur.randomHumanGames += cnt;
+      else cur.aiGames += cnt;
+      playerModeCounts.set(pid, cur);
+    };
+    const displayIds = Array.from(
+      new Set([
+        ...topPlayerRows.map((p) => String(p.id)).filter(Boolean),
+        ...playerRows.map((p) => String(p.id)).filter(Boolean),
+      ])
+    );
+    if (displayIds.length > 0) {
+      const idPh = displayIds.map(() => "?").join(",");
+      const [[pModeRows], [oModeRows]] = await Promise.all([
+        pool.query<RowDataPacket[]>(
+          `SELECT player_id AS pid, (${MODE_SQL}) AS mode_eff, COUNT(*) AS cnt
+           FROM matches
+           WHERE player_id IN (${idPh})
+           GROUP BY player_id, mode_eff`,
+          displayIds
+        ),
+        pool.query<RowDataPacket[]>(
+          `SELECT opponent_id AS pid, (${MODE_SQL}) AS mode_eff, COUNT(*) AS cnt
+           FROM matches
+           WHERE is_ai = 0
+             AND opponent_id IN (${idPh})
+             AND opponent_id <> player_id
+           GROUP BY opponent_id, mode_eff`,
+          displayIds
+        ),
+      ]);
+      for (const r of pModeRows) {
+        addPlayerModeCount(String(r.pid || ""), String(r.mode_eff || "queue"), Number(r.cnt ?? 0));
       }
-      totalPlaySeconds += durationSec;
-      totalMoves += moves;
-
-      // Time control bucket
-      const tb = tcBuckets[tc];
-      tb.matches += 1;
-      if (isToday) tb.matchesToday += 1;
-      if (matchMode === "ai") tb.aiMatches += 1;
-      else if (matchMode === "friend") {
-        tb.humanMatches += 1;
-        tb.friendMatches += 1;
-      } else {
-        tb.humanMatches += 1;
-        tb.queueMatches += 1;
-      }
-      tb.playSeconds += durationSec;
-      tb.movesSum += moves;
-
-      // Outcome classification
-      let outcomeKey: keyof OutcomeCounters = "other";
-      if (m.outcome === "draw") outcomeKey = "draw";
-      else if (lowerReason.includes("checkmate")) outcomeKey = "checkmate";
-      else if (lowerReason.includes("resign")) outcomeKey = "resign";
-      else if (lowerReason.includes("timeout") || lowerReason.includes("flag")) outcomeKey = "timeout";
-      outcomes[outcomeKey] += 1;
-      outcomeMoves[outcomeKey] += moves;
-
-      // Per-mode stats & unique player sets
-      if (matchMode === "ai") {
-        aiMatches += 1;
-        if (isToday) aiMatchesToday += 1;
-        aiPlaySeconds += durationSec;
-        aiMovesSum += moves;
-        aiOutcomes[outcomeKey] += 1;
-        if (m.outcome === "win") aiHumanWins += 1;
-        else if (m.outcome === "loss") aiHumanLosses += 1;
-        else aiHumanDraws += 1;
-        if (pId) {
-          aiPlayers.add(pId);
-          randomAllPlayers.add(pId);
-          addPlayerModeCount(pId, "ai");
-        }
-      } else {
-        humanMatches += 1;
-        if (isToday) humanMatchesToday += 1;
-        humanPlaySeconds += durationSec;
-        humanMovesSum += moves;
-        humanOutcomes[outcomeKey] += 1;
-
-        if (matchMode === "friend") {
-          friendMatches += 1;
-          if (isToday) friendMatchesToday += 1;
-          friendPlaySeconds += durationSec;
-          friendMovesSum += moves;
-          friendOutcomes[outcomeKey] += 1;
-          if (pId) {
-            friendPlayers.add(pId);
-            addPlayerModeCount(pId, "friend");
-          }
-          if (oppKey) friendPlayers.add(oppKey);
-          if (resolvedOppPlayerId && resolvedOppPlayerId !== pId) {
-            addPlayerModeCount(resolvedOppPlayerId, "friend");
-          }
-        } else {
-          queueMatches += 1;
-          if (isToday) queueMatchesToday += 1;
-          queuePlaySeconds += durationSec;
-          queueMovesSum += moves;
-          queueOutcomes[outcomeKey] += 1;
-          if (pId) {
-            queuePlayers.add(pId);
-            randomAllPlayers.add(pId);
-            addPlayerModeCount(pId, "queue");
-          }
-          if (oppKey) {
-            queuePlayers.add(oppKey);
-            randomAllPlayers.add(oppKey);
-          }
-          if (resolvedOppPlayerId && resolvedOppPlayerId !== pId) {
-            addPlayerModeCount(resolvedOppPlayerId, "queue");
-          }
-        }
-      }
-
-      // Timing buckets
-      hourly[parts.hour].matches += 1;
-      hourly[parts.hour].playSeconds += durationSec;
-      if (matchMode === "ai") hourly[parts.hour].aiMatches += 1;
-      else if (matchMode === "friend") {
-        hourly[parts.hour].humanMatches += 1;
-        hourly[parts.hour].friendMatches += 1;
-      } else {
-        hourly[parts.hour].humanMatches += 1;
-        hourly[parts.hour].queueMatches += 1;
-      }
-
-      const tod = timeOfDay[getTimeOfDayBucketIdx(parts.hour)];
-      tod.matches += 1;
-      tod.playSeconds += durationSec;
-
-      weekday[parts.dayIdx].matches += 1;
-      weekday[parts.dayIdx].playSeconds += durationSec;
-
-      const dBucket = dailyMap.get(parts.dateStr);
-      if (dBucket) {
-        dBucket.matches += 1;
-        dBucket.playSeconds += durationSec;
-        if (matchMode === "friend") dBucket.friendMatches += 1;
-        else if (matchMode === "queue") dBucket.queueMatches += 1;
-        else dBucket.aiMatches += 1;
-      }
-
-      // Collect recent match slices
-      const needGeneral = recentMatchesList.length < 100;
-      const needFriend = matchMode === "friend" && recentFriendMatchesList.length < 50;
-      const needQueue = matchMode === "queue" && recentQueueMatchesList.length < 50;
-      if (needGeneral || needFriend || needQueue) {
-        const oppZillaId = String(m.opponent_zilla_id || "");
-        const opponentZilla = isAI || !DISTRICT_MAP[oppZillaId] ? null : DISTRICT_MAP[oppZillaId].name;
-        const formatted: FormattedMatch = {
-          id: Number(m.id),
-          roomId: rawRoomId || null,
-          matchMode,
-          playerName: String(m.player_name),
-          playerZilla: getDistrictById(String(m.player_zilla_id)).name,
-          opponentName: oppNameRaw,
-          opponentZilla,
-          isAI,
-          timeControl: String(m.time_control),
-          outcome: String(m.outcome),
-          reason,
-          movesCount: moves,
-          personalDelta: Number(m.personal_delta ?? 0),
-          zillaDelta: Number(m.zilla_delta ?? 0),
-          createdAt: created.toISOString(),
-        };
-        if (needGeneral) recentMatchesList.push(formatted);
-        if (needFriend) recentFriendMatchesList.push(formatted);
-        if (needQueue) recentQueueMatchesList.push(formatted);
-      }
-
-      // Per-district playtime & PvP/AI game counts
-      const pZid = String(m.player_zilla_id || "");
-      if (DISTRICT_MAP[pZid]) {
-        const ds = districtMatchStats.get(pZid) ?? { playSeconds: 0, humanGames: 0, aiGames: 0 };
-        ds.playSeconds += durationSec;
-        if (isAI) ds.aiGames += 1;
-        else ds.humanGames += 1;
-        districtMatchStats.set(pZid, ds);
-      }
-      const oZid = String(m.opponent_zilla_id || "");
-      if (!isAI && DISTRICT_MAP[oZid] && oZid !== pZid) {
-        const ods = districtMatchStats.get(oZid) ?? { playSeconds: 0, humanGames: 0, aiGames: 0 };
-        ods.playSeconds += durationSec;
-        ods.humanGames += 1;
-        districtMatchStats.set(oZid, ods);
+      for (const r of oModeRows) {
+        addPlayerModeCount(String(r.pid || ""), String(r.mode_eff || "queue"), Number(r.cnt ?? 0));
       }
     }
 
-    const totalMatches = matchRows.length;
-    const bulletMatches = tcBuckets["1+0"].matches;
-    const blitzMatches = tcBuckets["3+0"].matches + tcBuckets["5+0"].matches;
+    const bulletMatches = tcBuckets["1+0"].matches + tcBuckets["2+1"].matches;
+    const blitzMatches = tcBuckets["3+0"].matches + tcBuckets["3+2"].matches + tcBuckets["5+0"].matches;
     const rapidMatches = tcBuckets["10+0"].matches;
 
     const byTimeControl = Object.fromEntries(
@@ -774,7 +905,7 @@ async function handleGet() {
         friend: {
           matches: friendMatches,
           matchesToday: friendMatchesToday,
-          uniquePlayers: friendPlayers.size,
+          uniquePlayers: friendUniquePlayers,
           playSeconds: friendPlaySeconds,
           avgMoves: friendMatches > 0 ? Math.round((friendMovesSum / friendMatches) * 10) / 10 : 0,
           sharePct: pct(friendMatches, totalMatches),
@@ -793,7 +924,7 @@ async function handleGet() {
         randomHuman: {
           matches: queueMatches,
           matchesToday: queueMatchesToday,
-          uniquePlayers: queuePlayers.size,
+          uniquePlayers: queueUniquePlayers,
           playSeconds: queuePlaySeconds,
           avgMoves: queueMatches > 0 ? Math.round((queueMovesSum / queueMatches) * 10) / 10 : 0,
           sharePct: pct(queueMatches, totalMatches),
@@ -804,7 +935,7 @@ async function handleGet() {
         ai: {
           matches: aiMatches,
           matchesToday: aiMatchesToday,
-          uniquePlayers: aiPlayers.size,
+          uniquePlayers: aiUniquePlayers,
           playSeconds: aiPlaySeconds,
           avgMoves: aiMatches > 0 ? Math.round((aiMovesSum / aiMatches) * 10) / 10 : 0,
           sharePct: pct(aiMatches, totalMatches),
@@ -818,7 +949,7 @@ async function handleGet() {
         randomTotal: {
           matches: queueMatches + aiMatches,
           matchesToday: queueMatchesToday + aiMatchesToday,
-          uniquePlayers: randomAllPlayers.size,
+          uniquePlayers: randomTotalUniquePlayers,
           playSeconds: queuePlaySeconds + aiPlaySeconds,
           sharePct: pct(queueMatches + aiMatches, totalMatches),
         },

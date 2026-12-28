@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { type RowDataPacket } from "mysql2/promise";
 import { DISTRICTS, DISTRICT_MAP } from "@/data/districts";
-import { getSessionFromCookies, mapPlayerRowToProfile } from "@/lib/auth";
+import {
+  mapPlayerRowToProfile,
+  resolveAuthenticatedPlayer,
+  setGuestSessionCookie,
+  VALID_GUEST_ID_RE,
+} from "@/lib/auth";
 import { getServerBuildId } from "@/lib/buildId";
 import { QUEUE_WINDOW_MAX_SEC } from "@/lib/elo";
 import {
@@ -90,12 +95,9 @@ export async function GET(req: NextRequest) {
       );
 
       const activeByZilla: Record<string, number> = {};
-      const aiPlayingByTc: Record<TimeControlId, number> = {
-        "1+0": 0,
-        "3+0": 0,
-        "5+0": 0,
-        "10+0": 0,
-      };
+      const aiPlayingByTc = Object.fromEntries(
+        TIME_CONTROL_IDS.map((tc) => [tc, 0])
+      ) as Record<TimeControlId, number>;
       let totalOnline = 0;
       for (const r of sessionRows) {
         const zillaId = String(r.zilla_id);
@@ -191,17 +193,18 @@ export async function GET(req: NextRequest) {
 
     const { standings, ticker, onlineCount, totalMatches, playingByTc, waitingRooms } = shared;
 
-    // Prefer authenticated user session cookie over guest localStorage playerId
-    const userSession = await getSessionFromCookies(pool, "user");
+    // Prefer authenticated user session cookie, then verified guest cookie, then legacy localStorage guest ID
+    const auth = await resolveAuthenticatedPlayer(pool);
     let effectivePlayerId: string | null = null;
     let profile = null;
+    let upgradeGuestCookieId: string | null = null;
 
-    if (userSession?.playerId) {
+    if (auth.isAuthenticatedUser && auth.playerId) {
       const [pRows] = await pool.query<DbPlayerRow[]>(
         `SELECT id, nickname, email, is_registered, zilla_id, zilla_changes_used, personal_elo, ai_rating, win_streak,
                 best_streak, today_zilla_elo, today_date, wins, losses, draws, preferred_tc, feedback_prompt_seen
          FROM players WHERE id = ? LIMIT 1`,
-        [userSession.playerId]
+        [auth.playerId]
       );
       if (pRows.length > 0) {
         const p = pRows[0];
@@ -209,19 +212,32 @@ export async function GET(req: NextRequest) {
         const validZilla = DISTRICT_MAP[p.zilla_id] ? p.zilla_id : "dhaka";
         profile = mapPlayerRowToProfile(p, today, validZilla);
       }
-    }
-
-    if (!profile && queryPlayerId) {
+    } else if (auth.hasVerifiedGuestCookie && auth.playerId) {
+      const [pRows] = await pool.query<DbPlayerRow[]>(
+        `SELECT id, nickname, email, is_registered, zilla_id, zilla_changes_used, personal_elo, ai_rating, win_streak,
+                best_streak, today_zilla_elo, today_date, wins, losses, draws, preferred_tc, feedback_prompt_seen
+         FROM players WHERE id = ? LIMIT 1`,
+        [auth.playerId]
+      );
+      // Only return unauthenticated profile if it is a guest (never leak registered profile via guest cookie)
+      if (pRows.length > 0 && Number(pRows[0].is_registered ?? 0) === 0) {
+        const p = pRows[0];
+        effectivePlayerId = String(p.id);
+        const validZilla = DISTRICT_MAP[p.zilla_id] ? p.zilla_id : "dhaka";
+        profile = mapPlayerRowToProfile(p, today, validZilla);
+      }
+    } else if (queryPlayerId && VALID_GUEST_ID_RE.test(queryPlayerId)) {
       const [pRows] = await pool.query<DbPlayerRow[]>(
         `SELECT id, nickname, email, is_registered, zilla_id, zilla_changes_used, personal_elo, ai_rating, win_streak,
                 best_streak, today_zilla_elo, today_date, wins, losses, draws, preferred_tc, feedback_prompt_seen
          FROM players WHERE id = ? LIMIT 1`,
         [queryPlayerId]
       );
-      // Only return unauthenticated profile if it is a guest (never leak registered profile without session cookie)
+      // Only return unauthenticated profile if it is a guest and transparently issue a signed guest cookie
       if (pRows.length > 0 && Number(pRows[0].is_registered ?? 0) === 0) {
         const p = pRows[0];
         effectivePlayerId = String(p.id);
+        upgradeGuestCookieId = effectivePlayerId;
         const validZilla = DISTRICT_MAP[p.zilla_id] ? p.zilla_id : "dhaka";
         profile = mapPlayerRowToProfile(p, today, validZilla);
       }
@@ -229,7 +245,7 @@ export async function GET(req: NextRequest) {
 
     // Build rival-only waiting counts per viewer (exclude own room and same-Zilla rooms)
     const viewerZillaId = profile?.zillaId || (DISTRICT_MAP[queryZillaRaw] ? queryZillaRaw : null);
-    const viewerPlayerId = effectivePlayerId || queryPlayerId;
+    const viewerPlayerId = effectivePlayerId || auth.playerId || queryPlayerId;
     const queueActivity = Object.fromEntries(
       TIME_CONTROL_IDS.map((tc) => [tc, { waiting: 0, playing: playingByTc[tc] ?? 0 }])
     ) as Record<TimeControlId, { waiting: number; playing: number }>;
@@ -239,7 +255,7 @@ export async function GET(req: NextRequest) {
       queueActivity[r.tc].waiting += 1;
     }
 
-    return NextResponse.json(
+    const res = NextResponse.json(
       {
         dbConnected: true,
         dbConfigured: true,
@@ -254,6 +270,10 @@ export async function GET(req: NextRequest) {
       },
       { headers: { "Cache-Control": "no-store" } }
     );
+    if (upgradeGuestCookieId) {
+      setGuestSessionCookie(res, upgradeGuestCookieId);
+    }
+    return res;
   } catch (err) {
     console.error("[/api/state] DB error:", err);
     return NextResponse.json(

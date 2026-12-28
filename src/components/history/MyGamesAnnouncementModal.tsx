@@ -159,6 +159,9 @@ export function MyGamesAnnouncementModal({
         e.preventDefault();
         onClose();
       }}
+      onClose={() => {
+        if (open) onClose();
+      }}
       className="w-[min(450px,calc(100vw-1.25rem))] rounded-[20px] p-0 overflow-visible bg-transparent"
     >
       <div className="relative rounded-[20px] bg-[#14171D] text-white border border-[#34D399]/35 shadow-[0_28px_80px_rgba(0,0,0,0.88),0_0_52px_rgba(52,211,153,0.14)] overflow-hidden">

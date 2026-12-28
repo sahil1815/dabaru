@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { DISTRICT_MAP } from "@/data/districts";
 import {
+  clearGuestSessionCookie,
   createAuthSession,
   DUMMY_SCRYPT_HASH,
   mapPlayerRowToProfile,
@@ -105,6 +106,7 @@ async function handlePost(req: NextRequest) {
       profile: mapPlayerRowToProfile(p, today, validZilla),
     });
     setSessionCookie(res, "user", token, maxAgeSec);
+    clearGuestSessionCookie(res);
     return res;
   } catch (err) {
     console.error("[/api/auth/login] error:", err);

@@ -35,9 +35,9 @@ export function getServerBuildId(): string {
       return cachedBuildId;
     }
   } catch {
-    // Fall through to per-process boot token
+    // Fall through to static production identifier
   }
 
-  cachedBuildId = `boot-${process.pid}-${Date.now().toString(36)}`;
+  cachedBuildId = "production";
   return cachedBuildId;
 }

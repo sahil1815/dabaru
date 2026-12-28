@@ -229,12 +229,12 @@ export function FeedbackResolvedModal({
             <span>Update from Dabaru Team</span>
           </div>
 
-          <h1
+          <h2
             id="resolved-feedback-title"
             className="font-display text-xl sm:text-[22px] font-bold text-white tracking-tight leading-tight px-4"
           >
             {getHeading(items)}
-          </h1>
+          </h2>
 
           <p className="text-xs text-[#94A0AD] leading-relaxed max-w-[340px] mx-auto">
             Thank you for helping sharpen Dabaru for all 64 Zillas —{" "}

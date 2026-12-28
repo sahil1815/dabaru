@@ -191,8 +191,14 @@ export async function GET(req: NextRequest) {
           : new Date(r.created_at).toISOString();
 
       const rawMode = String(r.match_mode || "");
-      const matchMode: "ai" | "queue" | "friend" =
-        rawMode === "friend" ? "friend" : rawMode === "queue" ? "queue" : "ai";
+      const isAI = Number(r.is_ai) === 1;
+      const matchMode: "ai" | "queue" | "friend" = isAI
+        ? "ai"
+        : rawMode === "friend"
+          ? "friend"
+          : rawMode === "queue"
+            ? "queue"
+            : "queue";
 
       return {
         id: Number(r.id),

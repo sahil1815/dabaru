@@ -24,7 +24,9 @@ export interface PacingInput {
 
 const TC_FACTOR: Record<TimeControlId, number> = {
   "1+0": 0.88,
+  "2+1": 0.96,
   "3+0": 1.15,
+  "3+2": 1.24,
   "5+0": 1.38,
   "10+0": 1.65,
 };
@@ -37,14 +39,18 @@ const PACE_FACTOR: Record<AiPaceMode, number> = {
 
 const NORMAL_MAX_MS: Record<TimeControlId, number> = {
   "1+0": 1150,
+  "2+1": 1300,
   "3+0": 1650,
+  "3+2": 1850,
   "5+0": 2200,
   "10+0": 2800,
 };
 
 const SLOW_MAX_MS: Record<TimeControlId, number> = {
   "1+0": 1500,
+  "2+1": 1800,
   "3+0": 2500,
+  "3+2": 2700,
   "5+0": 3200,
   "10+0": 3800,
 };

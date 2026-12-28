@@ -61,6 +61,10 @@ function buildPgnResult(outcome: MatchOutcome, playerColor: Color): string {
   return playerColor === "w" ? "0-1" : "1-0";
 }
 
+function escapePgnTagValue(value: string): string {
+  return value.replace(/[\r\n]+/g, " ").replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+}
+
 function buildPgnText(match: HistoryMatchItem, playedSan: string[]): string {
   const whiteName = match.playerColor === "w" ? match.playerName : match.opponentName;
   const blackName = match.playerColor === "b" ? match.playerName : match.opponentName;
@@ -71,12 +75,12 @@ function buildPgnText(match: HistoryMatchItem, playedSan: string[]): string {
   const headers = [
     `[Event "Dabaru 64-Zilla Chess"]`,
     `[Site "dabaru.xyz"]`,
-    `[Date "${formatPgnDate(match.createdAt)}"]`,
-    `[White "${whiteName}"]`,
-    `[Black "${blackName}"]`,
+    `[Date "${escapePgnTagValue(formatPgnDate(match.createdAt))}"]`,
+    `[White "${escapePgnTagValue(whiteName)}"]`,
+    `[Black "${escapePgnTagValue(blackName)}"]`,
     whiteElo !== null ? `[WhiteElo "${whiteElo}"]` : null,
     blackElo !== null ? `[BlackElo "${blackElo}"]` : null,
-    `[TimeControl "${match.timeControl}"]`,
+    `[TimeControl "${escapePgnTagValue(match.timeControl)}"]`,
     `[Result "${result}"]`,
   ].filter(Boolean);
 
@@ -120,14 +124,13 @@ export function reconstructGameFromMatch(match: HistoryMatchItem): Reconstructed
     }
   }
 
+  const cleanTokens = match.movesSan.map((raw) => raw.trim()).filter(Boolean);
   const chess = new Chess();
   const fenHistory: string[] = [START_FEN];
   const movesSan: string[] = [];
   const lastMovesHistory: Array<MoveMeta | null> = [null];
 
-  for (const rawSan of match.movesSan) {
-    const san = rawSan.trim();
-    if (!san) continue;
+  for (const san of cleanTokens) {
     try {
       const moved = chess.move(san);
       if (!moved) break;
@@ -145,7 +148,14 @@ export function reconstructGameFromMatch(match: HistoryMatchItem): Reconstructed
   }
 
   if (movesSan.length === 0) {
-    const safeFen = match.finalFen && match.finalFen.trim().length > 10 ? match.finalFen : START_FEN;
+    const rawFen = match.finalFen && match.finalFen.trim().length > 10 ? match.finalFen : START_FEN;
+    let safeFen = START_FEN;
+    try {
+      new Chess(rawFen);
+      safeFen = rawFen;
+    } catch {
+      safeFen = START_FEN;
+    }
     return {
       fenHistory: [safeFen],
       movesSan: [],
@@ -159,7 +169,7 @@ export function reconstructGameFromMatch(match: HistoryMatchItem): Reconstructed
     fenHistory,
     movesSan,
     lastMovesHistory,
-    hasFullReplay: true,
+    hasFullReplay: movesSan.length === cleanTokens.length,
     pgn: buildPgnText(match, movesSan),
   };
 }

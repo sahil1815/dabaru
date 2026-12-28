@@ -13,28 +13,42 @@ const VALID_PID_RE = /^[a-zA-Z0-9_-]{6,64}$/;
  * privacy-safe URL-hash guest ID handoff so guests keep their username, Zilla, ELO, and streak.
  */
 export function DomainRedirectGuard({ children }: { children: React.ReactNode }) {
+  const [isTargetOrigin, setIsTargetOrigin] = useState(false);
   const [targetUrl, setTargetUrl] = useState<string>(REDIRECT_BASE);
 
-  // If already on the target origin or redirect is disabled, render normally.
+  // If redirect is disabled, render normally.
   if (!REDIRECT_BASE) {
     return <>{children}</>;
   }
 
-  if (typeof window !== "undefined" && window.location.origin === REDIRECT_BASE) {
+  if (isTargetOrigin) {
     return <>{children}</>;
   }
 
-  return <RedirectSplash targetUrl={targetUrl} onComputedUrl={setTargetUrl} />;
+  return (
+    <RedirectSplash
+      targetUrl={targetUrl}
+      onComputedUrl={setTargetUrl}
+      onIsTargetOrigin={() => setIsTargetOrigin(true)}
+    />
+  );
 }
 
 function RedirectSplash({
   targetUrl,
   onComputedUrl,
+  onIsTargetOrigin,
 }: {
   targetUrl: string;
   onComputedUrl: (url: string) => void;
+  onIsTargetOrigin: () => void;
 }) {
   useEffect(() => {
+    if (window.location.origin === REDIRECT_BASE) {
+      onIsTargetOrigin();
+      return;
+    }
+
     const { pathname, search, hash } = window.location;
     let finalHash = hash;
 
@@ -52,7 +66,7 @@ function RedirectSplash({
     const dest = `${REDIRECT_BASE}${pathname}${search}${finalHash}`;
     onComputedUrl(dest);
     window.location.replace(dest);
-  }, [onComputedUrl]);
+  }, [onComputedUrl, onIsTargetOrigin]);
 
   return (
     <div className="min-h-dvh bg-[#302E2B] text-white flex flex-col items-center justify-center p-6 text-center">

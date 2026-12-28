@@ -57,6 +57,7 @@ export interface ActivityMeta {
 
 export interface AuthActionResult {
   ok: boolean;
+  nickname?: string;
   error?: string;
   suggestion?: string;
   code?: string;
@@ -206,12 +207,9 @@ export interface QueueTcActivity {
 export type QueueActivityMap = Record<TimeControlId, QueueTcActivity>;
 
 function buildEmptyQueueActivity(): QueueActivityMap {
-  return {
-    "1+0": { waiting: 0, playing: 0 },
-    "3+0": { waiting: 0, playing: 0 },
-    "5+0": { waiting: 0, playing: 0 },
-    "10+0": { waiting: 0, playing: 0 },
-  };
+  return Object.fromEntries(
+    TIME_CONTROL_IDS.map((tc) => [tc, { waiting: 0, playing: 0 }])
+  ) as QueueActivityMap;
 }
 
 interface DabaruContextValue {
@@ -385,7 +383,7 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
             setProfile(data.profile);
             persistProfile(data.profile);
           }
-          return { ok: true };
+          return { ok: true, nickname: data.profile?.nickname ?? next.nickname };
         }
       } catch {
         // retry after brief backoff on transient network error
@@ -513,24 +511,17 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
       }
       if (data.queueActivity) {
         const qa = data.queueActivity;
-        setQueueActivity({
-          "1+0": {
-            waiting: Number(qa["1+0"]?.waiting ?? 0),
-            playing: Number(qa["1+0"]?.playing ?? 0),
-          },
-          "3+0": {
-            waiting: Number(qa["3+0"]?.waiting ?? 0),
-            playing: Number(qa["3+0"]?.playing ?? 0),
-          },
-          "5+0": {
-            waiting: Number(qa["5+0"]?.waiting ?? 0),
-            playing: Number(qa["5+0"]?.playing ?? 0),
-          },
-          "10+0": {
-            waiting: Number(qa["10+0"]?.waiting ?? 0),
-            playing: Number(qa["10+0"]?.playing ?? 0),
-          },
-        });
+        setQueueActivity(
+          Object.fromEntries(
+            TIME_CONTROL_IDS.map((tc) => [
+              tc,
+              {
+                waiting: Number(qa[tc]?.waiting ?? 0),
+                playing: Number(qa[tc]?.playing ?? 0),
+              },
+            ])
+          ) as QueueActivityMap
+        );
       }
 
       // Only apply server profile if no newer local profile/match mutation occurred mid-flight
@@ -789,17 +780,16 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
   const updateProfile = useCallback(
     (patch: Partial<PlayerProfile>) => {
       mutationSeqRef.current += 1;
-      setProfile((prev) => {
-        // NEVER allow changing zillaId once the player is onboarded
-        const safePatch = prev.onboarded ? { ...patch, zillaId: prev.zillaId } : patch;
-        const next = { ...prev, ...safePatch };
-        profileRef.current = next;
-        persistProfile(next);
-        if (next.onboarded && (safePatch.nickname || safePatch.preferredTimeControl)) {
-          syncProfileToDb(next);
-        }
-        return next;
-      });
+      const prev = profileRef.current;
+      // NEVER allow changing zillaId once the player is onboarded
+      const safePatch = prev.onboarded ? { ...patch, zillaId: prev.zillaId } : patch;
+      const next = { ...prev, ...safePatch };
+      profileRef.current = next;
+      setProfile(next);
+      persistProfile(next);
+      if (next.onboarded && (safePatch.nickname || safePatch.preferredTimeControl)) {
+        void syncProfileToDb(next);
+      }
     },
     [persistProfile, syncProfileToDb]
   );
@@ -843,12 +833,12 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
           persistProfile(candidate);
           autoHealedProfileRef.current = false;
           sendHeartbeat(sessionIdRef.current, district.id);
-          return { ok: true };
+          return { ok: true, nickname: candidate.nickname };
         }
         return result;
       }
       sendHeartbeat(sessionIdRef.current, district.id);
-      return result;
+      return { ...result, nickname: result.nickname || profileRef.current.nickname };
     },
     [persistProfile, syncProfileToDb, sendHeartbeat, fetchServerState]
   );
@@ -1088,7 +1078,11 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
               playerZillaBefore.elo,
               oppZillaBefore ? oppZillaBefore.elo : opponentElo,
               outcome,
-              nextStreak
+              nextStreak,
+              {
+                isAI: isAIMatch,
+                aiRating: isAIMatch ? opponentElo : undefined,
+              }
             );
         const oppZillaDelta = isSameZillaMatch
           ? 0

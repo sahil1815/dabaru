@@ -169,10 +169,12 @@ export function calculatePersonalEloDeltaForMatch(
     if (outcome === "loss") return Math.max(-16, Math.min(-4, base));
     return Math.max(-5, Math.min(5, base));
   }
-  // Balanced personal ELO feedback for ladder AI games (no harsh +5 / -20 swings)
+  // Balanced personal ELO feedback for ladder AI games with anti-bot-farming caps
   if (outcome === "win") {
+    if (playerElo >= opponentElo + 400) return 0;
+    if (playerElo >= opponentElo + 250) return 1;
     const scaled = Math.round(10 + Math.max(0, opponentElo - 350) / 250);
-    return Math.max(10, Math.min(18, Math.max(scaled, base)));
+    return Math.max(2, Math.min(18, Math.max(scaled, base)));
   }
   if (outcome === "loss") {
     const scaledLoss = Math.round(12 - Math.max(0, opponentElo - 350) / 350);
@@ -181,22 +183,33 @@ export function calculatePersonalEloDeltaForMatch(
   return Math.max(-2, Math.min(2, base));
 }
 
-// Zilla war impact — slightly amplified so every win visibly pushes the player's district up
+export interface ZillaEloOptions {
+  isAI?: boolean;
+  aiRating?: number;
+}
+
+// Zilla war impact — symmetric balanced K-factor, human-only streak bonus, halved gain vs low-rated AI
 export function calculateZillaEloDelta(
   playerZillaElo: number,
   rivalZillaElo: number,
   outcome: MatchOutcome,
-  winStreak = 0
+  winStreak = 0,
+  options?: ZillaEloOptions
 ): number {
   const expected = 1 / (1 + Math.pow(10, (rivalZillaElo - playerZillaElo) / 400));
   if (outcome === "win") {
-    const base = Math.round(18 * (1 - expected));
-    const streakBonus = winStreak >= 3 ? Math.min(4, winStreak - 1) : 0;
-    return Math.max(8, Math.min(20, base + 4 + streakBonus));
+    const base = Math.max(6, Math.min(16, Math.round(22 * (1 - expected))));
+    const streakBonus =
+      !options?.isAI && winStreak >= 3 ? Math.min(2, winStreak - 2) : 0;
+    let delta = Math.min(16, base + streakBonus);
+    if (options?.isAI && (options.aiRating ?? rivalZillaElo) < 800) {
+      delta = Math.max(1, Math.round(delta * 0.5));
+    }
+    return delta;
   }
   if (outcome === "loss") {
-    const base = Math.round(14 * expected);
-    return -Math.max(5, Math.min(14, base + 2));
+    const base = Math.max(6, Math.min(16, Math.round(22 * expected)));
+    return -base;
   }
   // Draw gives a small adjustment based on ELO gap
   return Math.round((0.5 - expected) * 6);

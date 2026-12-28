@@ -1,7 +1,14 @@
+import crypto from "node:crypto";
+import { Chess } from "chess.js";
 import { NextRequest, NextResponse } from "next/server";
-import { type Pool, type RowDataPacket } from "mysql2/promise";
+import { type Pool, type ResultSetHeader, type RowDataPacket } from "mysql2/promise";
 import { DISTRICT_MAP, getDistrictById } from "@/data/districts";
-import { getSessionFromCookies } from "@/lib/auth";
+import { REACTION_CHIPS } from "@/data/rivals";
+import {
+  resolveAuthenticatedPlayer,
+  toPublicPlayerId,
+  VALID_GUEST_ID_RE,
+} from "@/lib/auth";
 import { ensureSchema, getPool, isDbConfigured } from "@/lib/db";
 import {
   canPairProgressiveQueue,
@@ -10,7 +17,20 @@ import {
   getQueueFunnelConfig,
   QUEUE_WINDOW_MAX_SEC,
 } from "@/lib/elo";
-import { getTimeControlInitialMs, normalizeTimeControl, type TimeControlId } from "@/lib/timeControls";
+import { checkRateLimit, getClientIpHash, rateLimitResponse } from "@/lib/rateLimit";
+import {
+  clearRoomState,
+  getTurnDelivered,
+  notifyRoomChange,
+  recordTurnDelivered,
+  waitForRoomChange,
+} from "@/lib/roomEvents";
+import {
+  getTimeControlIncrementMs,
+  getTimeControlInitialMs,
+  normalizeTimeControl,
+  type TimeControlId,
+} from "@/lib/timeControls";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -39,8 +59,14 @@ interface RoomRow extends RowDataPacket {
   winner_color: string | null;
   end_reason: string | null;
   recorded: number;
+  fen: string | null;
+  merged_into_room_id: string | null;
+  created_at?: Date | string;
   wait_sec?: number;
 }
+
+const REACTION_CHIP_BY_ID = new Map(REACTION_CHIPS.map((c) => [c.id, c]));
+const ALLOWED_PROMOTIONS = new Set(["q", "r", "b", "n"]);
 
 interface StoredMove {
   index: number;
@@ -70,10 +96,20 @@ const PRESENCE_WRITE_THROTTLE_MS = 4_000;
 const AFK_WARN_WINDOW_MS = 20_000;
 const AFK_LIMIT_BY_TC_MS: Record<TimeControlId, number | null> = {
   "1+0": null,
+  "2+1": null,
   "3+0": 75_000,
+  "3+2": 90_000,
   "5+0": 105_000,
   "10+0": 165_000,
 };
+
+// Server-verified capped lag compensation & long-poll settings
+const MAX_POLL_WAIT_COMP_MS = 800;
+const MAX_TRANSIT_COMP_MS = 450;
+const MAX_TOTAL_LAG_COMP_MS = 1_100;
+const FALLBACK_TRANSIT_COMP_MS = 650;
+const MIN_MOVE_COST_MS = 100;
+const LONG_POLL_WAIT_MS = 2_500;
 
 async function getLiveQueueActivity(
   pool: Pool,
@@ -127,9 +163,10 @@ async function getLiveQueueActivity(
 }
 
 function makeRoomId(len = 6): string {
+  const bytes = crypto.randomBytes(len);
   let out = "";
   for (let i = 0; i < len; i++) {
-    out += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
+    out += CODE_CHARS[bytes[i] % CODE_CHARS.length];
   }
   return out;
 }
@@ -145,8 +182,18 @@ function parseJsonArray<T>(raw: string | null): T[] {
 }
 
 async function resolveEffectivePlayerId(pool: Pool, reqPlayerId: string): Promise<string> {
-  const userSession = await getSessionFromCookies(pool, "user");
-  return (userSession?.playerId || reqPlayerId).trim().slice(0, 64);
+  const auth = await resolveAuthenticatedPlayer(pool);
+  if (auth.playerId) return auth.playerId;
+  const fallback = reqPlayerId.trim().slice(0, 64);
+  if (!fallback || !VALID_GUEST_ID_RE.test(fallback)) return "";
+  const [rows] = await pool.query<RowDataPacket[]>(
+    "SELECT is_registered FROM players WHERE id = ? LIMIT 1",
+    [fallback]
+  );
+  if (rows.length > 0 && Number(rows[0].is_registered ?? 0) === 1) {
+    return "";
+  }
+  return fallback;
 }
 
 async function getBanStatus(
@@ -178,30 +225,31 @@ async function resolveLockedIdentity(
   fallbackZillaId: string,
   fallbackElo: number
 ): Promise<{ playerId: string; nickname: string; zillaId: string; elo: number }> {
-  const userSession = await getSessionFromCookies(pool, "user");
-  const playerId = (userSession?.playerId || reqPlayerId).trim().slice(0, 64);
+  const auth = await resolveAuthenticatedPlayer(pool);
+  const candidate = auth.playerId || reqPlayerId.trim().slice(0, 64);
   const safeFallbackElo = clampPlayerElo(fallbackElo);
-  if (!playerId) {
+  if (!candidate || (!auth.playerId && !VALID_GUEST_ID_RE.test(candidate))) {
     return { playerId: "", nickname: fallbackNick, zillaId: fallbackZillaId, elo: safeFallbackElo };
   }
   const [rows] = await pool.query<RowDataPacket[]>(
     "SELECT nickname, zilla_id, personal_elo, is_registered FROM players WHERE id = ? LIMIT 1",
-    [playerId]
+    [candidate]
   );
   if (rows.length > 0) {
     const isRegistered = Number(rows[0].is_registered ?? 0) === 1;
     // Never let an unauthenticated guest borrow a registered account's rating/identity
-    if (!isRegistered || userSession?.playerId === playerId) {
-      const dbZilla = String(rows[0].zilla_id || "");
-      return {
-        playerId,
-        nickname: String(rows[0].nickname || fallbackNick).slice(0, 22),
-        zillaId: DISTRICT_MAP[dbZilla] ? dbZilla : fallbackZillaId,
-        elo: clampPlayerElo(Number(rows[0].personal_elo) || safeFallbackElo),
-      };
+    if (isRegistered && (!auth.isAuthenticatedUser || auth.playerId !== candidate)) {
+      return { playerId: "", nickname: fallbackNick, zillaId: fallbackZillaId, elo: safeFallbackElo };
     }
+    const dbZilla = String(rows[0].zilla_id || "");
+    return {
+      playerId: candidate,
+      nickname: String(rows[0].nickname || fallbackNick).slice(0, 22),
+      zillaId: DISTRICT_MAP[dbZilla] ? dbZilla : fallbackZillaId,
+      elo: clampPlayerElo(Number(rows[0].personal_elo) || safeFallbackElo),
+    };
   }
-  return { playerId, nickname: fallbackNick, zillaId: fallbackZillaId, elo: safeFallbackElo };
+  return { playerId: candidate, nickname: fallbackNick, zillaId: fallbackZillaId, elo: safeFallbackElo };
 }
 
 async function tryPairWaitingQueueRoom(
@@ -310,9 +358,14 @@ async function tryPairWaitingQueueRoom(
           otherRoom.room_id,
         ]
       );
-      // Delete ONLY my waiting room so the other player's poll seamlessly sees otherRoom.status === 'playing'
-      await conn.query("DELETE FROM live_rooms WHERE room_id = ?", [myRoom.room_id]);
+      // Mark waiting room as merged so the host's poll seamlessly redirects to otherRoom
+      await conn.query(
+        "UPDATE live_rooms SET status = 'ended', merged_into_room_id = ? WHERE room_id = ?",
+        [otherRoom.room_id, myRoom.room_id]
+      );
       await conn.commit();
+      notifyRoomChange(otherRoom.room_id);
+      notifyRoomChange(myRoom.room_id);
 
       return {
         ...otherRoom,
@@ -344,7 +397,16 @@ async function handlePost(req: NextRequest) {
   try {
     await ensureSchema();
     const pool = getPool();
-    const body = (await req.json()) as Record<string, unknown>;
+    let body: Record<string, unknown>;
+    try {
+      const parsed: unknown = await req.json();
+      if (!parsed || typeof parsed !== "object") {
+        return NextResponse.json({ ok: false, error: "Invalid JSON payload." }, { status: 400 });
+      }
+      body = parsed as Record<string, unknown>;
+    } catch {
+      return NextResponse.json({ ok: false, error: "Invalid JSON payload." }, { status: 400 });
+    }
     const action = String(body.action || "");
 
     // Clean up old stale rooms opportunistically (2% of requests, non-blocking)
@@ -355,6 +417,16 @@ async function handlePost(req: NextRequest) {
     }
 
     if (action === "seek") {
+      const seekRl = await checkRateLimit(pool, {
+        scope: "matchmaking_seek",
+        key: getClientIpHash(req),
+        limit: 20,
+        windowSec: 60,
+      });
+      if (!seekRl.allowed) {
+        return rateLimitResponse(seekRl.retryAfterSec, "Too many matchmaking attempts. Please wait a moment.");
+      }
+
       const reqPlayerId = String(body.playerId || "").slice(0, 64);
       const reqNickname = String(body.nickname || "Player").slice(0, 22);
       const reqZillaId = DISTRICT_MAP[String(body.zillaId)] ? String(body.zillaId) : "dhaka";
@@ -425,6 +497,7 @@ async function handlePost(req: NextRequest) {
             [playerId, nickname, zillaId, elo, startNow, startNow, room.room_id]
           );
           await conn.commit();
+          notifyRoomChange(room.room_id);
           const hostDistrict = getDistrictById(room.host_zilla_id);
           return NextResponse.json({
             ok: true,
@@ -433,7 +506,7 @@ async function handlePost(req: NextRequest) {
             playerColor: room.host_color === "w" ? "b" : "w",
             timeControl: tc,
             opponent: {
-              id: room.host_id,
+              id: toPublicPlayerId(room.host_id),
               nickname: room.host_name,
               zillaId: hostDistrict.id,
               zillaName: hostDistrict.name,
@@ -478,8 +551,17 @@ async function handlePost(req: NextRequest) {
     }
 
     if (action === "create_friend") {
+      const createRl = await checkRateLimit(pool, {
+        scope: "matchmaking_create_friend",
+        key: getClientIpHash(req),
+        limit: 15,
+        windowSec: 300,
+      });
+      if (!createRl.allowed) {
+        return rateLimitResponse(createRl.retryAfterSec, "Too many challenge rooms created. Please wait a moment.");
+      }
+
       const requested = typeof body.roomId === "string" ? body.roomId.trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 10) : "";
-      const roomId = requested.length >= 4 ? requested : makeRoomId(6);
       const reqPlayerId = String(body.playerId || "").slice(0, 64);
       const reqNickname = String(body.nickname || "Friend").slice(0, 22);
       const reqZillaId = DISTRICT_MAP[String(body.zillaId)] ? String(body.zillaId) : "dhaka";
@@ -488,7 +570,7 @@ async function handlePost(req: NextRequest) {
       const { playerId, nickname, zillaId, elo } = ident;
       const tc = normalizeTimeControl(body.timeControl);
       const initMs = getTimeControlInitialMs(tc);
-      const hostColor = Math.random() < 0.5 ? "w" : "b";
+      const hostColor = crypto.randomBytes(1)[0] < 128 ? "w" : "b";
 
       if (!playerId) return NextResponse.json({ ok: false, error: "Missing playerId" }, { status: 400 });
 
@@ -506,19 +588,46 @@ async function handlePost(req: NextRequest) {
         );
       }
 
-      await pool.query(
-        `INSERT INTO live_rooms
-         (room_id, status, mode, time_control, host_id, host_name, host_zilla_id, host_elo, host_color, moves_json, reactions_json, white_ms, black_ms, recorded)
-         VALUES (?, 'waiting', 'friend', ?, ?, ?, ?, ?, ?, '[]', '[]', ?, ?, 0)
-         ON DUPLICATE KEY UPDATE
-           status = IF(host_id = VALUES(host_id), 'waiting', status),
-           host_name = IF(host_id = VALUES(host_id), VALUES(host_name), host_name),
-           host_zilla_id = IF(host_id = VALUES(host_id), VALUES(host_zilla_id), host_zilla_id),
-           host_elo = IF(host_id = VALUES(host_id), VALUES(host_elo), host_elo),
-           time_control = IF(host_id = VALUES(host_id), VALUES(time_control), time_control),
-           updated_at = NOW()`,
-        [roomId, tc, playerId, nickname, zillaId, elo, hostColor, initMs, initMs]
-      );
+      let allocatedRoomId: string | null = null;
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const candidateId = attempt === 0 && requested.length >= 4 ? requested : makeRoomId(6);
+        const [insertRes] = await pool.query<ResultSetHeader>(
+          `INSERT IGNORE INTO live_rooms
+           (room_id, status, mode, time_control, host_id, host_name, host_zilla_id, host_elo, host_color, moves_json, reactions_json, white_ms, black_ms, recorded)
+           VALUES (?, 'waiting', 'friend', ?, ?, ?, ?, ?, ?, '[]', '[]', ?, ?, 0)`,
+          [candidateId, tc, playerId, nickname, zillaId, elo, hostColor, initMs, initMs]
+        );
+        if (insertRes.affectedRows > 0) {
+          allocatedRoomId = candidateId;
+          break;
+        }
+        const [existingRows] = await pool.query<RowDataPacket[]>(
+          "SELECT host_id, status FROM live_rooms WHERE room_id = ? LIMIT 1",
+          [candidateId]
+        );
+        if (
+          existingRows.length > 0 &&
+          String(existingRows[0].host_id) === playerId &&
+          String(existingRows[0].status) === "waiting"
+        ) {
+          await pool.query(
+            `UPDATE live_rooms
+             SET host_name = ?, host_zilla_id = ?, host_elo = ?, time_control = ?, updated_at = NOW()
+             WHERE room_id = ? AND host_id = ? AND status = 'waiting'`,
+            [nickname, zillaId, elo, tc, candidateId, playerId]
+          );
+          allocatedRoomId = candidateId;
+          break;
+        }
+      }
+
+      if (!allocatedRoomId) {
+        return NextResponse.json(
+          { ok: false, error: "Could not allocate a unique room code. Please try again." },
+          { status: 409 }
+        );
+      }
+
       await pool.query(
         `INSERT INTO friend_room_logs
            (room_id, host_id, host_name, host_zilla_id, time_control, status)
@@ -528,9 +637,9 @@ async function handlePost(req: NextRequest) {
            host_zilla_id = IF(host_id = VALUES(host_id), VALUES(host_zilla_id), host_zilla_id),
            time_control = IF(host_id = VALUES(host_id), VALUES(time_control), time_control),
            status = IF(host_id = VALUES(host_id) AND status = 'cancelled', 'created', status)`,
-        [roomId, playerId, nickname, zillaId, tc]
+        [allocatedRoomId, playerId, nickname, zillaId, tc]
       );
-      return NextResponse.json({ ok: true, roomId, hostColor, timeControl: tc });
+      return NextResponse.json({ ok: true, roomId: allocatedRoomId, hostColor, timeControl: tc });
     }
 
     if (action === "join_friend") {
@@ -588,7 +697,7 @@ async function handlePost(req: NextRequest) {
             playerColor: room.host_color === "w" ? "b" : "w",
             timeControl: normalizeTimeControl(room.time_control),
             opponent: {
-              id: room.host_id,
+              id: toPublicPlayerId(room.host_id),
               nickname: room.host_name,
               zillaId: hostDistrict.id,
               zillaName: hostDistrict.name,
@@ -621,6 +730,7 @@ async function handlePost(req: NextRequest) {
             [playerId, nickname, zillaId, roomId]
           );
           await conn.commit();
+          notifyRoomChange(roomId);
           const hostDistrict = getDistrictById(room.host_zilla_id);
           return NextResponse.json({
             ok: true,
@@ -629,7 +739,7 @@ async function handlePost(req: NextRequest) {
             playerColor: room.host_color === "w" ? "b" : "w",
             timeControl: normalizeTimeControl(room.time_control),
             opponent: {
-              id: room.host_id,
+              id: toPublicPlayerId(room.host_id),
               nickname: room.host_name,
               zillaId: hostDistrict.id,
               zillaName: hostDistrict.name,
@@ -669,33 +779,21 @@ async function handlePost(req: NextRequest) {
     if (action === "move") {
       const roomId = String(body.roomId || "").slice(0, 32).toUpperCase();
       const playerId = await resolveEffectivePlayerId(pool, String(body.playerId || ""));
-      const from = String(body.from || "").slice(0, 2);
-      const to = String(body.to || "").slice(0, 2);
-      const promotion = body.promotion ? String(body.promotion).slice(0, 1) : undefined;
+      const from = String(body.from || "").trim().toLowerCase().slice(0, 2);
+      const to = String(body.to || "").trim().toLowerCase().slice(0, 2);
+      const rawPromotion =
+        typeof body.promotion === "string" ? body.promotion.trim().toLowerCase() : "";
+      const promotion = ALLOWED_PROMOTIONS.has(rawPromotion) ? rawPromotion : undefined;
       const plyIndex =
         typeof body.plyIndex === "number" && Number.isFinite(body.plyIndex)
           ? Math.max(0, Math.floor(body.plyIndex))
-          : null;
-      const rawEndGame =
-        body.endGame && typeof body.endGame === "object"
-          ? (body.endGame as { winnerColor?: unknown; reason?: unknown })
-          : null;
-      const endWinnerColor =
-        rawEndGame?.winnerColor === "w" ||
-        rawEndGame?.winnerColor === "b" ||
-        rawEndGame?.winnerColor === "d"
-          ? rawEndGame.winnerColor
-          : null;
-      const endReason =
-        typeof rawEndGame?.reason === "string" && rawEndGame.reason.trim().length > 0
-          ? rawEndGame.reason.trim().slice(0, 48)
           : null;
 
       const conn = await pool.getConnection();
       try {
         await conn.beginTransaction();
         const [rows] = await conn.query<RoomRow[]>(
-          "SELECT status, moves_json, host_id, guest_id, host_color, white_ms, black_ms FROM live_rooms WHERE room_id = ? LIMIT 1 FOR UPDATE",
+          "SELECT status, time_control, fen, moves_json, host_id, guest_id, host_color, white_ms, black_ms FROM live_rooms WHERE room_id = ? LIMIT 1 FOR UPDATE",
           [roomId]
         );
         if (rows.length === 0) {
@@ -743,7 +841,9 @@ async function handlePost(req: NextRequest) {
           await conn.commit();
           return NextResponse.json({ ok: false, error: "Not a room participant" }, { status: 403 });
         }
-        const senderColor = isHost ? room.host_color : room.host_color === "w" ? "b" : "w";
+        const senderColor: "w" | "b" = isHost
+          ? (room.host_color === "w" ? "w" : "b")
+          : (room.host_color === "w" ? "b" : "w");
         const expectedTurn = moves.length % 2 === 0 ? "w" : "b";
         if (senderColor !== expectedTurn) {
           await conn.commit();
@@ -754,15 +854,79 @@ async function handlePost(req: NextRequest) {
           return NextResponse.json({ ok: false, outOfOrder: true, movesCount: moves.length });
         }
 
-        // 100% server-authoritative clock computation (client-sent clockRemainingMs is ignored)
+        // Server-side chess legality validation (completely ignores client-supplied endGame)
+        const replayMovesForChess = (target: Chess) => {
+          for (const mv of moves) {
+            const mvPromo =
+              typeof mv.promotion === "string" && ALLOWED_PROMOTIONS.has(mv.promotion)
+                ? mv.promotion
+                : undefined;
+            target.move({ from: mv.from, to: mv.to, ...(mvPromo ? { promotion: mvPromo } : {}) });
+          }
+        };
+
+        let chess: Chess;
+        if (room.fen && room.fen.trim().length > 0) {
+          try {
+            chess = new Chess(room.fen);
+          } catch {
+            chess = new Chess();
+            replayMovesForChess(chess);
+          }
+        } else {
+          chess = new Chess();
+          replayMovesForChess(chess);
+        }
+
+        let appliedMove;
+        try {
+          appliedMove = chess.move({
+            from,
+            to,
+            ...(promotion ? { promotion } : {}),
+          });
+        } catch {
+          appliedMove = null;
+        }
+        if (!appliedMove) {
+          await conn.rollback();
+          return NextResponse.json(
+            { ok: false, illegal: true, movesCount: moves.length },
+            { status: 400 }
+          );
+        }
+
+        // Server-authoritative clock with server-verified capped lag compensation (Chess.com/Lichess style)
         const serverNow = Date.now();
         const prevStoredClockMs = senderColor === "w" ? Number(room.white_ms) : Number(room.black_ms);
         let finalClockMs = prevStoredClockMs;
         if (moves.length >= 1) {
           const prevMove = moves[moves.length - 1];
           if (typeof prevMove?.ts === "number") {
-            const elapsedMs = Math.max(0, serverNow - prevMove.ts);
-            finalClockMs = Math.max(0, prevStoredClockMs - elapsedMs);
+            const rawElapsedMs = Math.max(0, serverNow - prevMove.ts);
+            const deliveredTs = getTurnDelivered(roomId, moves.length);
+            const pollWaitCompMs =
+              deliveredTs !== null
+                ? Math.min(MAX_POLL_WAIT_COMP_MS, Math.max(0, deliveredTs - prevMove.ts))
+                : 0;
+            const rawClientThink =
+              typeof body.clientThinkMs === "number" &&
+              Number.isFinite(body.clientThinkMs) &&
+              body.clientThinkMs >= 0
+                ? Math.round(body.clientThinkMs)
+                : null;
+            const observedLagMs =
+              rawClientThink !== null ? Math.max(0, rawElapsedMs - rawClientThink) : pollWaitCompMs;
+            const maxAllowedLagMs =
+              deliveredTs !== null
+                ? Math.min(MAX_TOTAL_LAG_COMP_MS, pollWaitCompMs + MAX_TRANSIT_COMP_MS)
+                : FALLBACK_TRANSIT_COMP_MS;
+            const compensatedLagMs = Math.min(observedLagMs, maxAllowedLagMs);
+            const effectiveElapsedMs =
+              rawElapsedMs <= MIN_MOVE_COST_MS
+                ? rawElapsedMs
+                : Math.max(MIN_MOVE_COST_MS, rawElapsedMs - compensatedLagMs);
+            finalClockMs = Math.max(0, prevStoredClockMs - effectiveElapsedMs);
           }
         }
 
@@ -781,6 +945,7 @@ async function handlePost(req: NextRequest) {
             [timeoutWinner, roomId]
           );
           await conn.commit();
+          clearRoomState(roomId);
           return NextResponse.json({
             ok: false,
             ended: true,
@@ -798,7 +963,47 @@ async function handlePost(req: NextRequest) {
           });
         }
 
+        // Apply increment after verifying the player did not flag
+        const incMs = getTimeControlIncrementMs(room.time_control);
+        if (moves.length >= 1 && incMs > 0) {
+          finalClockMs += incMs;
+        }
+
+        // Compute terminal state EXCLUSIVELY on the server
+        let serverWinnerColor: "w" | "b" | "d" | null = null;
+        let serverEndReason: string | null = null;
+        if (chess.isCheckmate()) {
+          serverWinnerColor = senderColor;
+          serverEndReason = "Checkmate";
+        } else if (chess.isStalemate()) {
+          serverWinnerColor = "d";
+          serverEndReason = "Stalemate";
+        } else if (chess.isThreefoldRepetition()) {
+          serverWinnerColor = "d";
+          serverEndReason = "Threefold Repetition";
+        } else if (chess.isInsufficientMaterial()) {
+          serverWinnerColor = "d";
+          serverEndReason = "Insufficient Material";
+        } else if (chess.isDraw()) {
+          serverWinnerColor = "d";
+          serverEndReason = "50-Move Rule Draw";
+        } else if (room.fen && moves.length + 1 >= 8) {
+          // room.fen doesn't carry prior position history; verify threefold repetition accurately
+          try {
+            const fullChess = new Chess();
+            replayMovesForChess(fullChess);
+            fullChess.move({ from, to, ...(promotion ? { promotion } : {}) });
+            if (fullChess.isThreefoldRepetition()) {
+              serverWinnerColor = "d";
+              serverEndReason = "Threefold Repetition";
+            }
+          } catch {
+            // ignore replay error
+          }
+        }
+
         const nextIndex = moves.length;
+        const nextFen = chess.fen();
         moves.push({
           index: nextIndex,
           from,
@@ -811,11 +1016,7 @@ async function handlePost(req: NextRequest) {
 
         const nextWhiteMs = senderColor === "w" ? finalClockMs : Number(room.white_ms);
         const nextBlackMs = senderColor === "b" ? finalClockMs : Number(room.black_ms);
-        const shouldEndAtomically = Boolean(
-          endWinnerColor &&
-            endReason &&
-            (endWinnerColor === "d" || endWinnerColor === senderColor)
-        );
+        const shouldEndAtomically = Boolean(serverWinnerColor && serverEndReason);
 
         const tabSwitches = Math.max(
           0,
@@ -845,13 +1046,14 @@ async function handlePost(req: NextRequest) {
         if (shouldEndAtomically) {
           await conn.query(
             `UPDATE live_rooms
-             SET moves_json = ?, ${clockCol} = ?, status = 'ended',
+             SET fen = ?, moves_json = ?, ${clockCol} = ?, status = 'ended',
                  winner_color = COALESCE(winner_color, ?),
                  end_reason = COALESCE(end_reason, ?)
              WHERE room_id = ?`,
-            [JSON.stringify(moves), finalClockMs, endWinnerColor, endReason, roomId]
+            [nextFen, JSON.stringify(moves), finalClockMs, serverWinnerColor, serverEndReason, roomId]
           );
           await conn.commit();
+          clearRoomState(roomId);
           await persistTelemetryBestEffort();
           return NextResponse.json({
             ok: true,
@@ -863,15 +1065,18 @@ async function handlePost(req: NextRequest) {
             lastMoveTs: serverNow,
             serverNow,
             ended: true,
+            winnerColor: serverWinnerColor,
+            endReason: serverEndReason,
           });
         }
 
         const mySeenCol = isHost ? "host_seen_ms" : "guest_seen_ms";
         await conn.query(
-          `UPDATE live_rooms SET moves_json = ?, ${clockCol} = ?, ${mySeenCol} = ? WHERE room_id = ?`,
-          [JSON.stringify(moves), finalClockMs, serverNow, roomId]
+          `UPDATE live_rooms SET fen = ?, moves_json = ?, ${clockCol} = ?, ${mySeenCol} = ? WHERE room_id = ?`,
+          [nextFen, JSON.stringify(moves), finalClockMs, serverNow, roomId]
         );
         await conn.commit();
+        notifyRoomChange(roomId);
         await persistTelemetryBestEffort();
         return NextResponse.json({
           ok: true,
@@ -894,28 +1099,41 @@ async function handlePost(req: NextRequest) {
     if (action === "reaction") {
       const roomId = String(body.roomId || "").slice(0, 32).toUpperCase();
       const playerId = await resolveEffectivePlayerId(pool, String(body.playerId || ""));
-      const chip = body.chip as StoredReaction["chip"] | undefined;
-      if (!chip) return NextResponse.json({ ok: false }, { status: 400 });
+      const rawChip = body.chip as { id?: unknown } | undefined;
+      const chipId = typeof rawChip?.id === "string" ? rawChip.id : "";
+      const canonicalChip = REACTION_CHIP_BY_ID.get(chipId);
+      if (!canonicalChip) {
+        return NextResponse.json({ ok: false, error: "Invalid reaction chip" }, { status: 400 });
+      }
+      if (!playerId) {
+        return NextResponse.json({ ok: false, error: "Not a room participant" }, { status: 403 });
+      }
 
       const conn = await pool.getConnection();
       try {
         await conn.beginTransaction();
         const [rows] = await conn.query<RoomRow[]>(
-          "SELECT reactions_json FROM live_rooms WHERE room_id = ? LIMIT 1 FOR UPDATE",
+          "SELECT host_id, guest_id, reactions_json FROM live_rooms WHERE room_id = ? LIMIT 1 FOR UPDATE",
           [roomId]
         );
         if (rows.length === 0) {
           await conn.commit();
           return NextResponse.json({ ok: false }, { status: 404 });
         }
-        const reactions = parseJsonArray<StoredReaction>(rows[0].reactions_json);
-        reactions.push({ chip, senderId: playerId, ts: Date.now() });
+        const room = rows[0];
+        if (room.host_id !== playerId && room.guest_id !== playerId) {
+          await conn.commit();
+          return NextResponse.json({ ok: false, error: "Not a room participant" }, { status: 403 });
+        }
+        const reactions = parseJsonArray<StoredReaction>(room.reactions_json);
+        reactions.push({ chip: canonicalChip, senderId: playerId, ts: Date.now() });
         const trimmed = reactions.slice(-20);
         await conn.query("UPDATE live_rooms SET reactions_json = ? WHERE room_id = ?", [
           JSON.stringify(trimmed),
           roomId,
         ]);
         await conn.commit();
+        notifyRoomChange(roomId);
         return NextResponse.json({ ok: true });
       } catch (err) {
         await conn.rollback();
@@ -935,10 +1153,13 @@ async function handlePost(req: NextRequest) {
         "SELECT status, host_id, guest_id, host_color, moves_json FROM live_rooms WHERE room_id = ? LIMIT 1",
         [roomId]
       );
-      if (rows.length > 0 && rows[0].status === "playing") {
+      if (rows.length > 0) {
         const isHost = rows[0].host_id === playerId;
         const isGuest = rows[0].guest_id === playerId;
-        if (isHost || isGuest) {
+        if (!isHost && !isGuest) {
+          return NextResponse.json({ ok: false, error: "Not a room participant" }, { status: 403 });
+        }
+        if (rows[0].status === "playing") {
           const moves = parseJsonArray<StoredMove>(rows[0].moves_json);
           const turnColor: "w" | "b" = moves.length % 2 === 0 ? "w" : "b";
           const myColor: "w" | "b" = isHost
@@ -962,25 +1183,52 @@ async function handlePost(req: NextRequest) {
     if (action === "resign") {
       const roomId = String(body.roomId || "").slice(0, 32).toUpperCase();
       const playerId = await resolveEffectivePlayerId(pool, String(body.playerId || ""));
-      const [rows] = await pool.query<RoomRow[]>(
-        "SELECT host_id, host_color FROM live_rooms WHERE room_id = ? LIMIT 1",
-        [roomId]
-      );
-      if (rows.length > 0) {
-        const isHost = rows[0].host_id === playerId;
+      if (!roomId || !playerId) {
+        return NextResponse.json({ ok: false, error: "Not a room participant" }, { status: 403 });
+      }
+      const conn = await pool.getConnection();
+      try {
+        await conn.beginTransaction();
+        const [rows] = await conn.query<RoomRow[]>(
+          "SELECT status, host_id, guest_id, host_color FROM live_rooms WHERE room_id = ? LIMIT 1 FOR UPDATE",
+          [roomId]
+        );
+        if (rows.length === 0) {
+          await conn.commit();
+          return NextResponse.json({ ok: false }, { status: 404 });
+        }
+        const room = rows[0];
+        const isHost = room.host_id === playerId;
+        const isGuest = room.guest_id === playerId;
+        if (!isHost && !isGuest) {
+          await conn.commit();
+          return NextResponse.json({ ok: false, error: "Not a room participant" }, { status: 403 });
+        }
+        if (room.status !== "playing") {
+          await conn.commit();
+          return NextResponse.json({ ok: true, alreadyEnded: true });
+        }
         const winnerColor = isHost
-          ? rows[0].host_color === "w" ? "b" : "w"
-          : rows[0].host_color;
-        await pool.query(
+          ? room.host_color === "w" ? "b" : "w"
+          : room.host_color;
+        await conn.query(
           "UPDATE live_rooms SET status = 'ended', resigned_by = ?, winner_color = ?, end_reason = 'Opponent Resigned' WHERE room_id = ?",
           [playerId, winnerColor, roomId]
         );
+        await conn.commit();
+        clearRoomState(roomId);
+        return NextResponse.json({ ok: true });
+      } catch (err) {
+        await conn.rollback();
+        throw err;
+      } finally {
+        conn.release();
       }
-      return NextResponse.json({ ok: true });
     }
 
     if (action === "end_room") {
       const roomId = String(body.roomId || "").slice(0, 32).toUpperCase();
+      const playerId = await resolveEffectivePlayerId(pool, String(body.playerId || ""));
       const winnerColor =
         body.winnerColor === "w" ||
         body.winnerColor === "b" ||
@@ -998,7 +1246,7 @@ async function handlePost(req: NextRequest) {
       try {
         await conn.beginTransaction();
         const [rows] = await conn.query<RoomRow[]>(
-          "SELECT status, moves_json, white_ms, black_ms, winner_color, end_reason FROM live_rooms WHERE room_id = ? LIMIT 1 FOR UPDATE",
+          "SELECT status, host_id, guest_id, host_color, moves_json, white_ms, black_ms, winner_color, end_reason FROM live_rooms WHERE room_id = ? LIMIT 1 FOR UPDATE",
           [roomId]
         );
         if (rows.length === 0) {
@@ -1011,6 +1259,12 @@ async function handlePost(req: NextRequest) {
           });
         }
         const room = rows[0];
+        const isHost = room.host_id === playerId;
+        const isGuest = room.guest_id === playerId;
+        if (!isHost && !isGuest) {
+          await conn.commit();
+          return NextResponse.json({ ok: false, error: "Not a room participant" }, { status: 403 });
+        }
         if (room.status === "ended") {
           await conn.commit();
           return NextResponse.json({
@@ -1027,26 +1281,42 @@ async function handlePost(req: NextRequest) {
           (lowerReason.includes("timeout") || lowerReason.includes("flag")) &&
           (winnerColor === "w" || winnerColor === "b");
 
-        const isMoveBasedEnd =
-          !isTimeoutClaim &&
-          winnerColor !== "a" &&
-          !lowerReason.includes("abort") &&
-          !lowerReason.includes("resign");
-        if (isMoveBasedEnd && expectedPly !== null && moves.length < expectedPly) {
+        // Only allow ply < 2 aborts or server-verified timeouts via end_room
+        if (winnerColor === "a") {
+          if (moves.length >= 2) {
+            await conn.commit();
+            return NextResponse.json(
+              {
+                ok: false,
+                rejected: true,
+                reason: "CANNOT_ABORT_AFTER_TWO_PLIES",
+                totalMoves: moves.length,
+              },
+              { status: 400 }
+            );
+          }
+          await conn.query(
+            "UPDATE live_rooms SET status = 'ended', winner_color = COALESCE(winner_color, 'a'), end_reason = COALESCE(end_reason, ?) WHERE room_id = ?",
+            [reason, roomId]
+          );
           await conn.commit();
-          return NextResponse.json({
-            ok: true,
-            rejected: true,
-            reason: "MOVE_PENDING",
-            totalMoves: moves.length,
-          });
+          return NextResponse.json({ ok: true, winnerColor: "a", endReason: reason });
         }
 
-        if (
-          (lowerReason.includes("timeout") || lowerReason.includes("flag")) &&
-          expectedPly !== null &&
-          moves.length > expectedPly
-        ) {
+        if (!isTimeoutClaim) {
+          await conn.commit();
+          return NextResponse.json(
+            {
+              ok: false,
+              rejected: true,
+              reason: "BOARD_TERMINAL_SERVER_ONLY",
+              totalMoves: moves.length,
+            },
+            { status: 400 }
+          );
+        }
+
+        if (expectedPly !== null && moves.length > expectedPly) {
           await conn.commit();
           return NextResponse.json({
             ok: true,
@@ -1056,71 +1326,70 @@ async function handlePost(req: NextRequest) {
           });
         }
 
-        if (isTimeoutClaim) {
-          if (moves.length === 0) {
-            await conn.commit();
-            return NextResponse.json({
-              ok: true,
-              rejected: true,
-              reason: "NO_MOVES",
-              totalMoves: 0,
-            });
-          }
-
-          const turnColor = moves.length % 2 === 0 ? "w" : "b";
-          const expectedWinner = turnColor === "w" ? "b" : "w";
-          if (winnerColor !== expectedWinner) {
-            await conn.commit();
-            return NextResponse.json({
-              ok: true,
-              rejected: true,
-              reason: "WRONG_TURN",
-              totalMoves: moves.length,
-            });
-          }
-
-          const lastMove = moves[moves.length - 1];
-          const serverNow = Date.now();
-          if (typeof lastMove?.ts === "number") {
-            const elapsedMs = Math.max(0, serverNow - lastMove.ts);
-            const storedClockMs =
-              turnColor === "w" ? Number(room.white_ms) : Number(room.black_ms);
-            const serverRemainingMs = storedClockMs - elapsedMs;
-            if (serverRemainingMs > 0) {
-              await conn.commit();
-              return NextResponse.json({
-                ok: true,
-                rejected: true,
-                reason: "CLOCK_REMAINING",
-                serverRemainingMs,
-                whiteMs: Number(room.white_ms),
-                blackMs: Number(room.black_ms),
-                lastMoveTs: lastMove.ts,
-                serverNow,
-                totalMoves: moves.length,
-              });
-            }
-          }
-
-          const flaggedClockCol = turnColor === "w" ? "white_ms" : "black_ms";
-          await conn.query(
-            `UPDATE live_rooms
-             SET status = 'ended',
-                 ${flaggedClockCol} = 0,
-                 winner_color = COALESCE(winner_color, ?),
-                 end_reason = COALESCE(end_reason, ?)
-             WHERE room_id = ?`,
-            [winnerColor, reason, roomId]
-          );
+        if (moves.length === 0) {
           await conn.commit();
-          return NextResponse.json({ ok: true, winnerColor, endReason: reason });
+          return NextResponse.json({
+            ok: true,
+            rejected: true,
+            reason: "NO_MOVES",
+            totalMoves: 0,
+          });
         }
 
+        const turnColor = moves.length % 2 === 0 ? "w" : "b";
+        const expectedWinner = turnColor === "w" ? "b" : "w";
+        if (winnerColor !== expectedWinner) {
+          await conn.commit();
+          return NextResponse.json({
+            ok: true,
+            rejected: true,
+            reason: "WRONG_TURN",
+            totalMoves: moves.length,
+          });
+        }
+
+        const lastMove = moves[moves.length - 1];
+        const serverNow = Date.now();
+        if (typeof lastMove?.ts !== "number") {
+          await conn.commit();
+          return NextResponse.json({
+            ok: true,
+            rejected: true,
+            reason: "NO_CLOCK_REF",
+            totalMoves: moves.length,
+          });
+        }
+        const elapsedMs = Math.max(0, serverNow - lastMove.ts);
+        const storedClockMs =
+          turnColor === "w" ? Number(room.white_ms) : Number(room.black_ms);
+        const serverRemainingMs = storedClockMs - elapsedMs;
+        if (serverRemainingMs > 0) {
+          await conn.commit();
+          return NextResponse.json({
+            ok: true,
+            rejected: true,
+            reason: "CLOCK_REMAINING",
+            serverRemainingMs,
+            whiteMs: Number(room.white_ms),
+            blackMs: Number(room.black_ms),
+            lastMoveTs: lastMove.ts,
+            serverNow,
+            totalMoves: moves.length,
+          });
+        }
+
+        const flaggedClockCol = turnColor === "w" ? "white_ms" : "black_ms";
         await conn.query(
-          "UPDATE live_rooms SET status = 'ended', winner_color = COALESCE(winner_color, ?), end_reason = COALESCE(end_reason, ?) WHERE room_id = ?",
+          `UPDATE live_rooms
+           SET status = 'ended',
+               ${flaggedClockCol} = 0,
+               winner_color = COALESCE(winner_color, ?),
+               end_reason = COALESCE(end_reason, ?)
+           WHERE room_id = ?`,
           [winnerColor, reason, roomId]
         );
         await conn.commit();
+        clearRoomState(roomId);
         return NextResponse.json({ ok: true, winnerColor, endReason: reason });
       } catch (err) {
         await conn.rollback();
@@ -1154,6 +1423,7 @@ async function handleGet(req: NextRequest) {
       : await resolveEffectivePlayerId(pool, rawPlayerId);
     const sinceMove = Math.max(0, Number(req.nextUrl.searchParams.get("sinceMove") || 0));
     const sinceReactionTs = Math.max(0, Number(req.nextUrl.searchParams.get("sinceReactionTs") || 0));
+    const wantWait = req.nextUrl.searchParams.get("wait") === "1";
 
     if (!roomId) return NextResponse.json({ ok: false, error: "Missing roomId" }, { status: 400 });
 
@@ -1187,48 +1457,142 @@ async function handleGet(req: NextRequest) {
       return NextResponse.json({ ok: true, status: "ended" });
     }
     let room = rows[0];
+
+    // Follow transparent queue-merge redirect for the host of a merged waiting room
+    if (room.merged_into_room_id && room.host_id === playerId) {
+      const [mergedRows] = await pool.query<RoomRow[]>(
+        "SELECT *, TIMESTAMPDIFF(SECOND, created_at, NOW()) AS wait_sec FROM live_rooms WHERE room_id = ? LIMIT 1",
+        [room.merged_into_room_id]
+      );
+      if (mergedRows.length > 0) {
+        room = mergedRows[0];
+      }
+    }
+
+    let activeRoomId = room.room_id;
     let isHost = room.host_id === playerId;
 
     // Keep waiting room alive while host actively polls, and resolve simultaneous queue seeks
     if (isHost && room.status === "waiting") {
-      await pool.query("UPDATE live_rooms SET updated_at = NOW() WHERE room_id = ?", [roomId]);
+      await pool.query("UPDATE live_rooms SET updated_at = NOW() WHERE room_id = ?", [activeRoomId]);
       if (room.mode === "queue") {
         const paired = await tryPairWaitingQueueRoom(pool, room, playerId);
         if (paired) {
           room = paired;
+          activeRoomId = room.room_id;
           isHost = room.host_id === playerId;
         }
       }
     }
 
-    const rawMoves = parseJsonArray<StoredMove>(room.moves_json);
-    const lastMoveTs =
+    let rawMovesJson = room.moves_json ?? "[]";
+    let rawMoves = parseJsonArray<StoredMove>(room.moves_json);
+    let lastMoveTs =
       rawMoves.length > 0 && typeof rawMoves[rawMoves.length - 1]?.ts === "number"
         ? rawMoves[rawMoves.length - 1].ts!
         : null;
-    const serverNow = Date.now();
+    let serverNow = Date.now();
     const isGuest = room.guest_id === playerId;
     const normalizedTc = normalizeTimeControl(room.time_control);
+
+    // Update presence first so opponent sees us online while we hold a short long-poll
+    if (room.status === "playing" && (isHost || isGuest)) {
+      const mySeenCol = isHost ? "host_seen_ms" : "guest_seen_ms";
+      const myPrevSeen = isHost ? room.host_seen_ms : room.guest_seen_ms;
+      if (!myPrevSeen || serverNow - Number(myPrevSeen) >= PRESENCE_WRITE_THROTTLE_MS) {
+        await pool.query(
+          `UPDATE live_rooms SET ${mySeenCol} = ? WHERE room_id = ? AND status = 'playing'`,
+          [serverNow, activeRoomId]
+        );
+      }
+
+      // Instant low-latency long-poll: hold up to 2.5s when waiting for opponent's move
+      if (wantWait) {
+        const currentTurnColor: "w" | "b" = rawMoves.length % 2 === 0 ? "w" : "b";
+        const myColor: "w" | "b" = isHost
+          ? (room.host_color === "w" ? "w" : "b")
+          : (room.host_color === "w" ? "b" : "w");
+        const hasNewMovesNow = rawMoves.some(
+          (m, idx) => (typeof m.index === "number" ? m.index : idx) >= sinceMove && m.senderId !== playerId
+        );
+        const currentReactions = parseJsonArray<StoredReaction>(room.reactions_json);
+        const hasNewReactionsNow = currentReactions.some(
+          (r) => r.ts > sinceReactionTs && r.senderId !== playerId
+        );
+        const oppPrevSeenNow = isHost ? room.guest_seen_ms : room.host_seen_ms;
+        const oppOfflineNow =
+          oppPrevSeenNow !== null && Number.isFinite(Number(oppPrevSeenNow))
+            ? Math.max(0, serverNow - Number(oppPrevSeenNow))
+            : 0;
+        const afkLimitNow = AFK_LIMIT_BY_TC_MS[normalizedTc];
+        const idleNow = lastMoveTs !== null ? Math.max(0, serverNow - lastMoveTs) : 0;
+        const nearTimeoutOrDisconnect =
+          (rawMoves.length < 2 && oppOfflineNow >= 20_000) ||
+          (rawMoves.length >= 2 && oppOfflineNow >= DISCONNECT_WARN_MS) ||
+          (rawMoves.length >= 2 && afkLimitNow !== null && idleNow >= afkLimitNow - AFK_WARN_WINDOW_MS);
+
+        if (
+          myColor !== currentTurnColor &&
+          !hasNewMovesNow &&
+          !hasNewReactionsNow &&
+          !nearTimeoutOrDisconnect
+        ) {
+          const woken = await waitForRoomChange(activeRoomId, LONG_POLL_WAIT_MS, req.signal);
+          if (woken) {
+            const [freshRows] = await pool.query<RoomRow[]>(
+              "SELECT *, TIMESTAMPDIFF(SECOND, created_at, NOW()) AS wait_sec FROM live_rooms WHERE room_id = ? LIMIT 1",
+              [activeRoomId]
+            );
+            if (freshRows.length > 0) {
+              room = freshRows[0];
+              rawMovesJson = room.moves_json ?? "[]";
+              rawMoves = parseJsonArray<StoredMove>(room.moves_json);
+              lastMoveTs =
+                rawMoves.length > 0 && typeof rawMoves[rawMoves.length - 1]?.ts === "number"
+                  ? rawMoves[rawMoves.length - 1].ts!
+                  : null;
+              serverNow = Date.now();
+            }
+          } else {
+            serverNow = Date.now();
+          }
+        }
+      }
+    }
 
     let opponentDisconnectRemSec: number | null = null;
     let inactivityRemSec: number | null = null;
     let inactivityColor: "w" | "b" | null = null;
 
     if (room.status === "playing" && (isHost || isGuest)) {
-      const mySeenCol = isHost ? "host_seen_ms" : "guest_seen_ms";
-      const myPrevSeen = isHost ? room.host_seen_ms : room.guest_seen_ms;
       const oppPrevSeen = isHost ? room.guest_seen_ms : room.host_seen_ms;
 
-      // Throttle DB writes so 400ms polling doesn't write on every tick
-      if (!myPrevSeen || serverNow - Number(myPrevSeen) >= PRESENCE_WRITE_THROTTLE_MS) {
-        await pool.query(
-          `UPDATE live_rooms SET ${mySeenCol} = ? WHERE room_id = ? AND status = 'playing'`,
-          [serverNow, roomId]
-        );
+      // Ply 0-1 abandonment: if opponent goes offline > 25s before both sides move, abort cleanly
+      if (rawMoves.length < 2) {
+        if (oppPrevSeen !== null && Number.isFinite(Number(oppPrevSeen))) {
+          const oppOfflineMs = Math.max(0, serverNow - Number(oppPrevSeen));
+          const idleSinceMoveMs =
+            lastMoveTs !== null ? Math.max(0, serverNow - lastMoveTs) : oppOfflineMs;
+          if (oppOfflineMs >= 25_000 && idleSinceMoveMs >= 25_000) {
+            const [abortRes] = await pool.query<ResultSetHeader>(
+              `UPDATE live_rooms
+               SET status = 'ended',
+                   winner_color = COALESCE(winner_color, 'a'),
+                   end_reason = COALESCE(end_reason, 'Game Aborted (No Move)')
+               WHERE room_id = ? AND status = 'playing' AND COALESCE(moves_json, '[]') = ?`,
+              [activeRoomId, rawMovesJson]
+            );
+            if (abortRes.affectedRows > 0) {
+              room.status = "ended";
+              room.winner_color = room.winner_color || "a";
+              room.end_reason = room.end_reason || "Game Aborted (No Move)";
+            }
+          }
+        }
       }
 
       // Mid-game disconnect & AFK auto-resign only apply once both sides have moved (ply >= 2)
-      if (rawMoves.length >= 2) {
+      if (room.status === "playing" && rawMoves.length >= 2) {
         const turnColor: "w" | "b" = rawMoves.length % 2 === 0 ? "w" : "b";
         const oppColor: "w" | "b" = isHost
           ? room.host_color === "w" ? "b" : "w"
@@ -1243,17 +1607,19 @@ async function handleGet(req: NextRequest) {
           const oppOfflineMs = Math.max(0, serverNow - Number(oppPrevSeen));
           if (oppOfflineMs >= disconnectLimitMs) {
             const winColor = isHost ? room.host_color : room.host_color === "w" ? "b" : "w";
-            await pool.query(
+            const [endRes] = await pool.query<ResultSetHeader>(
               `UPDATE live_rooms
                SET status = 'ended',
                    winner_color = COALESCE(winner_color, ?),
                    end_reason = COALESCE(end_reason, 'Opponent Abandoned')
-               WHERE room_id = ? AND status = 'playing'`,
-              [winColor, roomId]
+               WHERE room_id = ? AND status = 'playing' AND COALESCE(moves_json, '[]') = ?`,
+              [winColor, activeRoomId, rawMovesJson]
             );
-            room.status = "ended";
-            room.winner_color = room.winner_color || winColor;
-            room.end_reason = room.end_reason || "Opponent Abandoned";
+            if (endRes.affectedRows > 0) {
+              room.status = "ended";
+              room.winner_color = room.winner_color || winColor;
+              room.end_reason = room.end_reason || "Opponent Abandoned";
+            }
           } else if (oppOfflineMs >= disconnectWarnMs) {
             opponentDisconnectRemSec = Math.max(
               1,
@@ -1268,17 +1634,19 @@ async function handleGet(req: NextRequest) {
             const idleMs = Math.max(0, serverNow - lastMoveTs);
             if (idleMs >= afkLimitMs) {
               const winColor = turnColor === "w" ? "b" : "w";
-              await pool.query(
+              const [endRes] = await pool.query<ResultSetHeader>(
                 `UPDATE live_rooms
                  SET status = 'ended',
                      winner_color = COALESCE(winner_color, ?),
                      end_reason = COALESCE(end_reason, 'Inactivity Auto-Resign')
-                 WHERE room_id = ? AND status = 'playing'`,
-                [winColor, roomId]
+                 WHERE room_id = ? AND status = 'playing' AND COALESCE(moves_json, '[]') = ?`,
+                [winColor, activeRoomId, rawMovesJson]
               );
-              room.status = "ended";
-              room.winner_color = room.winner_color || winColor;
-              room.end_reason = room.end_reason || "Inactivity Auto-Resign";
+              if (endRes.affectedRows > 0) {
+                room.status = "ended";
+                room.winner_color = room.winner_color || winColor;
+                room.end_reason = room.end_reason || "Inactivity Auto-Resign";
+              }
             } else if (afkLimitMs - idleMs <= AFK_WARN_WINDOW_MS) {
               inactivityRemSec = Math.max(1, Math.ceil((afkLimitMs - idleMs) / 1000));
               inactivityColor = turnColor;
@@ -1288,22 +1656,52 @@ async function handleGet(req: NextRequest) {
       }
     }
 
-    const moves = rawMoves.map((m, idx) => ({
-      index: typeof m.index === "number" ? m.index : idx,
-      from: m.from,
-      to: m.to,
-      promotion: m.promotion,
-      senderId: m.senderId,
-      clockMs: m.clockMs,
-    }));
+    const newMoves = rawMoves
+      .map((m, idx) => ({
+        index: typeof m.index === "number" ? m.index : idx,
+        from: m.from,
+        to: m.to,
+        promotion: m.promotion,
+        senderId: m.senderId,
+        clockMs: m.clockMs,
+      }))
+      .filter((m) => m.index >= sinceMove && m.senderId !== playerId)
+      .map((m) => ({
+        index: m.index,
+        from: m.from,
+        to: m.to,
+        promotion: m.promotion,
+        clockMs: m.clockMs,
+        senderId: toPublicPlayerId(m.senderId),
+        isSelf: false,
+      }));
+    // Record exact server delivery timestamp once when this player receives the opponent's move
+    if (room.status === "playing" && (isHost || isGuest) && newMoves.length > 0) {
+      const turnColorNow: "w" | "b" = rawMoves.length % 2 === 0 ? "w" : "b";
+      const myColorNow: "w" | "b" = isHost
+        ? (room.host_color === "w" ? "w" : "b")
+        : (room.host_color === "w" ? "b" : "w");
+      if (myColorNow === turnColorNow) {
+        recordTurnDelivered(activeRoomId, rawMoves.length, serverNow);
+      }
+    }
+
     const reactions = parseJsonArray<StoredReaction>(room.reactions_json);
+    const newReactions = reactions
+      .filter((r) => r.ts > sinceReactionTs && r.senderId !== playerId)
+      .map((r) => ({
+        chip: r.chip,
+        ts: r.ts,
+        senderId: toPublicPlayerId(r.senderId),
+        isSelf: false,
+      }));
 
     let opponent = null;
     if (room.status !== "waiting") {
       if (isHost && room.guest_id && room.guest_zilla_id) {
         const d = getDistrictById(room.guest_zilla_id);
         opponent = {
-          id: room.guest_id,
+          id: toPublicPlayerId(room.guest_id),
           nickname: room.guest_name || "Rival",
           zillaId: d.id,
           zillaName: d.name,
@@ -1316,7 +1714,7 @@ async function handleGet(req: NextRequest) {
       } else if (!isHost) {
         const d = getDistrictById(room.host_zilla_id);
         opponent = {
-          id: room.host_id,
+          id: toPublicPlayerId(room.host_id),
           nickname: room.host_name,
           zillaId: d.id,
           zillaName: d.name,
@@ -1336,8 +1734,8 @@ async function handleGet(req: NextRequest) {
       timeControl: normalizedTc,
       playerColor: isHost ? room.host_color : room.host_color === "w" ? "b" : "w",
       opponent,
-      newMoves: moves.filter((m) => m.index >= sinceMove && m.senderId !== playerId),
-      totalMoves: moves.length,
+      newMoves,
+      totalMoves: rawMoves.length,
       whiteMs: Number(room.white_ms),
       blackMs: Number(room.black_ms),
       lastMoveTs,
@@ -1345,7 +1743,7 @@ async function handleGet(req: NextRequest) {
       opponentDisconnectRemSec,
       inactivityRemSec,
       inactivityColor,
-      newReactions: reactions.filter((r) => r.ts > sinceReactionTs && r.senderId !== playerId),
+      newReactions,
       resignedByOpponent: Boolean(room.resigned_by && room.resigned_by !== playerId),
       winnerColor: room.winner_color,
       endReason: room.end_reason,

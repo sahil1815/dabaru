@@ -39,6 +39,7 @@ export interface RemoteMovePayload {
   to: string;
   promotion?: string;
   clockRemainingMs: number;
+  clientThinkMs?: number;
   tabSwitches?: number;
   blurMs?: number;
   endGame?: {
@@ -88,6 +89,15 @@ export interface RoomPresenceStatus {
   inactivityColor: "w" | "b" | null;
 }
 
+export interface MoveAckResult {
+  ok: boolean;
+  flagged?: boolean;
+  ended?: boolean;
+  illegal?: boolean;
+  winnerColor?: string | null;
+  endReason?: string | null;
+}
+
 export interface FlagVerifyResult {
   canFlag: boolean;
   totalMoves: number;
@@ -98,6 +108,7 @@ export interface FlagVerifyResult {
   blackMs?: number;
   lastMoveTs?: number | null;
   serverNow?: number;
+  networkError?: boolean;
 }
 
 export interface EndRoomResult {
@@ -169,6 +180,7 @@ export interface MatchmakingProvider {
     callbacks?: MatchmakingCallbacks
   ): Promise<JoinFriendResult>;
   sendMove(move: RemoteMovePayload): void;
+  sendMoveAndAwaitAck(move: RemoteMovePayload, timeoutMs?: number): Promise<MoveAckResult>;
   sendReaction(roomId: string, chip: ReactionChip): void;
   resign(roomId: string): void;
   endRoom(
@@ -199,6 +211,7 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
   private activeRoomId: string | null = null;
   private activePlayerId: string | null = null;
   private pollTimer: number | null = null;
+  private activePollAbort: AbortController | null = null;
   private pollEpoch = 0;
   private fastPolling = false;
   private isMyTurn = false;
@@ -210,7 +223,16 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
   private callbacks: MatchmakingCallbacks = {};
   private pendingMoves = new Map<number, RemoteMovePayload>();
   private retryTimers = new Map<number, number>();
+  private moveAckWaiters = new Map<number, (res: MoveAckResult) => void>();
   private triggerAiNowFn: (() => void) | null = null;
+
+  private resolveMoveAck(plyKey: number, result: MoveAckResult) {
+    if (plyKey < 0) return;
+    const waiter = this.moveAckWaiters.get(plyKey);
+    if (!waiter) return;
+    this.moveAckWaiters.delete(plyKey);
+    waiter(result);
+  }
 
   public playAiNow(): boolean {
     if (!this.triggerAiNowFn) return false;
@@ -232,6 +254,10 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
     this.clearRetryTimers();
     this.scheduleTickFn = null;
     this.nextPollScheduledAt = 0;
+    if (this.activePollAbort) {
+      this.activePollAbort.abort();
+      this.activePollAbort = null;
+    }
     if (this.pollTimer !== null) {
       window.clearTimeout(this.pollTimer);
       this.pollTimer = null;
@@ -246,8 +272,7 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
     const wasMyTurn = this.isMyTurn;
     this.fastPolling = fast;
     this.isMyTurn = isMyTurn;
-    // If transitioning from our turn to opponent's turn (waiting for remote move),
-    // immediately cut any long 1500ms timer down to the brisk opponent-turn interval.
+    // Transitioning from our turn to opponent's turn -> arm long-poll immediately
     if (
       wasMyTurn &&
       !isMyTurn &&
@@ -255,11 +280,15 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
       !this.endedNotified &&
       this.scheduleTickFn
     ) {
-      const targetDelay = fast ? 300 : 400;
+      const targetDelay = 40;
       const remaining = this.nextPollScheduledAt - Date.now();
-      if (this.pollTimer !== null && remaining > targetDelay + 50) {
+      if (this.pollTimer !== null && remaining > targetDelay + 20) {
         this.scheduleTickFn(targetDelay);
       }
+    } else if (!wasMyTurn && isMyTurn && this.activePollAbort) {
+      // Abort any waiting long-poll cleanly when it becomes our turn
+      this.activePollAbort.abort();
+      this.activePollAbort = null;
     }
   }
 
@@ -300,19 +329,24 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
 
     const tick = async () => {
       if (this.pollEpoch !== epoch || this.activeRoomId !== roomId || !this.activePlayerId) return;
+      const waitingOnOpponent = !this.isMyTurn;
+      const ctrl = new AbortController();
+      this.activePollAbort = ctrl;
+      let nextDelayOverride: number | undefined;
       try {
         const sinceMove = this.callbacks.getLocalPly
           ? this.callbacks.getLocalPly(roomId)
           : this.seenMoves;
+        const waitParam = waitingOnOpponent ? "&wait=1" : "";
         const res = await fetch(
           `/api/matchmaking?roomId=${encodeURIComponent(roomId)}&playerId=${encodeURIComponent(
             this.activePlayerId
-          )}&sinceMove=${sinceMove}&sinceReactionTs=${this.seenReactionTs}`,
-          { cache: "no-store" }
+          )}&sinceMove=${sinceMove}&sinceReactionTs=${this.seenReactionTs}${waitParam}`,
+          { cache: "no-store", signal: ctrl.signal }
         );
         if (this.pollEpoch !== epoch || this.activeRoomId !== roomId) return;
         if (!res.ok) {
-          scheduleNext();
+          scheduleNext(waitingOnOpponent ? 400 : undefined);
           return;
         }
         const data = (await res.json()) as {
@@ -334,8 +368,11 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
         };
         if (this.pollEpoch !== epoch || this.activeRoomId !== roomId) return;
         if (!data.ok) {
-          scheduleNext();
+          scheduleNext(waitingOnOpponent ? 400 : undefined);
           return;
+        }
+        if (waitingOnOpponent && !this.isMyTurn) {
+          nextDelayOverride = 60;
         }
 
         if (Array.isArray(data.newMoves) && data.newMoves.length > 0) {
@@ -436,10 +473,19 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
                 : null,
           });
         }
-      } catch {
-        // ignore transient poll error
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") {
+          nextDelayOverride = 40;
+        } else {
+          // ignore transient poll error with backoff so we never spin-loop
+          nextDelayOverride = 400;
+        }
+      } finally {
+        if (this.activePollAbort === ctrl) {
+          this.activePollAbort = null;
+        }
       }
-      scheduleNext();
+      scheduleNext(nextDelayOverride);
     };
 
     scheduleNext();
@@ -621,6 +667,8 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
                 failUnavailable(
                   "Live human queue is currently unavailable. Please try again in a moment."
                 );
+              } else {
+                scheduleAiFallback(1500);
               }
               return null;
             }
@@ -922,14 +970,35 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
       }
 
       let settled = false;
-      const pollId = window.setInterval(async () => {
+      let pollTimer: number | null = null;
+
+      const clearPollTimer = () => {
+        if (pollTimer !== null) {
+          window.clearTimeout(pollTimer);
+          pollTimer = null;
+        }
+      };
+
+      const scheduleNext = () => {
+        if (settled) return;
+        clearPollTimer();
+        pollTimer = window.setTimeout(() => {
+          pollTimer = null;
+          void pollOnce();
+        }, 1200);
+      };
+
+      const pollOnce = async () => {
         if (settled) return;
         try {
           const res = await fetch(
             `/api/matchmaking?roomId=${encodeURIComponent(roomId)}&playerId=${encodeURIComponent(playerId)}`,
             { cache: "no-store" }
           );
-          if (!res.ok) return;
+          if (!res.ok) {
+            scheduleNext();
+            return;
+          }
           const data = (await res.json()) as {
             ok?: boolean;
             status?: string;
@@ -939,7 +1008,7 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
           };
           if (!settled && data.ok && data.status === "playing" && data.opponent) {
             settled = true;
-            window.clearInterval(pollId);
+            clearPollTimer();
             signal.removeEventListener("abort", onAbort);
             this.startRoomPolling(roomId, playerId);
             resolve({
@@ -950,26 +1019,30 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
               isHuman: true,
               matchMode: "friend",
             });
+            return;
           } else if (!settled && data.status === "ended") {
             settled = true;
-            window.clearInterval(pollId);
+            clearPollTimer();
             signal.removeEventListener("abort", onAbort);
             reject(new Error("Challenge room closed"));
+            return;
           }
         } catch {
           // keep polling
         }
-      }, 1200);
+        scheduleNext();
+      };
 
       const onAbort = () => {
         if (settled) return;
         settled = true;
-        window.clearInterval(pollId);
+        clearPollTimer();
         this.cancelRoom(roomId, playerId);
         reject(new DOMException("Aborted", "AbortError"));
       };
 
       signal.addEventListener("abort", onAbort, { once: true });
+      scheduleNext();
     });
   }
 
@@ -1090,6 +1163,7 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
           to: move.to,
           promotion: move.promotion,
           clockRemainingMs: move.clockRemainingMs,
+          clientThinkMs: move.clientThinkMs,
           tabSwitches: move.tabSwitches,
           blurMs: move.blurMs,
           endGame: move.endGame,
@@ -1097,6 +1171,23 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
       });
       if (this.pollEpoch !== epoch || this.activeRoomId !== move.roomId) return;
       if (!res.ok) {
+        if (res.status === 400) {
+          const errData = (await res.json().catch(() => null)) as
+            | { illegal?: boolean; ended?: boolean; winnerColor?: string | null; endReason?: string | null }
+            | null;
+          if (errData?.illegal) {
+            if (plyKey >= 0) {
+              this.pendingMoves.delete(plyKey);
+              const timer = this.retryTimers.get(plyKey);
+              if (timer !== undefined) {
+                window.clearTimeout(timer);
+                this.retryTimers.delete(plyKey);
+              }
+            }
+            this.resolveMoveAck(plyKey, { ok: false, illegal: true });
+            return;
+          }
+        }
         scheduleRetry();
         return;
       }
@@ -1139,6 +1230,12 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
               serverNow: data.serverNow,
             });
           }
+          this.resolveMoveAck(plyKey, {
+            ok: true,
+            ended: Boolean(data.ended),
+            winnerColor: data.winnerColor ?? null,
+            endReason: data.endReason ?? null,
+          });
           if (data.ended || move.endGame) {
             this.endedNotified = true;
             this.stopPolling();
@@ -1162,6 +1259,13 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
             this.retryTimers.delete(plyKey);
           }
         }
+        this.resolveMoveAck(plyKey, {
+          ok: false,
+          flagged: true,
+          ended: true,
+          winnerColor: data.winnerColor ?? null,
+          endReason: data.endReason ?? "Timeout (Flagged)",
+        });
         if (
           typeof data.whiteMs === "number" &&
           typeof data.blackMs === "number" &&
@@ -1197,6 +1301,12 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
             this.retryTimers.delete(plyKey);
           }
         }
+        this.resolveMoveAck(plyKey, {
+          ok: false,
+          ended: Boolean(data.ended),
+          winnerColor: data.winnerColor ?? null,
+          endReason: data.endReason ?? null,
+        });
         this.scheduleTickFn?.(50);
         return;
       }
@@ -1214,6 +1324,33 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
     void this.transmitMove(move, 0);
   }
 
+  public sendMoveAndAwaitAck(move: RemoteMovePayload, timeoutMs = 4500): Promise<MoveAckResult> {
+    if (!this.activePlayerId || move.roomId.startsWith("ai-") || move.roomId.startsWith("friend-")) {
+      return Promise.resolve({ ok: true });
+    }
+    const plyKey = typeof move.index === "number" ? move.index : -1;
+    if (plyKey < 0) {
+      this.sendMove(move);
+      return Promise.resolve({ ok: true });
+    }
+    return new Promise<MoveAckResult>((resolve) => {
+      let settled = false;
+      const done = (result: MoveAckResult) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        if (this.moveAckWaiters.get(plyKey) === done) {
+          this.moveAckWaiters.delete(plyKey);
+        }
+        resolve(result);
+      };
+      const timer = window.setTimeout(() => done({ ok: false, ended: false }), timeoutMs);
+      this.moveAckWaiters.set(plyKey, done);
+      this.setPollingState(this.fastPolling, false);
+      void this.transmitMove(move, 0);
+    });
+  }
+
   public sendReaction(roomId: string, chip: ReactionChip): void {
     if (!this.activePlayerId || roomId.startsWith("ai-") || roomId.startsWith("friend-")) return;
     fetch("/api/matchmaking", {
@@ -1229,17 +1366,27 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
   }
 
   public resign(roomId: string): void {
+    const playerId = this.activePlayerId;
     this.stopPolling();
-    if (!this.activePlayerId || roomId.startsWith("ai-") || roomId.startsWith("friend-")) return;
-    fetch("/api/matchmaking", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "resign",
-        roomId,
-        playerId: this.activePlayerId,
-      }),
-    }).catch(() => {});
+    if (!playerId || roomId.startsWith("ai-") || roomId.startsWith("friend-")) return;
+    const payload = JSON.stringify({
+      action: "resign",
+      roomId,
+      playerId,
+    });
+    const send = (retriesLeft: number) => {
+      fetch("/api/matchmaking", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: payload,
+        keepalive: true,
+      }).catch(() => {
+        if (retriesLeft > 0) {
+          window.setTimeout(() => send(retriesLeft - 1), 600);
+        }
+      });
+    };
+    send(1);
   }
 
   public async endRoom(
@@ -1259,6 +1406,7 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
         body: JSON.stringify({
           action: "end_room",
           roomId,
+          playerId: this.activePlayerId ?? undefined,
           winnerColor,
           reason,
           ...(typeof expectedPly === "number" ? { expectedPly } : {}),
@@ -1302,7 +1450,14 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
         { cache: "no-store" }
       );
       if (!res.ok) {
-        return { canFlag: false, totalMoves: expectedPly, status: "playing", winnerColor: null, endReason: null };
+        return {
+          canFlag: false,
+          totalMoves: expectedPly,
+          status: "playing",
+          winnerColor: null,
+          endReason: null,
+          networkError: true,
+        };
       }
       const data = (await res.json()) as {
         ok?: boolean;
@@ -1369,7 +1524,14 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
         serverNow: data.serverNow,
       };
     } catch {
-      return { canFlag: false, totalMoves: expectedPly, status: "playing", winnerColor: null, endReason: null };
+      return {
+        canFlag: false,
+        totalMoves: expectedPly,
+        status: "playing",
+        winnerColor: null,
+        endReason: null,
+        networkError: true,
+      };
     }
   }
 
@@ -1411,6 +1573,7 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
     this.stopPolling();
     this.triggerAiNowFn = null;
     this.pendingMoves.clear();
+    this.moveAckWaiters.clear();
     this.fastPolling = false;
     this.isMyTurn = false;
     this.activeRoomId = null;

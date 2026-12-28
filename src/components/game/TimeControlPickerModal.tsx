@@ -42,6 +42,15 @@ const MODE_STYLE: Record<
     hoverBg: "hover:bg-[#F5B731]/[0.08]",
     notationText: "text-[#F5B731]",
   },
+  "2+1": {
+    iconBg: "bg-[#FB923C]/14 border-[#FB923C]/30",
+    iconColor: "text-[#FB923C]",
+    badgeBg: "bg-[#FB923C]/12 border-[#FB923C]/25",
+    badgeText: "text-[#FDBA74]",
+    hoverBorder: "hover:border-[#FB923C]/70",
+    hoverBg: "hover:bg-[#FB923C]/[0.08]",
+    notationText: "text-[#FB923C]",
+  },
   "3+0": {
     iconBg: "bg-[#22C55E]/14 border-[#22C55E]/30",
     iconColor: "text-[#22C55E]",
@@ -50,6 +59,15 @@ const MODE_STYLE: Record<
     hoverBorder: "hover:border-[#22C55E]/70",
     hoverBg: "hover:bg-[#22C55E]/[0.08]",
     notationText: "text-[#4ADE80]",
+  },
+  "3+2": {
+    iconBg: "bg-[#A3E635]/14 border-[#A3E635]/30",
+    iconColor: "text-[#A3E635]",
+    badgeBg: "bg-[#A3E635]/12 border-[#A3E635]/25",
+    badgeText: "text-[#BEF264]",
+    hoverBorder: "hover:border-[#A3E635]/70",
+    hoverBg: "hover:bg-[#A3E635]/[0.08]",
+    notationText: "text-[#A3E635]",
   },
   "5+0": {
     iconBg: "bg-[#2DD4BF]/14 border-[#2DD4BF]/30",
@@ -74,8 +92,10 @@ const MODE_STYLE: Record<
 function renderModeIcon(id: TimeControlId, className: string) {
   switch (id) {
     case "1+0":
+    case "2+1":
       return <Zap className={className} />;
     case "3+0":
+    case "3+2":
       return <Flame className={className} />;
     case "5+0":
       return <Clock className={className} />;
@@ -131,7 +151,7 @@ export function TimeControlPickerModal({
     };
     const onPointerUp = (e: PointerEvent) => {
       if (pressedOutside && isOutside(e) && dialog.open) {
-        safeCloseDialog(dialog);
+        onClose();
       }
       pressedOutside = false;
     };
@@ -142,7 +162,7 @@ export function TimeControlPickerModal({
       dialog.removeEventListener("pointerdown", onPointerDown);
       dialog.removeEventListener("pointerup", onPointerUp);
     };
-  }, []);
+  }, [onClose]);
 
   return (
     <dialog
@@ -164,9 +184,9 @@ export function TimeControlPickerModal({
             <div className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#4ADE80]">
               Choose Your Pace
             </div>
-            <h1 id="tc-picker-title" className="text-xl font-bold text-white leading-tight mt-0.5">
+            <h2 id="tc-picker-title" className="text-xl font-bold text-white leading-tight mt-0.5">
               Pick Game Time
-            </h1>
+            </h2>
             <p className="text-xs text-[#9096A2] mt-0.5 truncate">
               Playing for <span className="text-[#E5E7EB] font-semibold">{zillaName}</span>{" "}
               <span className="font-bangla text-[#9096A2]">({zillaBnName})</span>

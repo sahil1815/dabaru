@@ -10,11 +10,6 @@ export const dynamic = "force-dynamic";
 type FeedbackStatus = "new" | "read" | "resolved";
 type FeedbackCategory = "suggestion" | "bug" | "praise" | "other";
 
-function getDhakaDateFromDate(date: Date): string {
-  const bstMs = date.getTime() + 6 * 3600 * 1000;
-  return new Date(bstMs).toISOString().slice(0, 10);
-}
-
 function isValidStatus(raw: unknown): raw is FeedbackStatus {
   return raw === "new" || raw === "read" || raw === "resolved";
 }
@@ -40,29 +35,34 @@ async function handleGet() {
     }
 
     const todayBst = getDhakaDateString();
-    const [rows] = await pool.query<RowDataPacket[]>(
-      `SELECT id, player_id, player_name, zilla_id, is_registered, category, rating,
-              message, source, matches_played, status, admin_note, resolved_at,
-              user_notified_at, page_context, user_agent, created_at
-       FROM user_feedback
-       ORDER BY created_at DESC, id DESC
-       LIMIT 500`
-    );
-
-    const byCategory: Record<FeedbackCategory, number> = {
-      suggestion: 0,
-      bug: 0,
-      praise: 0,
-      other: 0,
-    };
-    let unread = 0;
-    let read = 0;
-    let resolved = 0;
-    let today = 0;
-    let ratingSum = 0;
-    let ratedCount = 0;
-    let fromAutoPrompt = 0;
-    let fromCornerButton = 0;
+    const [[summaryRows], [rows]] = await Promise.all([
+      pool.query<RowDataPacket[]>(
+        `SELECT
+           COUNT(*) AS total,
+           SUM(CASE WHEN status = 'new' THEN 1 ELSE 0 END) AS unread,
+           SUM(CASE WHEN status = 'read' THEN 1 ELSE 0 END) AS read_cnt,
+           SUM(CASE WHEN status = 'resolved' THEN 1 ELSE 0 END) AS resolved_cnt,
+           SUM(CASE WHEN DATE(DATE_ADD(created_at, INTERVAL 6 HOUR)) = ? THEN 1 ELSE 0 END) AS today_cnt,
+           SUM(CASE WHEN rating BETWEEN 1 AND 5 THEN rating ELSE 0 END) AS rating_sum,
+           SUM(CASE WHEN rating BETWEEN 1 AND 5 THEN 1 ELSE 0 END) AS rated_cnt,
+           SUM(CASE WHEN source = 'auto_prompt' THEN 1 ELSE 0 END) AS from_auto_prompt,
+           SUM(CASE WHEN source <> 'auto_prompt' THEN 1 ELSE 0 END) AS from_corner_button,
+           SUM(CASE WHEN category = 'bug' THEN 1 ELSE 0 END) AS cat_bug,
+           SUM(CASE WHEN category = 'praise' THEN 1 ELSE 0 END) AS cat_praise,
+           SUM(CASE WHEN category = 'other' THEN 1 ELSE 0 END) AS cat_other,
+           SUM(CASE WHEN category NOT IN ('bug','praise','other') OR category IS NULL THEN 1 ELSE 0 END) AS cat_suggestion
+         FROM user_feedback`,
+        [todayBst]
+      ),
+      pool.query<RowDataPacket[]>(
+        `SELECT id, player_id, player_name, zilla_id, is_registered, category, rating,
+                message, source, matches_played, status, admin_note, resolved_at,
+                user_notified_at, page_context, user_agent, created_at
+         FROM user_feedback
+         ORDER BY created_at DESC, id DESC
+         LIMIT 500`
+      ),
+    ]);
 
     const items = rows.map((r) => {
       const created = new Date(r.created_at);
@@ -74,19 +74,6 @@ async function handleGet() {
         rawRating !== null && Number.isInteger(rawRating) && rawRating >= 1 && rawRating <= 5
           ? rawRating
           : null;
-
-      if (status === "new") unread += 1;
-      else if (status === "read") read += 1;
-      else resolved += 1;
-
-      if (getDhakaDateFromDate(created) === todayBst) today += 1;
-      byCategory[category] += 1;
-      if (source === "auto_prompt") fromAutoPrompt += 1;
-      else fromCornerButton += 1;
-      if (rating !== null) {
-        ratingSum += rating;
-        ratedCount += 1;
-      }
 
       const zillaId = r.zilla_id ? String(r.zilla_id) : null;
       const zillaName = zillaId && DISTRICT_MAP[zillaId] ? DISTRICT_MAP[zillaId].name : null;
@@ -113,20 +100,29 @@ async function handleGet() {
       };
     });
 
+    const sr = summaryRows[0] ?? {};
+    const ratingSum = Number(sr.rating_sum ?? 0);
+    const ratedCount = Number(sr.rated_cnt ?? 0);
     const avgRating = ratedCount > 0 ? Math.round((ratingSum / ratedCount) * 10) / 10 : null;
+    const byCategory: Record<FeedbackCategory, number> = {
+      suggestion: Number(sr.cat_suggestion ?? 0),
+      bug: Number(sr.cat_bug ?? 0),
+      praise: Number(sr.cat_praise ?? 0),
+      other: Number(sr.cat_other ?? 0),
+    };
 
     return NextResponse.json({
       ok: true,
       summary: {
-        total: items.length,
-        unread,
-        read,
-        resolved,
-        today,
+        total: Number(sr.total ?? 0),
+        unread: Number(sr.unread ?? 0),
+        read: Number(sr.read_cnt ?? 0),
+        resolved: Number(sr.resolved_cnt ?? 0),
+        today: Number(sr.today_cnt ?? 0),
         avgRating,
         ratedCount,
-        fromAutoPrompt,
-        fromCornerButton,
+        fromAutoPrompt: Number(sr.from_auto_prompt ?? 0),
+        fromCornerButton: Number(sr.from_corner_button ?? 0),
         byCategory,
       },
       items,
@@ -150,12 +146,17 @@ async function handlePatch(req: NextRequest) {
       return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
     }
 
-    const body = (await req.json()) as {
+    let body: {
       markAllRead?: boolean;
       id?: unknown;
       status?: unknown;
       adminNote?: unknown;
     };
+    try {
+      body = (await req.json()) as typeof body;
+    } catch {
+      return NextResponse.json({ ok: false, error: "Invalid JSON body" }, { status: 400 });
+    }
 
     if (body.markAllRead === true) {
       await pool.query("UPDATE user_feedback SET status = 'read' WHERE status = 'new'");

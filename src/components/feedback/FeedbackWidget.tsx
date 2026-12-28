@@ -348,13 +348,10 @@ export function FeedbackWidget({
     }
   }, [open, clearActionTimers]);
 
-  // Safari fallback for <dialog closedby="any"> light-dismiss, routed through fly-to-corner animation
+  // Route outside-click light-dismiss through fly-to-corner animation on all browsers
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    if (typeof HTMLDialogElement === "undefined" || "closedBy" in HTMLDialogElement.prototype) {
-      return;
-    }
 
     const isOutside = (e: PointerEvent) => {
       const rect = dialog.getBoundingClientRect();
@@ -483,7 +480,6 @@ export function FeedbackWidget({
       {/* Native <dialog> Modal with Fly-to-Corner Docking */}
       <dialog
         ref={dialogRef}
-        {...({ closedby: "any" } as React.DialogHTMLAttributes<HTMLDialogElement>)}
         aria-labelledby="feedback-dialog-title"
         onCancel={(e) => {
           e.preventDefault();
@@ -511,9 +507,9 @@ export function FeedbackWidget({
               </div>
 
               <div className="space-y-1.5">
-                <h1 id="feedback-dialog-title" className="font-display text-xl font-bold text-white tracking-tight">
+                <h2 id="feedback-dialog-title" className="font-display text-xl font-bold text-white tracking-tight">
                   Thank you! <span className="font-bangla text-[#6EE7A8] font-semibold">ধন্যবাদ!</span>
-                </h1>
+                </h2>
                 <p className="text-xs text-[#94A0AD] leading-relaxed max-w-[320px] mx-auto">
                   Your feedback helps make Dabaru better for all 64 Zillas. You can always reach us anytime from the Feedback button.
                 </p>
@@ -538,12 +534,12 @@ export function FeedbackWidget({
                 <div className="flex items-center gap-3 min-w-0">
                   <HexFeedbackBadge className="w-11 h-11" />
                   <div className="min-w-0">
-                    <h1
+                    <h2
                       id="feedback-dialog-title"
                       className="font-display text-lg sm:text-[21px] font-bold tracking-tight text-white leading-tight truncate"
                     >
                       Share your feedback
-                    </h1>
+                    </h2>
                     <p className="text-xs text-[#94A0AD] mt-0.5 leading-snug">
                       Tell us how to sharpen your match experience
                     </p>

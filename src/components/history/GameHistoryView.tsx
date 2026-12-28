@@ -225,6 +225,7 @@ export function GameHistoryView({
   });
   const [reviewReport, setReviewReport] = useState<GameReviewReport | null>(null);
   const reviewAbortRef = useRef<AbortController | null>(null);
+  const historyAbortRef = useRef<AbortController | null>(null);
 
   const stopReview = useCallback(() => {
     if (reviewAbortRef.current) {
@@ -241,6 +242,10 @@ export function GameHistoryView({
   useEffect(() => {
     return () => {
       stopReview();
+      if (historyAbortRef.current) {
+        historyAbortRef.current.abort();
+        historyAbortRef.current = null;
+      }
     };
   }, [stopReview]);
 
@@ -249,6 +254,12 @@ export function GameHistoryView({
       if (initialData && !opts?.append && opts?.offset === undefined) {
         return;
       }
+      if (historyAbortRef.current) {
+        historyAbortRef.current.abort();
+      }
+      const ctrl = new AbortController();
+      historyAbortRef.current = ctrl;
+
       const offset = opts?.offset ?? 0;
       const append = opts?.append ?? false;
       if (append) setLoadingMore(true);
@@ -264,7 +275,9 @@ export function GameHistoryView({
         });
         const res = await fetch(`/api/matches/history?${qs.toString()}`, {
           cache: "no-store",
+          signal: ctrl.signal,
         });
+        if (ctrl.signal.aborted) return;
         const data = (await res.json().catch(() => null)) as {
           ok?: boolean;
           error?: string;
@@ -272,6 +285,7 @@ export function GameHistoryView({
           matches?: HistoryMatchItem[];
           hasMore?: boolean;
         } | null;
+        if (ctrl.signal.aborted) return;
 
         if (!res.ok || !data?.ok) {
           setError(data?.error || "Could not load your saved games.");
@@ -281,11 +295,19 @@ export function GameHistoryView({
         const incoming = Array.isArray(data.matches) ? data.matches : [];
         setMatches((prev) => (append ? [...prev, ...incoming] : incoming));
         setHasMore(Boolean(data.hasMore));
-      } catch {
+      } catch (err) {
+        if (ctrl.signal.aborted || (err instanceof DOMException && err.name === "AbortError")) {
+          return;
+        }
         setError("Network error loading your games. Please try again.");
       } finally {
-        setLoading(false);
-        setLoadingMore(false);
+        if (!ctrl.signal.aborted) {
+          setLoading(false);
+          setLoadingMore(false);
+        }
+        if (historyAbortRef.current === ctrl) {
+          historyAbortRef.current = null;
+        }
       }
     },
     [initialData, outcomeFilter, modeFilter]
@@ -342,25 +364,21 @@ export function GameHistoryView({
     setSelectedMatch(null);
   }, [stopReview]);
 
-  // Auto-play interval
+  // Auto-play interval (stops cleanly via separate effect when reaching final ply)
   useEffect(() => {
     if (!autoPlaying || !reconstructed || !reconstructed.hasFullReplay) return;
     const total = reconstructed.movesSan.length;
-    if (viewPly >= total) {
-      setAutoPlaying(false);
-      return;
-    }
     const timer = window.setInterval(() => {
-      setViewPly((prev) => {
-        if (prev + 1 >= total) {
-          setAutoPlaying(false);
-          return total;
-        }
-        return prev + 1;
-      });
+      setViewPly((prev) => Math.min(total, prev + 1));
     }, 750);
     return () => window.clearInterval(timer);
-  }, [autoPlaying, reconstructed, viewPly]);
+  }, [autoPlaying, reconstructed]);
+
+  useEffect(() => {
+    if (autoPlaying && reconstructed && viewPly >= reconstructed.movesSan.length) {
+      setAutoPlaying(false);
+    }
+  }, [autoPlaying, viewPly, reconstructed]);
 
   // Keyboard navigation in replay room
   useEffect(() => {
@@ -378,18 +396,27 @@ export function GameHistoryView({
         setAutoPlaying(false);
         setViewPly((p) => Math.min(reconstructed.movesSan.length, p + 1));
       } else if (e.key === " " && reconstructed.hasFullReplay) {
+        if (
+          e.target instanceof HTMLButtonElement ||
+          e.target instanceof HTMLAnchorElement ||
+          e.target instanceof HTMLSelectElement
+        ) {
+          return;
+        }
         e.preventDefault();
-        setAutoPlaying((prev) => {
-          if (!prev && viewPly >= reconstructed.movesSan.length) {
+        if (autoPlaying) {
+          setAutoPlaying(false);
+        } else {
+          if (viewPly >= reconstructed.movesSan.length) {
             setViewPly(0);
           }
-          return !prev;
-        });
+          setAutoPlaying(true);
+        }
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selectedMatch, reconstructed, backToArchive, viewPly]);
+  }, [selectedMatch, reconstructed, backToArchive, viewPly, autoPlaying]);
 
   const handleStartAnalysis = useCallback(async () => {
     if (!reconstructed || !reconstructed.hasFullReplay || reconstructed.movesSan.length < 4) return;
@@ -712,10 +739,12 @@ export function GameHistoryView({
                   <button
                     type="button"
                     onClick={() => {
-                      setAutoPlaying((prev) => {
-                        if (!prev && viewPly >= totalPlies) setViewPly(0);
-                        return !prev;
-                      });
+                      if (autoPlaying) {
+                        setAutoPlaying(false);
+                      } else {
+                        if (viewPly >= totalPlies) setViewPly(0);
+                        setAutoPlaying(true);
+                      }
                     }}
                     aria-label={autoPlaying ? "Pause replay" : "Auto-play replay"}
                     className="px-3 py-1.5 rounded-lg bg-[#22C55E]/16 hover:bg-[#22C55E]/25 border border-[#22C55E]/35 text-[#4ADE80] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
@@ -1149,7 +1178,7 @@ export function GameHistoryView({
                         <span>{formatShortReason(m.reason)}</span>
                         <span>·</span>
                         <span className="font-mono">
-                          {Math.max(1, Math.ceil(m.movesCount / 2))}m
+                          {m.movesCount > 0 ? `${Math.ceil(m.movesCount / 2)} moves` : "0 moves"}
                         </span>
                         <span>·</span>
                         <span>{formatRelativeDate(m.createdAt)}</span>

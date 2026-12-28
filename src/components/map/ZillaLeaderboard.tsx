@@ -107,10 +107,10 @@ export function ZillaLeaderboard({
         <table className="w-full text-left border-collapse text-xs">
           <thead className="sticky top-0 z-10 bg-[#191B1F] border-b border-white/[0.08] text-[10px] uppercase tracking-wider text-[#9096A2]">
             <tr>
-              <th className="py-2 pl-2.5 pr-1 font-semibold w-12">Rank</th>
-              <th className="py-2 px-1.5 font-semibold">Zilla</th>
-              <th className="py-2 px-1.5 font-semibold text-right">ELO</th>
-              <th className="py-2 pr-2.5 pl-1 font-semibold text-right">Win%</th>
+              <th scope="col" className="py-2 pl-2.5 pr-1 font-semibold w-12">Rank</th>
+              <th scope="col" className="py-2 px-1.5 font-semibold">Zilla</th>
+              <th scope="col" className="py-2 px-1.5 font-semibold text-right">ELO</th>
+              <th scope="col" className="py-2 pr-2.5 pl-1 font-semibold text-right">Win%</th>
             </tr>
           </thead>
           <tbody>
@@ -127,11 +127,19 @@ export function ZillaLeaderboard({
                   <tr
                     key={z.id}
                     ref={isHome ? homeRowRef : null}
+                    tabIndex={0}
                     onClick={() => {
                       setSelectedMapZillaId(z.id);
                       onPickZilla?.(z.id);
                     }}
-                    className={`border-b border-white/[0.05] last:border-b-0 cursor-pointer transition-colors ${
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setSelectedMapZillaId(z.id);
+                        onPickZilla?.(z.id);
+                      }
+                    }}
+                    className={`border-b border-white/[0.05] last:border-b-0 cursor-pointer transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[#22C55E] ${
                       isHome
                         ? "bg-[#F5B731]/10 hover:bg-[#F5B731]/16"
                         : "hover:bg-white/[0.03]"

@@ -302,43 +302,66 @@ function scoreMoveOrder(m: Move): number {
 
 let deadline = 0;
 let aborted = false;
+let allowTimeout = false;
+let nodeCount = 0;
 
-function quiescence(chess: Chess, alpha: number, beta: number, qDepth: number): number {
-  if (Date.now() > deadline) {
+function shouldAbort(): boolean {
+  if (aborted) return true;
+  nodeCount++;
+  if (allowTimeout && (nodeCount & 1023) === 0 && Date.now() > deadline) {
     aborted = true;
+    return true;
+  }
+  return false;
+}
+
+function quiescence(chess: Chess, alpha: number, beta: number, qDepth: number, ply: number): number {
+  if (shouldAbort()) return 0;
+
+  if (chess.isGameOver()) {
+    if (chess.isCheckmate()) return -99999 + ply * 50;
+    return 0;
+  }
+
+  const inCheck = chess.inCheck();
+  let bestScore = -Infinity;
+
+  if (!inCheck) {
+    const standPat = evaluateBoard(chess);
+    if (qDepth <= 0) return standPat;
+    if (standPat >= beta) return standPat;
+    bestScore = standPat;
+    if (standPat > alpha) alpha = standPat;
+  } else if (qDepth <= -2) {
     return evaluateBoard(chess);
   }
-  const standPat = evaluateBoard(chess);
-  if (qDepth <= 0) return standPat;
-  if (standPat >= beta) return beta;
-  if (standPat > alpha) alpha = standPat;
 
-  const moves = chess.moves({ verbose: true });
-  const tactical = moves.filter((m) => Boolean(m.captured || m.promotion));
-  tactical.sort((a, b) => scoreMoveOrder(b) - scoreMoveOrder(a));
+  const allMoves = chess.moves({ verbose: true });
+  const candidates = inCheck
+    ? allMoves
+    : allMoves.filter((m) => Boolean(m.captured || m.promotion));
+  candidates.sort((a, b) => scoreMoveOrder(b) - scoreMoveOrder(a));
 
-  for (const m of tactical) {
+  for (const m of candidates) {
     chess.move(m);
-    const score = -quiescence(chess, -beta, -alpha, qDepth - 1);
+    const score = -quiescence(chess, -beta, -alpha, qDepth - 1, ply + 1);
     chess.undo();
-    if (aborted) return standPat;
-    if (score >= beta) return beta;
+    if (aborted) return 0;
+    if (score > bestScore) bestScore = score;
+    if (score >= beta) return score;
     if (score > alpha) alpha = score;
   }
-  return alpha;
+  return bestScore > -Infinity ? bestScore : alpha;
 }
 
 function negamax(chess: Chess, depth: number, alpha: number, beta: number, ply: number): number {
-  if (Date.now() > deadline) {
-    aborted = true;
-    return 0;
-  }
+  if (shouldAbort()) return 0;
   if (chess.isGameOver()) {
     if (chess.isCheckmate()) return -99999 + ply * 50;
     return 0;
   }
   if (depth <= 0) {
-    return quiescence(chess, alpha, beta, 3);
+    return quiescence(chess, alpha, beta, 3, ply);
   }
 
   const moves = chess.moves({ verbose: true });
@@ -357,8 +380,27 @@ function negamax(chess: Chess, depth: number, alpha: number, beta: number, ply: 
   return best;
 }
 
+function buildChessWithHistory(fen: string, historySan: string[]): Chess {
+  if (historySan.length > 0) {
+    try {
+      const replay = new Chess();
+      for (const san of historySan) {
+        if (!replay.move(san)) break;
+      }
+      const targetPrefix = fen.trim().split(/\s+/).slice(0, 4).join(" ");
+      const replayPrefix = replay.fen().trim().split(/\s+/).slice(0, 4).join(" ");
+      if (targetPrefix === replayPrefix) {
+        return replay;
+      }
+    } catch {
+      // fall back to direct FEN load
+    }
+  }
+  return new Chess(fen);
+}
+
 function findBestMove(fen: string, historySan: string[], targetElo: number, timeBudgetMs: number): AIResponse | null {
-  const chess = new Chess(fen);
+  const chess = buildChessWithHistory(fen, historySan);
   const legal = chess.moves({ verbose: true });
   if (legal.length === 0) return null;
 
@@ -391,30 +433,35 @@ function findBestMove(fen: string, historySan: string[], targetElo: number, time
 
   // Calibrate max depth & subtle variety based on targetElo
   const maxDepth = targetElo >= 1550 ? 4 : targetElo >= 1150 ? 3 : 2;
+  const maxGap = targetElo >= 1500 ? 18 : targetElo >= 1200 ? 48 : 85;
   const clampedBudget = Math.max(200, Math.min(2400, timeBudgetMs));
   deadline = Date.now() + clampedBudget;
   aborted = false;
+  allowTimeout = false;
+  nodeCount = 0;
 
   legal.sort((a, b) => scoreMoveOrder(b) - scoreMoveOrder(a));
 
   let bestMove = legal[0];
   let bestScore = -Infinity;
   let reachedDepth = 1;
-  let rootScores: Array<{ move: Move; score: number }> = [];
+  let rootScores: Array<{ move: Move; score: number; exact: boolean }> = [];
 
   for (let d = 1; d <= maxDepth; d++) {
-    const currentScores: Array<{ move: Move; score: number }> = [];
+    allowTimeout = d > 1;
+    const currentScores: Array<{ move: Move; score: number; exact: boolean }> = [];
     let alpha = -Infinity;
     const beta = Infinity;
     let iterBest = legal[0];
     let iterBestScore = -Infinity;
 
     for (const m of legal) {
+      const searchAlpha = alpha === -Infinity ? -Infinity : alpha - (maxGap + 1);
       chess.move(m);
-      const score = -negamax(chess, d - 1, -beta, -alpha, 1);
+      const score = -negamax(chess, d - 1, -beta, -searchAlpha, 1);
       chess.undo();
       if (aborted) break;
-      currentScores.push({ move: m, score });
+      currentScores.push({ move: m, score, exact: score > searchAlpha });
       if (score > iterBestScore) {
         iterBestScore = score;
         iterBest = m;
@@ -438,13 +485,12 @@ function findBestMove(fen: string, historySan: string[], targetElo: number, time
   }
 
   // For lower/mid ratings, occasionally pick 2nd-best sound move (within small centipawn band)
-  // so games feel realistic & winnable without ever making stupid random blunders.
+  // using only cleanly evaluated (non-cutoff) moves so we never pick a blunder.
   if (rootScores.length >= 2 && bestScore < 85000) {
     rootScores.sort((a, b) => b.score - a.score);
-    const maxGap = targetElo >= 1500 ? 18 : targetElo >= 1200 ? 48 : 85;
     const varietyChance = targetElo >= 1500 ? 0.12 : targetElo >= 1200 ? 0.25 : 0.35;
     if (Math.random() < varietyChance) {
-      const viable = rootScores.filter((rs) => bestScore - rs.score <= maxGap);
+      const viable = rootScores.filter((rs) => rs.exact && bestScore - rs.score <= maxGap);
       if (viable.length > 1) {
         const pick = viable[Math.floor(Math.random() * Math.min(3, viable.length))];
         bestMove = pick.move;

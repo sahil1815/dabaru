@@ -115,9 +115,9 @@ export function ChallengeFriendModal({
             <Link2 className="w-4 h-4 text-[#22C55E]" />
           </div>
           <div>
-            <h1 id="challenge-modal-title" className="text-base font-bold text-white leading-tight">
+            <h2 id="challenge-modal-title" className="text-base font-bold text-white leading-tight">
               Challenge a Friend (1v1)
-            </h1>
+            </h2>
             <p className="text-[11px] text-[#9096A2]">Send the link on Messenger or WhatsApp</p>
           </div>
         </div>

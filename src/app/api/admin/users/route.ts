@@ -34,6 +34,13 @@ function normalizeSort(raw: string | null): UserSort {
   return "last_seen";
 }
 
+const MODE_SQL = `CASE
+  WHEN is_ai = 1 THEN 'ai'
+  WHEN match_mode IN ('friend','queue') THEN match_mode
+  WHEN room_id LIKE 'FRIEND-%' OR CHAR_LENGTH(room_id) = 6 THEN 'friend'
+  ELSE 'queue'
+END`;
+
 export async function GET(req: NextRequest) {
   if (!isDbConfigured()) {
     return NextResponse.json(
@@ -106,40 +113,13 @@ export async function GET(req: NextRequest) {
          )`
       );
     } else if (filter === "friend") {
-      const [friendRows] = await pool.query<RowDataPacket[]>(
-        `SELECT DISTINCT player_id, opponent_id, opponent_name
-         FROM matches
-         WHERE match_mode = 'friend'`
+      whereClauses.push(
+        `EXISTS (
+           SELECT 1 FROM matches m
+           WHERE m.match_mode = 'friend'
+             AND (m.player_id = p.id OR m.opponent_id = p.id)
+         )`
       );
-      const friendIds = new Set<string>();
-      const friendUsernames = new Set<string>();
-      for (const r of friendRows) {
-        if (r.player_id) friendIds.add(String(r.player_id));
-        if (r.opponent_id) {
-          friendIds.add(String(r.opponent_id));
-        } else if (r.opponent_name) {
-          const uname = String(r.opponent_name).trim().toLowerCase();
-          if (uname) friendUsernames.add(uname);
-        }
-      }
-      const idList = Array.from(friendIds);
-      const unameList = Array.from(friendUsernames);
-      if (idList.length === 0 && unameList.length === 0) {
-        return NextResponse.json(
-          { ok: true, total: 0, page, limit, totalPages: 1, users: [] },
-          { headers: { "Cache-Control": "no-store" } }
-        );
-      }
-      const orParts: string[] = [];
-      if (idList.length > 0) {
-        orParts.push(`p.id IN (${idList.map(() => "?").join(",")})`);
-        whereArgs.push(...idList);
-      }
-      if (unameList.length > 0) {
-        orParts.push(`p.username_lower IN (${unameList.map(() => "?").join(",")})`);
-        whereArgs.push(...unameList);
-      }
-      whereClauses.push(`(${orParts.join(" OR ")})`);
     }
 
     const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(" AND ")}` : "";
@@ -181,92 +161,58 @@ export async function GET(req: NextRequest) {
 
     if (playerRows.length > 0) {
       const pageIds = playerRows.map((p) => String(p.id));
-      const pageIdSet = new Set(pageIds);
       const pageIdPh = pageIds.map(() => "?").join(",");
 
-      const pageUnameToId = new Map<string, string>();
-      const pageUnames: string[] = [];
-      for (const p of playerRows) {
-        const pid = String(p.id);
-        const uname =
-          typeof p.username_lower === "string" && p.username_lower.trim()
-            ? p.username_lower.trim().toLowerCase()
-            : String(p.nickname || "").trim().toLowerCase();
-        if (uname && !pageUnameToId.has(uname)) {
-          pageUnameToId.set(uname, pid);
-          pageUnames.push(uname);
-        }
-      }
+      const [[activeRows], [pModeRows], [oModeRows]] = await Promise.all([
+        pool.query<RowDataPacket[]>(
+          `SELECT player_id, activity
+           FROM active_sessions
+           WHERE player_id IN (${pageIdPh})
+             AND last_seen >= (NOW() - INTERVAL 90 SECOND)`,
+          pageIds
+        ),
+        pool.query<RowDataPacket[]>(
+          `SELECT player_id AS pid, (${MODE_SQL}) AS mode_eff, COUNT(*) AS cnt
+           FROM matches
+           WHERE player_id IN (${pageIdPh})
+           GROUP BY player_id, mode_eff`,
+          pageIds
+        ),
+        pool.query<RowDataPacket[]>(
+          `SELECT opponent_id AS pid, (${MODE_SQL}) AS mode_eff, COUNT(*) AS cnt
+           FROM matches
+           WHERE is_ai = 0
+             AND opponent_id IN (${pageIdPh})
+             AND opponent_id <> player_id
+           GROUP BY opponent_id, mode_eff`,
+          pageIds
+        ),
+      ]);
 
-      const [activeRows] = await pool.query<RowDataPacket[]>(
-        `SELECT player_id, activity
-         FROM active_sessions
-         WHERE player_id IN (${pageIdPh})
-           AND last_seen >= (NOW() - INTERVAL 90 SECOND)`,
-        pageIds
-      );
       for (const r of activeRows) {
         if (r.player_id) {
           onlinePlayerMap.set(String(r.player_id), String(r.activity || "lobby"));
         }
       }
 
-      const matchWhereParts = [`player_id IN (${pageIdPh})`, `opponent_id IN (${pageIdPh})`];
-      const matchArgs: string[] = [...pageIds, ...pageIds];
-      if (pageUnames.length > 0) {
-        const unamePh = pageUnames.map(() => "?").join(",");
-        matchWhereParts.push(
-          `(is_ai = 0 AND opponent_id IS NULL AND LOWER(opponent_name) IN (${unamePh}))`
-        );
-        matchArgs.push(...pageUnames);
-      }
-
-      const [matchRows] = await pool.query<RowDataPacket[]>(
-        `SELECT player_id, opponent_id, opponent_name, is_ai, match_mode, room_id
-         FROM matches
-         WHERE ${matchWhereParts.join(" OR ")}`,
-        matchArgs
-      );
-
-      const addMode = (pid: string, mode: "friend" | "queue" | "ai") => {
+      const addMode = (pid: string, modeRaw: string, cnt: number) => {
+        if (!pid || cnt <= 0) return;
         const cur = playerModeCounts.get(pid) ?? {
           friendGames: 0,
           randomHumanGames: 0,
           aiGames: 0,
         };
-        if (mode === "friend") cur.friendGames += 1;
-        else if (mode === "queue") cur.randomHumanGames += 1;
-        else cur.aiGames += 1;
+        if (modeRaw === "friend") cur.friendGames += cnt;
+        else if (modeRaw === "queue") cur.randomHumanGames += cnt;
+        else cur.aiGames += cnt;
         playerModeCounts.set(pid, cur);
       };
 
-      for (const m of matchRows) {
-        const isAI = Number(m.is_ai) === 1;
-        const rawRoomId = m.room_id ? String(m.room_id).trim().toUpperCase() : "";
-        const rawMode = typeof m.match_mode === "string" ? m.match_mode : "";
-        const matchMode: "ai" | "queue" | "friend" = isAI
-          ? "ai"
-          : rawMode === "friend"
-            ? "friend"
-            : rawMode === "queue"
-              ? "queue"
-              : rawRoomId.startsWith("FRIEND-") || rawRoomId.length === 6
-                ? "friend"
-                : "queue";
-
-        const pId = m.player_id ? String(m.player_id) : "";
-        if (pId && pageIdSet.has(pId)) {
-          addMode(pId, matchMode);
-        }
-
-        if (!isAI) {
-          const resolvedOppId = m.opponent_id
-            ? String(m.opponent_id)
-            : pageUnameToId.get(String(m.opponent_name || "").trim().toLowerCase()) || "";
-          if (resolvedOppId && resolvedOppId !== pId && pageIdSet.has(resolvedOppId)) {
-            addMode(resolvedOppId, matchMode);
-          }
-        }
+      for (const r of pModeRows) {
+        addMode(String(r.pid || ""), String(r.mode_eff || "queue"), Number(r.cnt ?? 0));
+      }
+      for (const r of oModeRows) {
+        addMode(String(r.pid || ""), String(r.mode_eff || "queue"), Number(r.cnt ?? 0));
       }
     }
 

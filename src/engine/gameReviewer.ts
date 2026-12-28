@@ -301,11 +301,6 @@ function isMaterialSacrifice(
     const before = new Chess(fenBefore);
     const after = new Chess(fenAfter);
     const matBefore = materialBalanceForColor(before, moverColor);
-    const matAfterImmediate = materialBalanceForColor(after, moverColor);
-
-    if (matAfterImmediate <= matBefore - 2) {
-      return true;
-    }
 
     if (opponentBestUci && opponentBestUci.length >= 4) {
       const reply = after.move({
@@ -532,10 +527,15 @@ export async function analyzeGame(params: {
   const blackAccs: number[] = [];
 
   for (let ply = 1; ply <= totalPlies; ply++) {
-    const color: Color = ply % 2 === 1 ? "w" : "b";
     const san = movesSan[ply - 1];
     const fenBefore = fenHistory[ply - 1];
     const fenAfter = fenHistory[ply];
+    let color: Color;
+    try {
+      color = new Chess(fenBefore).turn();
+    } catch {
+      color = ply % 2 === 1 ? "w" : "b";
+    }
     const beforeEv = rawEvals[ply - 1];
     const afterEv = rawEvals[ply];
     const beforeWhite = evalsByPly[ply - 1];

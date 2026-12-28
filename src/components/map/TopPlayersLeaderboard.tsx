@@ -22,6 +22,7 @@ import type {
 interface TopPlayersLeaderboardProps {
   maxHeightClass?: string;
   compact?: boolean;
+  isActive?: boolean;
 }
 
 const MIN_GAMES_FALLBACK = 3;
@@ -33,6 +34,7 @@ function formatRecord(wins: number, losses: number, draws: number): string {
 export function TopPlayersLeaderboard({
   maxHeightClass = "max-h-[460px]",
   compact = false,
+  isActive = true,
 }: TopPlayersLeaderboardProps) {
   const { profile, playerId, dbConnected, totalMatches } = useDabaru();
   const homeZilla = getDistrictById(profile.zillaId);
@@ -93,8 +95,9 @@ export function TopPlayersLeaderboard({
     return () => ctrl.abort();
   }, [fetchPlayers]);
 
-  // Quietly refresh when totalMatches increases
+  // Quietly refresh when totalMatches increases while this tab is active
   useEffect(() => {
+    if (!isActive) return;
     if (totalMatches > prevMatchesRef.current) {
       prevMatchesRef.current = totalMatches;
       const ctrl = new AbortController();
@@ -102,7 +105,7 @@ export function TopPlayersLeaderboard({
       return () => ctrl.abort();
     }
     prevMatchesRef.current = totalMatches;
-  }, [totalMatches, fetchPlayers]);
+  }, [isActive, totalMatches, fetchPlayers]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -550,17 +553,18 @@ export function TopPlayersLeaderboard({
             </div>
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-2 text-[#9096A2]">
-              <span>
-                Play{" "}
-                <span className="font-bold text-white font-mono">
-                  {myStanding ? myStanding.gamesRemaining : localGamesRemaining}
-                </span>{" "}
-                more{" "}
-                {(myStanding ? myStanding.gamesRemaining : localGamesRemaining) === 1
-                  ? "match"
-                  : "matches"}{" "}
-                to enter Top 50
-              </span>
+              {(() => {
+                const remaining = myStanding ? myStanding.gamesRemaining : localGamesRemaining;
+                if (remaining === 0) {
+                  return <span>Play 1 more match to sync your rank</span>;
+                }
+                return (
+                  <span>
+                    Play <span className="font-bold text-white font-mono">{remaining}</span> more{" "}
+                    {remaining === 1 ? "match" : "matches"} to enter Top 50
+                  </span>
+                );
+              })()}
               <span className="font-mono text-[#D1D5DB] tabular-nums">
                 Your ELO: {myStanding ? myStanding.personalElo : profile.personalElo}
               </span>

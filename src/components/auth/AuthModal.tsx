@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { safeCloseDialog, safeShowModal } from "@/lib/safeDialog";
 import {
   CheckCircle2,
@@ -54,8 +54,10 @@ export function AuthModal({ open, initialTab = "signup", onClose }: AuthModalPro
     available: true,
   });
 
+  const prevOpenRef = useRef(false);
+
   useEffect(() => {
-    if (open) {
+    if (open && !prevOpenRef.current) {
       setTab(initialTab);
       setFormError(null);
       setSuggestion(null);
@@ -65,6 +67,7 @@ export function AuthModal({ open, initialTab = "signup", onClose }: AuthModalPro
         setUsername(profile.nickname);
       }
     }
+    prevOpenRef.current = open;
   }, [open, initialTab, profile.isRegistered, profile.onboarded, profile.nickname, profile.zillaId]);
 
   useEffect(() => {
@@ -182,13 +185,22 @@ export function AuthModal({ open, initialTab = "signup", onClose }: AuthModalPro
   };
 
   const district = getDistrictById(profile.zillaId);
-  const sortedDistricts = [...DISTRICTS].sort((a, b) => a.name.localeCompare(b.name));
+  const sortedDistricts = useMemo(
+    () => [...DISTRICTS].sort((a, b) => a.name.localeCompare(b.name)),
+    []
+  );
 
   return (
     <dialog
       ref={dialogRef}
       aria-labelledby="auth-modal-title"
-      onCancel={() => onClose(false)}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose(false);
+      }}
+      onClose={() => {
+        if (open) onClose(false);
+      }}
       className="w-[min(420px,calc(100vw-1.25rem))] rounded-2xl bg-[#191B1F] text-white border border-white/[0.08] shadow-[0_28px_72px_rgba(0,0,0,0.82)] overflow-hidden"
     >
       {/* Header */}
@@ -202,9 +214,9 @@ export function AuthModal({ open, initialTab = "signup", onClose }: AuthModalPro
             )}
           </div>
           <div>
-            <h1 id="auth-modal-title" className="text-base font-bold text-white leading-tight">
+            <h2 id="auth-modal-title" className="text-base font-bold text-white leading-tight">
               {profile.isRegistered ? "Your Saved Account" : "Save Your Progress"}
-            </h1>
+            </h2>
             <p className="text-[11px] text-[#9096A2]">
               {profile.isRegistered
                 ? "Protected & synced across all your devices"
@@ -332,6 +344,7 @@ export function AuthModal({ open, initialTab = "signup", onClose }: AuthModalPro
                   required
                   minLength={3}
                   maxLength={22}
+                  autoComplete="username"
                   value={username}
                   onChange={(e) => {
                     setUsername(e.target.value);
@@ -414,6 +427,7 @@ export function AuthModal({ open, initialTab = "signup", onClose }: AuthModalPro
                 <input
                   id="auth-email"
                   type="email"
+                  autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="you@example.com"
@@ -430,6 +444,7 @@ export function AuthModal({ open, initialTab = "signup", onClose }: AuthModalPro
                 id="auth-identifier"
                 type="text"
                 required
+                autoComplete="username"
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
                 placeholder="DhakaTiger99 or you@example.com"
@@ -449,6 +464,8 @@ export function AuthModal({ open, initialTab = "signup", onClose }: AuthModalPro
                 type={showPassword ? "text" : "password"}
                 required
                 minLength={tab === "signup" ? 6 : 1}
+                maxLength={128}
+                autoComplete={tab === "signup" ? "new-password" : "current-password"}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder={tab === "signup" ? "Minimum 6 characters" : "Enter your password"}

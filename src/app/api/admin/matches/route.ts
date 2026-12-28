@@ -54,9 +54,16 @@ export async function GET(req: NextRequest) {
     const whereClauses: string[] = [];
     const whereArgs: Array<string | number> = [];
 
-    if (mode !== "all") {
-      whereClauses.push("match_mode = ?");
-      whereArgs.push(mode);
+    if (mode === "ai") {
+      whereClauses.push("(is_ai = 1 OR match_mode = 'ai')");
+    } else if (mode === "friend") {
+      whereClauses.push(
+        "is_ai = 0 AND (match_mode = 'friend' OR (match_mode NOT IN ('queue','friend') AND (room_id LIKE 'FRIEND-%' OR CHAR_LENGTH(room_id) = 6)))"
+      );
+    } else if (mode === "queue") {
+      whereClauses.push(
+        "is_ai = 0 AND (match_mode = 'queue' OR (match_mode NOT IN ('queue','friend') AND NOT (room_id LIKE 'FRIEND-%' OR CHAR_LENGTH(room_id) = 6)))"
+      );
     }
 
     if (q.length > 0) {

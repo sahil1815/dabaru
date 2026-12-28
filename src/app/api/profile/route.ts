@@ -3,8 +3,10 @@ import { DISTRICT_MAP } from "@/data/districts";
 import {
   checkUsernameAvailability,
   generateUniqueUsername,
-  getSessionFromCookies,
   mapPlayerRowToProfile,
+  resolveAuthenticatedPlayer,
+  setGuestSessionCookie,
+  VALID_GUEST_ID_RE,
 } from "@/lib/auth";
 import { ensureSchema, getDhakaDateString, getPool, isDbConfigured, type DbPlayerRow } from "@/lib/db";
 import { checkRateLimit, getClientIpHash, rateLimitResponse } from "@/lib/rateLimit";
@@ -44,13 +46,14 @@ async function handlePost(req: NextRequest) {
       );
     }
 
-    const userSession = await getSessionFromCookies(pool, "user");
-    const playerId = userSession?.playerId || bodyPlayerId;
+    const auth = await resolveAuthenticatedPlayer(pool);
+    const playerId = auth.playerId || (VALID_GUEST_ID_RE.test(bodyPlayerId) ? bodyPlayerId : "");
     const reqZillaRaw = typeof body.zillaId === "string" ? body.zillaId.trim() : "";
     const reqZillaValid = reqZillaRaw.length > 0 && Boolean(DISTRICT_MAP[reqZillaRaw]);
     const fallbackZillaId = reqZillaValid ? reqZillaRaw : "dhaka";
     const rawNick = typeof body.nickname === "string" ? body.nickname.trim().slice(0, 22) : "";
-    const tc = normalizeTimeControl(body.preferredTimeControl);
+    const hasPreferredTc = body.preferredTimeControl !== undefined;
+    const requestedTc = hasPreferredTc ? normalizeTimeControl(body.preferredTimeControl) : null;
     const today = getDhakaDateString();
 
     if (!playerId) {
@@ -62,7 +65,7 @@ async function handlePost(req: NextRequest) {
 
     // Row-lock player record so concurrent requests cannot race to use the 1-time Zilla change twice
     const [existingRows] = await conn.query<DbPlayerRow[]>(
-      "SELECT id, nickname, zilla_id, is_registered, zilla_changes_used FROM players WHERE id = ? LIMIT 1 FOR UPDATE",
+      "SELECT id, nickname, zilla_id, is_registered, zilla_changes_used, preferred_tc FROM players WHERE id = ? LIMIT 1 FOR UPDATE",
       [playerId]
     );
 
@@ -73,8 +76,9 @@ async function handlePost(req: NextRequest) {
       const isRegistered = Number(existing.is_registered ?? 0) === 1;
       const currentZillaId = DISTRICT_MAP[existing.zilla_id] ? existing.zilla_id : "dhaka";
       const changesUsed = Math.max(0, Number(existing.zilla_changes_used ?? 0));
+      const nextTc = requestedTc ?? normalizeTimeControl(existing.preferred_tc);
 
-      if (isRegistered && userSession?.playerId !== playerId) {
+      if (isRegistered && (!auth.isAuthenticatedUser || auth.playerId !== playerId)) {
         await conn.rollback();
         return NextResponse.json(
           { ok: false, error: "Sign in required to edit this registered account." },
@@ -139,7 +143,7 @@ async function handlePost(req: NextRequest) {
                preferred_tc = ?,
                last_seen = NOW()
            WHERE id = ?`,
-          [finalNick, finalNick.toLowerCase(), nextZillaId, nextChangesUsed, tc, playerId]
+          [finalNick, finalNick.toLowerCase(), nextZillaId, nextChangesUsed, nextTc, playerId]
         );
       } else {
         await conn.query(
@@ -149,11 +153,12 @@ async function handlePost(req: NextRequest) {
                preferred_tc = ?,
                last_seen = NOW()
            WHERE id = ?`,
-          [finalNick, finalNick.toLowerCase(), tc, playerId]
+          [finalNick, finalNick.toLowerCase(), nextTc, playerId]
         );
       }
     } else {
       // Brand-new player: starts with zilla_changes_used = 0 (1 free correction later)
+      const initialTc = requestedTc ?? normalizeTimeControl(undefined);
       let finalNick = rawNick;
       if (!finalNick) {
         finalNick = await generateUniqueUsername(conn, fallbackZillaId, playerId);
@@ -183,7 +188,7 @@ async function handlePost(req: NextRequest) {
          (id, nickname, username_lower, zilla_id, zilla_changes_used, personal_elo, ai_rating,
           win_streak, best_streak, today_zilla_elo, today_date, wins, losses, draws, preferred_tc, last_seen)
          VALUES (?, ?, ?, ?, 0, 1200, 350, 0, 0, 0, ?, 0, 0, 0, ?, NOW())`,
-        [playerId, finalNick, finalNick.toLowerCase(), fallbackZillaId, today, tc]
+        [playerId, finalNick, finalNick.toLowerCase(), fallbackZillaId, today, initialTc]
       );
     }
 
@@ -198,12 +203,16 @@ async function handlePost(req: NextRequest) {
 
     const p = rows[0];
     const validZilla = DISTRICT_MAP[p.zilla_id] ? p.zilla_id : "dhaka";
-    return NextResponse.json({
+    const res = NextResponse.json({
       ok: true,
       dbConnected: true,
       playerId: String(p.id),
       profile: mapPlayerRowToProfile(p, today, validZilla),
     });
+    if (Number(p.is_registered ?? 0) === 0) {
+      setGuestSessionCookie(res, String(p.id));
+    }
+    return res;
   } catch (err: unknown) {
     if (conn) {
       await conn.rollback().catch(() => {});

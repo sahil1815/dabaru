@@ -72,8 +72,10 @@ export function ZillaSelectorModal({
   const isChangingToDifferentZilla =
     canChangeZillaOnce && editingZilla && selectedZillaId !== profile.zillaId;
 
+  const prevOpenRef = useRef(false);
+
   useEffect(() => {
-    if (open) {
+    if (open && !prevOpenRef.current) {
       setSelectedZillaId(profile.zillaId);
       setNickname(profile.nickname);
       setTc(profile.preferredTimeControl);
@@ -81,6 +83,7 @@ export function ZillaSelectorModal({
       setEditingZilla(false);
       setSubmitError(null);
     }
+    prevOpenRef.current = open;
   }, [open, profile.zillaId, profile.nickname, profile.preferredTimeControl]);
 
   // Live debounced global unique-username check (guests only)
@@ -208,7 +211,7 @@ export function ZillaSelectorModal({
       setEditingZilla(false);
       onClose();
       if (!isOnboarded || challengeBanner) {
-        onConfirmAndPlay?.(targetZillaId, nickname.trim() || selectedDistrict.name, chosenTc);
+        onConfirmAndPlay?.(targetZillaId, result.nickname || nickname.trim(), chosenTc);
       }
     } finally {
       setSaving(false);
@@ -244,7 +247,7 @@ export function ZillaSelectorModal({
                 </>
               )}
             </div>
-            <h1 id="zilla-modal-title" className="text-xl font-bold tracking-tight text-white">
+            <h2 id="zilla-modal-title" className="text-xl font-bold tracking-tight text-white">
               {isOnboarded ? (
                 <>Your Profile &amp; Settings</>
               ) : (
@@ -252,7 +255,7 @@ export function ZillaSelectorModal({
                   Pick your home Zilla
                 </>
               )}
-            </h1>
+            </h2>
             <p className="text-xs text-[#9096A2] mt-0.5">
               {isPermanentlyLocked ? (
                 "Home Zilla is permanently locked (1/1 change used)"
@@ -406,7 +409,6 @@ export function ZillaSelectorModal({
                   <Search className="w-4 h-4 text-[#9096A2] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="search"
-                    autoFocus={!isOnboarded}
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="Search any of 64 Zillas (e.g. Noakhali, কুমিল্লা, Jessore)..."
@@ -625,7 +627,7 @@ export function ZillaSelectorModal({
                 <div className="min-w-0">
                   <div className="text-sm font-bold text-white leading-tight">Humans Only</div>
                   <div className="text-[11px] text-[#9096A2] leading-snug truncate">
-                    {humansOnly ? "No bots — wait for a real rival" : "Skip AI fallback after 15s"}
+                    {humansOnly ? "No bots — wait for a real rival" : "Allow AI fallback after 15s"}
                   </div>
                 </div>
               </div>

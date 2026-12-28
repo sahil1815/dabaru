@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { type ResultSetHeader, type RowDataPacket } from "mysql2/promise";
 import { DISTRICT_MAP } from "@/data/districts";
-import { getSessionFromCookies } from "@/lib/auth";
+import {
+  resolveAuthenticatedPlayer,
+  setGuestSessionCookie,
+  VALID_GUEST_ID_RE,
+} from "@/lib/auth";
 import { ensureSchema, getPool, isDbConfigured } from "@/lib/db";
 import { checkRateLimit, getClientIpHash, rateLimitResponse } from "@/lib/rateLimit";
 
@@ -29,7 +33,7 @@ function normalizeRating(raw: unknown): number | null {
   return num;
 }
 
-async function handleGet(req: NextRequest) {
+async function handleGet(_req: NextRequest) {
   if (!isDbConfigured()) {
     return NextResponse.json({ ok: true, dbConnected: false, resolvedItems: [] });
   }
@@ -38,11 +42,10 @@ async function handleGet(req: NextRequest) {
     await ensureSchema();
     const pool = getPool();
 
-    const userSession = await getSessionFromCookies(pool, "user");
-    const queryPlayerId = req.nextUrl.searchParams.get("playerId")?.trim().slice(0, 64) || "";
+    const auth = await resolveAuthenticatedPlayer(pool);
 
     let rows: RowDataPacket[] = [];
-    if (userSession?.playerId) {
+    if (auth.isAuthenticatedUser && auth.playerId) {
       const [res] = await pool.query<RowDataPacket[]>(
         `SELECT id, category, message, admin_note, created_at, resolved_at
          FROM user_feedback
@@ -51,10 +54,10 @@ async function handleGet(req: NextRequest) {
            AND user_notified_at IS NULL
          ORDER BY COALESCE(resolved_at, created_at) DESC, id DESC
          LIMIT 5`,
-        [userSession.playerId]
+        [auth.playerId]
       );
       rows = res;
-    } else if (queryPlayerId) {
+    } else if (auth.hasVerifiedGuestCookie && auth.playerId) {
       const [res] = await pool.query<RowDataPacket[]>(
         `SELECT id, category, message, admin_note, created_at, resolved_at
          FROM user_feedback
@@ -64,7 +67,7 @@ async function handleGet(req: NextRequest) {
            AND user_notified_at IS NULL
          ORDER BY COALESCE(resolved_at, created_at) DESC, id DESC
          LIMIT 5`,
-        [queryPlayerId]
+        [auth.playerId]
       );
       rows = res;
     }
@@ -165,8 +168,10 @@ async function handlePost(req: NextRequest) {
       );
     }
 
-    const userSession = await getSessionFromCookies(pool, "user");
-    const effectivePlayerId = userSession?.playerId || bodyPlayerId || "";
+    const auth = await resolveAuthenticatedPlayer(pool);
+    const validFallbackGuestId =
+      !auth.playerId && VALID_GUEST_ID_RE.test(bodyPlayerId) ? bodyPlayerId : "";
+    const effectivePlayerId = auth.playerId || validFallbackGuestId;
 
     const playerRl = await checkRateLimit(pool, {
       scope: "feedback_player",
@@ -187,6 +192,7 @@ async function handlePost(req: NextRequest) {
     let resolvedIsRegistered = 0;
     let resolvedMatchesPlayed = bodyMatchesPlayed;
     let authorizedPlayerRowId: string | null = null;
+    let guestCookieToSet: string | null = null;
 
     if (effectivePlayerId) {
       const [rows] = await pool.query<RowDataPacket[]>(
@@ -197,7 +203,10 @@ async function handlePost(req: NextRequest) {
       if (rows.length > 0) {
         const row = rows[0];
         const rowIsReg = Number(row.is_registered ?? 0) === 1;
-        const isAuthorized = userSession?.playerId === String(row.id) || !rowIsReg;
+        const isAuthorized =
+          (auth.isAuthenticatedUser && auth.playerId === String(row.id)) ||
+          (auth.hasVerifiedGuestCookie && !rowIsReg) ||
+          (!auth.playerId && !rowIsReg);
         if (isAuthorized) {
           authorizedPlayerRowId = String(row.id);
           resolvedPlayerId = String(row.id);
@@ -209,10 +218,16 @@ async function handlePost(req: NextRequest) {
           const dbMatches =
             Number(row.wins ?? 0) + Number(row.losses ?? 0) + Number(row.draws ?? 0);
           resolvedMatchesPlayed = Math.max(dbMatches, bodyMatchesPlayed);
+          if (!auth.playerId && !rowIsReg) {
+            guestCookieToSet = String(row.id);
+          }
         }
-      } else if (!userSession?.playerId) {
-        // Brand-new guest not yet persisted to players table: keep guest player_id so resolved notice still reaches them
+      } else if (!auth.isAuthenticatedUser && VALID_GUEST_ID_RE.test(effectivePlayerId)) {
+        // Brand-new guest not yet persisted to players table: keep guest player_id and issue signed guest cookie
         resolvedPlayerId = effectivePlayerId;
+        if (!auth.hasVerifiedGuestCookie) {
+          guestCookieToSet = effectivePlayerId;
+        }
       }
     }
 
@@ -243,11 +258,15 @@ async function handlePost(req: NextRequest) {
       );
     }
 
-    return NextResponse.json({
+    const res = NextResponse.json({
       ok: true,
       id: Number(insertRes.insertId),
       createdAt: new Date().toISOString(),
     });
+    if (guestCookieToSet) {
+      setGuestSessionCookie(res, guestCookieToSet);
+    }
+    return res;
   } catch (err) {
     console.error("[/api/feedback POST] error:", err);
     return NextResponse.json(
@@ -273,9 +292,7 @@ async function handlePatch(req: NextRequest) {
     await ensureSchema();
     const pool = getPool();
 
-    const userSession = await getSessionFromCookies(pool, "user");
-    const bodyPlayerId =
-      typeof body.playerId === "string" ? body.playerId.trim().slice(0, 64) : "";
+    const auth = await resolveAuthenticatedPlayer(pool);
 
     if (Array.isArray(body.ackResolvedIds)) {
       const rl = await checkRateLimit(pool, {
@@ -301,19 +318,19 @@ async function handlePatch(req: NextRequest) {
       }
 
       const placeholders = cleanIds.map(() => "?").join(",");
-      if (userSession?.playerId) {
+      if (auth.isAuthenticatedUser && auth.playerId) {
         await pool.query(
           `UPDATE user_feedback
            SET user_notified_at = COALESCE(user_notified_at, NOW())
            WHERE player_id = ? AND status = 'resolved' AND id IN (${placeholders})`,
-          [userSession.playerId, ...cleanIds]
+          [auth.playerId, ...cleanIds]
         );
-      } else if (bodyPlayerId) {
+      } else if (auth.hasVerifiedGuestCookie && auth.playerId) {
         await pool.query(
           `UPDATE user_feedback
            SET user_notified_at = COALESCE(user_notified_at, NOW())
            WHERE player_id = ? AND is_registered = 0 AND status = 'resolved' AND id IN (${placeholders})`,
-          [bodyPlayerId, ...cleanIds]
+          [auth.playerId, ...cleanIds]
         );
       }
 
@@ -330,15 +347,15 @@ async function handlePatch(req: NextRequest) {
       return rateLimitResponse(rl.retryAfterSec);
     }
 
-    if (userSession?.playerId) {
+    if (auth.isAuthenticatedUser && auth.playerId) {
       await pool.query(
         "UPDATE players SET feedback_prompt_seen = 1 WHERE id = ?",
-        [userSession.playerId]
+        [auth.playerId]
       );
-    } else if (bodyPlayerId) {
+    } else if (auth.hasVerifiedGuestCookie && auth.playerId) {
       await pool.query(
         "UPDATE players SET feedback_prompt_seen = 1 WHERE id = ? AND is_registered = 0",
-        [bodyPlayerId]
+        [auth.playerId]
       );
     }
 

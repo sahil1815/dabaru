@@ -180,6 +180,7 @@ export function AdminFeedbackPanel({
     adminNote?: string | null
   ) => {
     setBusyId(id);
+    setError(null);
     try {
       const payload: { id: number; status: FeedbackStatus; adminNote?: string | null } = {
         id,
@@ -197,13 +198,18 @@ export function AdminFeedbackPanel({
         onUnauthorized();
         return;
       }
-      if (res.ok) {
-        if (status === "resolved") {
-          setResolvingId(null);
-          setResolveNote("");
-        }
-        await loadFeedback();
+      if (!res.ok) {
+        const json = (await res.json().catch(() => ({}))) as { error?: string };
+        setError(json.error || "Failed to update feedback status.");
+        return;
       }
+      if (status === "resolved") {
+        setResolvingId(null);
+        setResolveNote("");
+      }
+      await loadFeedback();
+    } catch {
+      setError("Network error while updating feedback status.");
     } finally {
       setBusyId(null);
     }
@@ -212,6 +218,7 @@ export function AdminFeedbackPanel({
   const handleMarkAllRead = async () => {
     if (!summary || summary.unread === 0) return;
     setMarkingAll(true);
+    setError(null);
     try {
       const res = await fetch("/api/admin/feedback", {
         method: "PATCH",
@@ -222,9 +229,14 @@ export function AdminFeedbackPanel({
         onUnauthorized();
         return;
       }
-      if (res.ok) {
-        await loadFeedback();
+      if (!res.ok) {
+        const json = (await res.json().catch(() => ({}))) as { error?: string };
+        setError(json.error || "Failed to mark feedback as read.");
+        return;
       }
+      await loadFeedback();
+    } catch {
+      setError("Network error while updating feedback.");
     } finally {
       setMarkingAll(false);
     }
@@ -238,6 +250,7 @@ export function AdminFeedbackPanel({
     }
     setConfirmDeleteId(null);
     setBusyId(id);
+    setError(null);
     try {
       const res = await fetch("/api/admin/feedback", {
         method: "DELETE",
@@ -248,9 +261,14 @@ export function AdminFeedbackPanel({
         onUnauthorized();
         return;
       }
-      if (res.ok) {
-        await loadFeedback();
+      if (!res.ok) {
+        const json = (await res.json().catch(() => ({}))) as { error?: string };
+        setError(json.error || "Failed to delete feedback.");
+        return;
       }
+      await loadFeedback();
+    } catch {
+      setError("Network error while deleting feedback.");
     } finally {
       setBusyId(null);
     }

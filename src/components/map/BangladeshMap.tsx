@@ -1,13 +1,13 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useId, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Trophy, Flame, Users } from "lucide-react";
 import { BD_MAP_PATHS, BD_MAP_VIEWBOX } from "@/data/bdMapPaths";
 import { useDabaru, type RankedZilla } from "@/lib/leaderboardStore";
 
 function getTierColor(rank: number, isHome: boolean, isHovered: boolean): string {
+  if (isHome) return isHovered ? "#FCD34D" : "#F5B731";
   if (isHovered) return "#B8E16F";
-  if (isHome) return "#F5B731";
   if (rank <= 3) return "#D9A426";
   if (rank <= 10) return "#81B64C";
   if (rank <= 25) return "#5D8A42";
@@ -21,6 +21,9 @@ interface BangladeshMapProps {
 }
 
 export function BangladeshMap({ onSelectZilla, compact = false }: BangladeshMapProps) {
+  const uid = useId();
+  const gridPatternId = `${uid}-bd-grid`;
+  const homeGlowId = `${uid}-home-glow`;
   const { rankedZillas, profile, selectedMapZillaId, setSelectedMapZillaId } = useDabaru();
   const [hoveredId, setHoveredId] = useState<string | null>(null);
 
@@ -46,10 +49,10 @@ export function BangladeshMap({ onSelectZilla, compact = false }: BangladeshMapP
         >
           {/* Subtle grid backdrop */}
           <defs>
-            <pattern id="bd-grid" width="24" height="24" patternUnits="userSpaceOnUse">
+            <pattern id={gridPatternId} width="24" height="24" patternUnits="userSpaceOnUse">
               <path d="M 24 0 L 0 0 0 24" fill="none" stroke="rgba(255,255,255,0.03)" strokeWidth="0.7" />
             </pattern>
-            <filter id="home-glow" x="-30%" y="-30%" width="160%" height="160%">
+            <filter id={homeGlowId} x="-30%" y="-30%" width="160%" height="160%">
               <feGaussianBlur stdDeviation="2.5" result="blur" />
               <feMerge>
                 <feMergeNode in="blur" />
@@ -57,7 +60,7 @@ export function BangladeshMap({ onSelectZilla, compact = false }: BangladeshMapP
               </feMerge>
             </filter>
           </defs>
-          <rect x="0" y="0" width="500" height="660" fill="url(#bd-grid)" />
+          <rect x="0" y="0" width="500" height="660" fill={`url(#${gridPatternId})`} />
 
           {/* All 64 District paths */}
           <g>
@@ -92,7 +95,7 @@ export function BangladeshMap({ onSelectZilla, compact = false }: BangladeshMapP
 
           {/* Home Zilla golden beacon pin */}
           {homePath && (
-            <g pointerEvents="none" filter="url(#home-glow)">
+            <g pointerEvents="none" filter={`url(#${homeGlowId})`}>
               <circle
                 cx={homePath.cx}
                 cy={homePath.cy}

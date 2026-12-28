@@ -6,6 +6,14 @@ declare global {
   var __dabaruMysqlPool: Pool | undefined;
   // eslint-disable-next-line no-var
   var __dabaruSchemaPromise: Promise<void> | undefined;
+  // eslint-disable-next-line no-var
+  var __dabaruHasTotalGamesCol: boolean | undefined;
+  // eslint-disable-next-line no-var
+  var __dabaruTotalGamesChecked: boolean | undefined;
+}
+
+export function hasPlayersTotalGamesColumn(): boolean {
+  return Boolean(globalThis.__dabaruHasTotalGamesCol);
 }
 
 export function getDhakaDateString(): string {
@@ -166,13 +174,20 @@ async function runSchemaBootstrap(): Promise<void> {
          (SELECT status FROM player_reports LIMIT 1) AS pr_chk,
          (SELECT COLUMN_TYPE FROM INFORMATION_SCHEMA.COLUMNS
           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'live_rooms' AND COLUMN_NAME = 'recorded'
-          LIMIT 1) AS r_recorded_type`
+          LIMIT 1) AS r_recorded_type,
+         (SELECT fen FROM live_rooms LIMIT 1) AS r_fen_chk,
+         (SELECT merged_into_room_id FROM live_rooms LIMIT 1) AS r_merged_chk,
+         (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'players' AND COLUMN_NAME = 'total_games') AS p_tg_chk`
     );
     const recordedType = String(fast[0]?.r_recorded_type ?? "").toLowerCase();
+    const hasTotalGames = Number(fast[0]?.p_tg_chk ?? 0) > 0;
     if (
       Number(fast[0]?.d_cnt ?? 0) >= DISTRICTS.length &&
-      recordedType.includes("unsigned")
+      recordedType.includes("unsigned") &&
+      (hasTotalGames || Boolean(globalThis.__dabaruTotalGamesChecked))
     ) {
+      globalThis.__dabaruHasTotalGamesCol = hasTotalGames;
       return;
     }
   } catch {
@@ -314,6 +329,8 @@ async function runSchemaBootstrap(): Promise<void> {
       winner_color CHAR(1) NULL,
       end_reason VARCHAR(48) NULL,
       recorded TINYINT UNSIGNED NOT NULL DEFAULT 0,
+      fen VARCHAR(128) NULL,
+      merged_into_room_id VARCHAR(32) NULL,
       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       INDEX idx_rooms_queue (status, mode, time_control, updated_at)
@@ -417,6 +434,8 @@ async function runSchemaBootstrap(): Promise<void> {
   );
   await ensureColumn(pool, "live_rooms", "winner_color", "CHAR(1) NULL");
   await ensureColumn(pool, "live_rooms", "end_reason", "VARCHAR(48) NULL");
+  await ensureColumn(pool, "live_rooms", "fen", "VARCHAR(128) NULL");
+  await ensureColumn(pool, "live_rooms", "merged_into_room_id", "VARCHAR(32) NULL");
   await ensureColumn(pool, "live_rooms", "recorded", "TINYINT UNSIGNED NOT NULL DEFAULT 0");
   const [recordedColRows] = await pool.query<RowDataPacket[]>(
     `SELECT COLUMN_TYPE FROM INFORMATION_SCHEMA.COLUMNS
@@ -566,6 +585,49 @@ async function runSchemaBootstrap(): Promise<void> {
     "idx_players_leaderboard",
     "CREATE INDEX idx_players_leaderboard ON players (personal_elo, wins)"
   );
+
+  // Stored generated column + composite index for qualified leaderboard queries
+  try {
+    const [tgCheckBefore] = await pool.query<RowDataPacket[]>(
+      `SELECT COUNT(*) AS cnt
+       FROM INFORMATION_SCHEMA.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'players' AND COLUMN_NAME = 'total_games'`
+    );
+    if (Number(tgCheckBefore[0]?.cnt ?? 0) === 0) {
+      await pool.query(
+        "ALTER TABLE `players` ADD COLUMN `total_games` INT AS (`wins` + `losses` + `draws`) STORED"
+      );
+    }
+  } catch (err) {
+    console.warn("[db] Could not add players.total_games generated column (falling back):", err);
+  }
+
+  let hasTotalGamesCol = false;
+  try {
+    const [tgCheckAfter] = await pool.query<RowDataPacket[]>(
+      `SELECT COUNT(*) AS cnt
+       FROM INFORMATION_SCHEMA.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'players' AND COLUMN_NAME = 'total_games'`
+    );
+    hasTotalGamesCol = Number(tgCheckAfter[0]?.cnt ?? 0) > 0;
+  } catch {
+    hasTotalGamesCol = false;
+  }
+  globalThis.__dabaruHasTotalGamesCol = hasTotalGamesCol;
+
+  if (hasTotalGamesCol) {
+    try {
+      await ensureIndex(
+        pool,
+        "players",
+        "idx_players_qualified_rank",
+        "CREATE INDEX idx_players_qualified_rank ON players (total_games, personal_elo, wins)"
+      );
+    } catch (err) {
+      console.warn("[db] Could not add idx_players_qualified_rank index:", err);
+    }
+  }
+  globalThis.__dabaruTotalGamesChecked = true;
 
   // Seed all 64 Bangladesh districts at clean REAL baseline (1200 ELO, 0W-0L-0D)
   const [rows] = await pool.query<RowDataPacket[]>("SELECT COUNT(*) AS cnt FROM districts");
