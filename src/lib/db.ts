@@ -342,6 +342,34 @@ async function runSchemaBootstrap(): Promise<void> {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
   `);
 
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS player_reports (
+      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      reporter_id VARCHAR(64) NULL,
+      reporter_name VARCHAR(32) NOT NULL DEFAULT 'Guest',
+      reported_player_id VARCHAR(64) NULL,
+      reported_name VARCHAR(32) NOT NULL DEFAULT 'Rival',
+      reported_zilla_id VARCHAR(40) NULL,
+      room_id VARCHAR(32) NULL,
+      match_id BIGINT NULL,
+      time_control VARCHAR(12) NULL,
+      reason ENUM('engine','stalling','username','other') NOT NULL DEFAULT 'engine',
+      note VARCHAR(500) NULL,
+      moves_san TEXT NULL,
+      reported_color CHAR(1) NULL,
+      reported_tab_switches INT NULL,
+      reported_blur_sec INT NULL,
+      status ENUM('open','reviewed','actioned','dismissed') NOT NULL DEFAULT 'open',
+      admin_note VARCHAR(500) NULL,
+      reviewed_at TIMESTAMP NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_reports_status (status, created_at),
+      INDEX idx_reports_reported (reported_player_id),
+      INDEX idx_reports_room (room_id),
+      UNIQUE KEY uq_report_reporter_room (reporter_id, room_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  `);
+
   // Idempotent column migrations for pre-existing tables
   await ensureColumn(pool, "matches", "room_id", "VARCHAR(32) NULL");
   await ensureColumn(pool, "matches", "opponent_id", "VARCHAR(64) NULL");
@@ -366,6 +394,14 @@ async function runSchemaBootstrap(): Promise<void> {
   await ensureColumn(pool, "live_rooms", "recorded", "TINYINT(1) NOT NULL DEFAULT 0");
   await ensureColumn(pool, "live_rooms", "host_seen_ms", "BIGINT NULL");
   await ensureColumn(pool, "live_rooms", "guest_seen_ms", "BIGINT NULL");
+  await ensureColumn(pool, "live_rooms", "host_tab_switches", "INT NOT NULL DEFAULT 0");
+  await ensureColumn(pool, "live_rooms", "guest_tab_switches", "INT NOT NULL DEFAULT 0");
+  await ensureColumn(pool, "live_rooms", "host_blur_ms", "INT NOT NULL DEFAULT 0");
+  await ensureColumn(pool, "live_rooms", "guest_blur_ms", "INT NOT NULL DEFAULT 0");
+  await ensureColumn(pool, "matches", "host_tab_switches", "INT NULL");
+  await ensureColumn(pool, "matches", "guest_tab_switches", "INT NULL");
+  await ensureColumn(pool, "matches", "host_blur_sec", "INT NULL");
+  await ensureColumn(pool, "matches", "guest_blur_sec", "INT NULL");
 
   // Backfill matches.match_mode safely from live_rooms and historical room_id conventions
   const [needsModeBackfill] = await pool.query<RowDataPacket[]>(
@@ -423,6 +459,9 @@ async function runSchemaBootstrap(): Promise<void> {
   await ensureColumn(pool, "players", "ai_rating", "INT NOT NULL DEFAULT 350");
   await ensureColumn(pool, "players", "zilla_changes_used", "TINYINT NOT NULL DEFAULT 0");
   await ensureColumn(pool, "players", "feedback_prompt_seen", "TINYINT(1) NOT NULL DEFAULT 0");
+  await ensureColumn(pool, "players", "is_banned", "TINYINT(1) NOT NULL DEFAULT 0");
+  await ensureColumn(pool, "players", "ban_reason", "VARCHAR(255) NULL");
+  await ensureColumn(pool, "players", "banned_at", "TIMESTAMP NULL");
   await ensureColumn(pool, "user_feedback", "admin_note", "VARCHAR(500) NULL");
   await ensureColumn(pool, "user_feedback", "resolved_at", "TIMESTAMP NULL");
   await ensureColumn(pool, "user_feedback", "user_notified_at", "TIMESTAMP NULL");

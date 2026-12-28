@@ -147,6 +147,28 @@ async function resolveEffectivePlayerId(pool: Pool, reqPlayerId: string): Promis
   return (userSession?.playerId || reqPlayerId).trim().slice(0, 64);
 }
 
+async function getBanStatus(
+  pool: Pool,
+  playerId: string
+): Promise<{ banned: boolean; reason: string | null }> {
+  if (!playerId) return { banned: false, reason: null };
+  try {
+    const [rows] = await pool.query<RowDataPacket[]>(
+      "SELECT is_banned, ban_reason FROM players WHERE id = ? LIMIT 1",
+      [playerId]
+    );
+    if (rows.length > 0 && Number(rows[0].is_banned ?? 0) === 1) {
+      return {
+        banned: true,
+        reason: rows[0].ban_reason ? String(rows[0].ban_reason) : null,
+      };
+    }
+  } catch {
+    // ignore if column missing during rollout
+  }
+  return { banned: false, reason: null };
+}
+
 async function resolveLockedIdentity(
   pool: Pool,
   reqPlayerId: string,
@@ -345,6 +367,20 @@ export async function POST(req: NextRequest) {
 
       if (!playerId) return NextResponse.json({ ok: false, error: "Missing playerId" }, { status: 400 });
 
+      const ban = await getBanStatus(pool, playerId);
+      if (ban.banned) {
+        return NextResponse.json(
+          {
+            ok: false,
+            banned: true,
+            error:
+              ban.reason ||
+              "Fair Play Restriction: Your account is suspended from human matches.",
+          },
+          { status: 403 }
+        );
+      }
+
       const conn = await pool.getConnection();
       try {
         await conn.beginTransaction();
@@ -454,6 +490,20 @@ export async function POST(req: NextRequest) {
 
       if (!playerId) return NextResponse.json({ ok: false, error: "Missing playerId" }, { status: 400 });
 
+      const ban = await getBanStatus(pool, playerId);
+      if (ban.banned) {
+        return NextResponse.json(
+          {
+            ok: false,
+            banned: true,
+            error:
+              ban.reason ||
+              "Fair Play Restriction: Your account is suspended from human matches.",
+          },
+          { status: 403 }
+        );
+      }
+
       await pool.query(
         `INSERT INTO live_rooms
          (room_id, status, mode, time_control, host_id, host_name, host_zilla_id, host_elo, host_color, moves_json, reactions_json, white_ms, black_ms, recorded)
@@ -492,6 +542,20 @@ export async function POST(req: NextRequest) {
 
       if (!roomId || !playerId) {
         return NextResponse.json({ ok: false, error: "Missing roomId or playerId" }, { status: 400 });
+      }
+
+      const ban = await getBanStatus(pool, playerId);
+      if (ban.banned) {
+        return NextResponse.json(
+          {
+            ok: false,
+            banned: true,
+            error:
+              ban.reason ||
+              "Fair Play Restriction: Your account is suspended from human matches.",
+          },
+          { status: 403 }
+        );
       }
 
       const conn = await pool.getConnection();
@@ -751,14 +815,28 @@ export async function POST(req: NextRequest) {
             (endWinnerColor === "d" || endWinnerColor === senderColor)
         );
 
+        const tabSwitches = Math.max(
+          0,
+          Math.min(999, Math.round(Number(body.tabSwitches) || 0))
+        );
+        const blurMs = Math.max(
+          0,
+          Math.min(3_600_000, Math.round(Number(body.blurMs) || 0))
+        );
+        const swCol = isHost ? "host_tab_switches" : "guest_tab_switches";
+        const blurCol = isHost ? "host_blur_ms" : "guest_blur_ms";
+
         if (shouldEndAtomically) {
           await conn.query(
             `UPDATE live_rooms
-             SET moves_json = ?, ${clockCol} = ?, status = 'ended',
+             SET moves_json = ?, ${clockCol} = ?,
+                 ${swCol} = GREATEST(COALESCE(${swCol}, 0), ?),
+                 ${blurCol} = GREATEST(COALESCE(${blurCol}, 0), ?),
+                 status = 'ended',
                  winner_color = COALESCE(winner_color, ?),
                  end_reason = COALESCE(end_reason, ?)
              WHERE room_id = ?`,
-            [JSON.stringify(moves), finalClockMs, endWinnerColor, endReason, roomId]
+            [JSON.stringify(moves), finalClockMs, tabSwitches, blurMs, endWinnerColor, endReason, roomId]
           );
           await conn.commit();
           return NextResponse.json({
@@ -776,8 +854,12 @@ export async function POST(req: NextRequest) {
 
         const mySeenCol = isHost ? "host_seen_ms" : "guest_seen_ms";
         await conn.query(
-          `UPDATE live_rooms SET moves_json = ?, ${clockCol} = ?, ${mySeenCol} = ? WHERE room_id = ?`,
-          [JSON.stringify(moves), finalClockMs, serverNow, roomId]
+          `UPDATE live_rooms
+           SET moves_json = ?, ${clockCol} = ?, ${mySeenCol} = ?,
+               ${swCol} = GREATEST(COALESCE(${swCol}, 0), ?),
+               ${blurCol} = GREATEST(COALESCE(${blurCol}, 0), ?)
+           WHERE room_id = ?`,
+          [JSON.stringify(moves), finalClockMs, serverNow, tabSwitches, blurMs, roomId]
         );
         await conn.commit();
         return NextResponse.json({

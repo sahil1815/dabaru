@@ -122,13 +122,14 @@ export async function GET(req: NextRequest) {
                 win_streak, best_streak, is_registered
          FROM players
          WHERE (wins + losses + draws) >= ?
+           AND COALESCE(is_banned, 0) = 0
          ORDER BY personal_elo DESC, wins DESC, (wins + losses + draws) DESC, best_streak DESC, id ASC
          LIMIT ?`,
         [MIN_GAMES_FOR_LEADERBOARD, TOP_PLAYERS_LIMIT]
       );
 
       const [countRows] = await pool.query<RowDataPacket[]>(
-        "SELECT COUNT(*) AS cnt FROM players WHERE (wins + losses + draws) >= ?",
+        "SELECT COUNT(*) AS cnt FROM players WHERE (wins + losses + draws) >= ? AND COALESCE(is_banned, 0) = 0",
         [MIN_GAMES_FOR_LEADERBOARD]
       );
 

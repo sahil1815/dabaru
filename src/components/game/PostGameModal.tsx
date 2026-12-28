@@ -9,6 +9,7 @@ import {
   Check,
   Crown,
   Eye,
+  Flag,
   Flame,
   Link2,
   Microscope,
@@ -39,6 +40,9 @@ interface PostGameModalProps {
   onStartGameReview?: () => void;
   showSaveAccountPrompt?: boolean;
   onOpenSignup?: () => void;
+  canReportOpponent?: boolean;
+  alreadyReported?: boolean;
+  onOpenReport?: () => void;
 }
 
 const CONFETTI_PIECES = [
@@ -120,6 +124,9 @@ export function PostGameModal({
   onStartGameReview,
   showSaveAccountPrompt = false,
   onOpenSignup,
+  canReportOpponent = false,
+  alreadyReported = false,
+  onOpenReport,
 }: PostGameModalProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const [copied, setCopied] = useState(false);
@@ -429,6 +436,29 @@ export function PostGameModal({
               className="py-1 text-[11px] font-semibold text-[#4ADE80] hover:underline cursor-pointer"
             >
               Save your rating forever → Create free account
+            </button>
+          )}
+
+          {canReportOpponent && !opponentIsAI && onOpenReport && (
+            <button
+              type="button"
+              onClick={onOpenReport}
+              disabled={alreadyReported}
+              className={`py-0.5 text-[11px] font-medium flex items-center justify-center gap-1 transition-colors ${
+                alreadyReported
+                  ? "text-[#4ADE80] cursor-default"
+                  : "text-[#6B7280] hover:text-[#FCA5A5] cursor-pointer"
+              }`}
+            >
+              {alreadyReported ? (
+                <>
+                  <Check className="w-3 h-3" /> Reported for fair-play review
+                </>
+              ) : (
+                <>
+                  <Flag className="w-3 h-3" /> Report opponent
+                </>
+              )}
             </button>
           )}
         </div>

@@ -57,6 +57,7 @@ import { MoveHistory } from "./MoveHistory";
 import { PlayerClockBar } from "./PlayerClockBar";
 import { PostGameModal } from "./PostGameModal";
 import { ReactionBar } from "./ReactionBar";
+import { ReportPlayerModal } from "./ReportPlayerModal";
 import { ShareCardModal } from "./ShareCardModal";
 import { TimeControlPickerModal } from "./TimeControlPickerModal";
 import { getDistrictById } from "@/data/districts";
@@ -260,6 +261,14 @@ export function GameArena() {
   const [endReason, setEndReason] = useState<string>("");
   const [postGameOpen, setPostGameOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [reportModalOpen, setReportModalOpen] = useState(false);
+  const [reportedRoomId, setReportedRoomId] = useState<string | null>(null);
+
+  // Silent fair-play telemetry (human 1v1 matches only)
+  const matchTabSwitchesRef = useRef(0);
+  const matchBlurMsRef = useRef(0);
+  const blurStartedAtRef = useRef<number | null>(null);
+  const lastBlurCountAtRef = useRef(0);
 
   // One-time post-first-match feedback state
   const [feedbackClientState, setFeedbackClientState] = useState<FeedbackClientState>({
@@ -469,6 +478,49 @@ export function GameArena() {
       setSelectorOpen(true);
     }
   }, [hydrated, profile.onboarded, profile.preferredTimeControl]);
+
+  // Silent fair-play tab-switch / blur tracking during live human 1v1 matches
+  useEffect(() => {
+    if (phase !== "playing" || !isHumanMatch) {
+      blurStartedAtRef.current = null;
+      return;
+    }
+
+    const markLeft = () => {
+      if (gameOverLockedRef.current || phaseRef.current !== "playing") return;
+      const now = Date.now();
+      if (blurStartedAtRef.current === null) {
+        blurStartedAtRef.current = now;
+      }
+      // Dedupe simultaneous visibilitychange + blur firing for the same switch
+      if (now - lastBlurCountAtRef.current > 400) {
+        lastBlurCountAtRef.current = now;
+        matchTabSwitchesRef.current += 1;
+      }
+    };
+
+    const markReturned = () => {
+      if (blurStartedAtRef.current !== null) {
+        matchBlurMsRef.current += Math.max(0, Date.now() - blurStartedAtRef.current);
+        blurStartedAtRef.current = null;
+      }
+    };
+
+    const onVisChange = () => {
+      if (document.visibilityState === "hidden") markLeft();
+      else markReturned();
+    };
+
+    document.addEventListener("visibilitychange", onVisChange);
+    window.addEventListener("blur", markLeft);
+    window.addEventListener("focus", markReturned);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisChange);
+      window.removeEventListener("blur", markLeft);
+      window.removeEventListener("focus", markReturned);
+      markReturned();
+    };
+  }, [phase, isHumanMatch]);
 
   // Preview selected time control on clocks while idle
   useEffect(() => {
@@ -940,6 +992,12 @@ export function GameArena() {
       setConfirmResign(false);
       setOpponentDisconnectSec(null);
       setInactivityWarning(null);
+      setReportModalOpen(false);
+      setReportedRoomId(null);
+      matchTabSwitchesRef.current = 0;
+      matchBlurMsRef.current = 0;
+      blurStartedAtRef.current = null;
+      lastBlurCountAtRef.current = 0;
       updatePremoves([]);
 
       if (!params.isHuman) {
@@ -1633,6 +1691,10 @@ export function GameArena() {
       const isHuman = isHumanMatchRef.current;
       const rid = roomIdRef.current;
       if (isHuman && rid) {
+        const ongoingBlurMs =
+          blurStartedAtRef.current !== null
+            ? Math.max(0, Date.now() - blurStartedAtRef.current)
+            : 0;
         matchmakingProvider.sendMove({
           roomId: rid,
           index: sanList.length - 1,
@@ -1640,6 +1702,8 @@ export function GameArena() {
           to: move.to,
           promotion: move.promotion,
           clockRemainingMs: myColor === "w" ? whiteMsRef.current : blackMsRef.current,
+          tabSwitches: matchTabSwitchesRef.current,
+          blurMs: matchBlurMsRef.current + ongoingBlurMs,
           endGame: terminalResult
             ? {
                 winnerColor: terminalResult.winnerColor,
@@ -2739,6 +2803,7 @@ export function GameArena() {
         {desktopView === "history" && profile.isRegistered && (
           <div className="hidden lg:block w-full">
             <GameHistoryView
+              playerId={playerId}
               playerName={profile.nickname}
               playerZillaId={profile.zillaId}
               playerElo={profile.personalElo}
@@ -3328,6 +3393,28 @@ export function GameArena() {
                     >
                       Back to Lobby
                     </button>
+                    {isHumanMatch && opponent && !opponent.isAI && (
+                      <button
+                        type="button"
+                        disabled={Boolean(roomId && reportedRoomId === roomId)}
+                        onClick={() => setReportModalOpen(true)}
+                        className={`py-0.5 text-[11px] font-medium flex items-center justify-center gap-1 transition-colors ${
+                          roomId && reportedRoomId === roomId
+                            ? "text-[#4ADE80] cursor-default"
+                            : "text-[#6B7280] hover:text-[#FCA5A5] cursor-pointer"
+                        }`}
+                      >
+                        {roomId && reportedRoomId === roomId ? (
+                          <>
+                            <Check className="w-3 h-3" /> Reported for review
+                          </>
+                        ) : (
+                          <>
+                            <Flag className="w-3 h-3" /> Report opponent
+                          </>
+                        )}
+                      </button>
+                    )}
                   </div>
                 )
               )}
@@ -3766,6 +3853,28 @@ export function GameArena() {
                       >
                         Back to Lobby
                       </button>
+                      {isHumanMatch && opponent && !opponent.isAI && (
+                        <button
+                          type="button"
+                          disabled={Boolean(roomId && reportedRoomId === roomId)}
+                          onClick={() => setReportModalOpen(true)}
+                          className={`py-0.5 text-[11px] font-medium flex items-center justify-center gap-1 transition-colors ${
+                            roomId && reportedRoomId === roomId
+                              ? "text-[#4ADE80] cursor-default"
+                              : "text-[#6B7280] hover:text-[#FCA5A5] cursor-pointer"
+                          }`}
+                        >
+                          {roomId && reportedRoomId === roomId ? (
+                            <>
+                              <Check className="w-3 h-3" /> Reported for review
+                            </>
+                          ) : (
+                            <>
+                              <Flag className="w-3 h-3" /> Report opponent
+                            </>
+                          )}
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -3779,6 +3888,7 @@ export function GameArena() {
         {mobileTab === "history" && profile.isRegistered && (
           <div className="lg:hidden w-full">
             <GameHistoryView
+              playerId={playerId}
               playerName={profile.nickname}
               playerZillaId={profile.zillaId}
               playerElo={profile.personalElo}
@@ -4032,6 +4142,12 @@ export function GameArena() {
               setAuthInitialTab("signup");
               setAuthModalOpen(true);
             }}
+            canReportOpponent={isHumanMatch && Boolean(opponent && !opponent.isAI)}
+            alreadyReported={Boolean(roomId && reportedRoomId === roomId)}
+            onOpenReport={() => {
+              setPostGameOpen(false);
+              setReportModalOpen(true);
+            }}
           />
           <ShareCardModal
             open={shareOpen}
@@ -4047,6 +4163,25 @@ export function GameArena() {
             reasonLabel={endReason}
             impact={matchImpact}
           />
+          {isHumanMatch && !opponent.isAI && (
+            <ReportPlayerModal
+              open={reportModalOpen}
+              onClose={() => setReportModalOpen(false)}
+              playerId={playerId}
+              reporterName={profile.nickname}
+              roomId={roomId}
+              opponentId={opponent.id}
+              opponentName={opponent.nickname}
+              opponentZillaId={opponent.zillaId}
+              opponentZillaName={opponent.zillaName}
+              opponentColor={playerColor === "w" ? "b" : "w"}
+              timeControl={activeTc}
+              movesSan={movesSan}
+              onSubmitted={() => {
+                if (roomId) setReportedRoomId(roomId);
+              }}
+            />
+          )}
         </>
       )}
 

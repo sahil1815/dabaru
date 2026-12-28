@@ -24,6 +24,7 @@ import {
   RefreshCw,
   Search,
   Shield,
+  ShieldAlert,
   Shuffle,
   Swords,
   Timer,
@@ -36,6 +37,7 @@ import {
 } from "lucide-react";
 import { TIME_CONTROL_IDS, type TimeControlId } from "@/lib/timeControls";
 import { AdminFeedbackPanel } from "./AdminFeedbackPanel";
+import { AdminReportsPanel } from "./AdminReportsPanel";
 
 interface OutcomeCounters {
   checkmate: number;
@@ -444,7 +446,11 @@ export function AdminDashboard() {
   const [matchesLoading, setMatchesLoading] = useState(false);
   const [matchesError, setMatchesError] = useState<string | null>(null);
 
-  const [activeTab, setActiveTab] = useState<"overview" | "users" | "matches" | "feedback">("overview");
+  const [activeTab, setActiveTab] = useState<"overview" | "users" | "matches" | "feedback" | "reports">("overview");
+  const [reportCounts, setReportCounts] = useState<{ total: number; open: number }>({
+    total: 0,
+    open: 0,
+  });
   const [feedbackCounts, setFeedbackCounts] = useState<{ total: number; unread: number }>({
     total: 0,
     unread: 0,
@@ -495,6 +501,14 @@ export function AdminDashboard() {
   useEffect(() => {
     if (!authenticated) return;
     loadOverview();
+    fetch("/api/admin/reports?status=open", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: { ok?: boolean; counts?: { total: number; open: number } } | null) => {
+        if (j?.ok && j.counts) {
+          setReportCounts({ total: j.counts.total, open: j.counts.open });
+        }
+      })
+      .catch(() => {});
     if (!autoRefresh) return;
     const id = window.setInterval(() => {
       if (document.visibilityState !== "hidden") {
@@ -852,6 +866,7 @@ export function AdminDashboard() {
               { id: "users" as const, label: `Users (${formatNumber(data?.usersSummary.totalUsers ?? 0)})`, icon: Users, unread: 0 },
               { id: "matches" as const, label: `Matches (${formatNumber(data?.matchesSummary.totalMatches ?? 0)})`, icon: Gamepad2, unread: 0 },
               { id: "feedback" as const, label: `Feedback (${formatNumber(feedbackCounts.total)})`, icon: MessageSquareText, unread: feedbackCounts.unread },
+              { id: "reports" as const, label: `Fair Play (${formatNumber(reportCounts.total)})`, icon: ShieldAlert, unread: reportCounts.open },
             ].map((t) => (
               <button
                 key={t.id}
@@ -2247,6 +2262,14 @@ export function AdminDashboard() {
             refreshKey={feedbackRefreshKey}
             onSummaryChange={setFeedbackCounts}
             onUnauthorized={() => setAuthenticated(false)}
+          />
+        )}
+
+        {/* FAIR PLAY / REPORTS TAB */}
+        {activeTab === "reports" && (
+          <AdminReportsPanel
+            refreshKey={feedbackRefreshKey}
+            onCountsChange={(c) => setReportCounts({ total: c.total, open: c.open })}
           />
         )}
       </main>

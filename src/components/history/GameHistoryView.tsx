@@ -11,6 +11,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  Flag,
   History,
   Microscope,
   Pause,
@@ -25,6 +26,7 @@ import { EvalBar } from "@/components/board/EvalBar";
 import { StauntonPiece } from "@/components/board/StauntonPieces";
 import { GameReviewPanel } from "@/components/game/GameReviewPanel";
 import { MoveHistory } from "@/components/game/MoveHistory";
+import { ReportPlayerModal } from "@/components/game/ReportPlayerModal";
 import { getDistrictById } from "@/data/districts";
 import { AI_OPPONENT_ZILLA_ID } from "@/data/rivals";
 import {
@@ -41,6 +43,7 @@ import {
 } from "@/lib/matchReplay";
 
 interface GameHistoryViewProps {
+  playerId?: string;
   playerName: string;
   playerZillaId: string;
   playerElo: number;
@@ -181,6 +184,7 @@ function ReplayPlayerBar({
 }
 
 export function GameHistoryView({
+  playerId = "",
   playerName,
   playerZillaId,
   playerElo,
@@ -208,6 +212,8 @@ export function GameHistoryView({
   const [orientation, setOrientation] = useState<Color>("w");
   const [autoPlaying, setAutoPlaying] = useState<boolean>(false);
   const [copiedPgn, setCopiedPgn] = useState<boolean>(false);
+  const [reportModalOpen, setReportModalOpen] = useState<boolean>(false);
+  const [reportedMatchIds, setReportedMatchIds] = useState<Record<number, boolean>>({});
 
   // Stockfish 19 Review state
   const [reviewActive, setReviewActive] = useState<boolean>(false);
@@ -611,6 +617,31 @@ export function GameHistoryView({
                 </>
               )}
             </button>
+            {!isOppAI && (
+              <button
+                type="button"
+                disabled={Boolean(reportedMatchIds[selectedMatch.id])}
+                onClick={() => setReportModalOpen(true)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${
+                  reportedMatchIds[selectedMatch.id]
+                    ? "bg-[#22C55E]/12 border-[#22C55E]/30 text-[#4ADE80] cursor-default"
+                    : "bg-[#22252B] hover:bg-[#2E2022] border-white/[0.08] hover:border-[#EF4444]/40 text-[#9096A2] hover:text-[#FCA5A5] cursor-pointer"
+                }`}
+                title="Report opponent"
+              >
+                {reportedMatchIds[selectedMatch.id] ? (
+                  <>
+                    <Check className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Reported</span>
+                  </>
+                ) : (
+                  <>
+                    <Flag className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Report</span>
+                  </>
+                )}
+              </button>
+            )}
           </div>
         </div>
 
@@ -836,6 +867,27 @@ export function GameHistoryView({
             )}
           </div>
         </div>
+
+        {!isOppAI && (
+          <ReportPlayerModal
+            open={reportModalOpen}
+            onClose={() => setReportModalOpen(false)}
+            playerId={playerId}
+            reporterName={selectedMatch.playerName || playerName}
+            roomId={selectedMatch.roomId ?? null}
+            matchId={selectedMatch.id}
+            opponentId={null}
+            opponentName={selectedMatch.opponentName}
+            opponentZillaId={selectedMatch.opponentZillaId}
+            opponentZillaName={oZilla?.name ?? null}
+            opponentColor={selectedMatch.playerColor === "w" ? "b" : "w"}
+            timeControl={selectedMatch.timeControl}
+            movesSan={reconstructed.movesSan}
+            onSubmitted={() => {
+              setReportedMatchIds((prev) => ({ ...prev, [selectedMatch.id]: true }));
+            }}
+          />
+        )}
       </div>
     );
   }

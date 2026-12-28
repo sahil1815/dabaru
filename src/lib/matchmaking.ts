@@ -39,6 +39,8 @@ export interface RemoteMovePayload {
   to: string;
   promotion?: string;
   clockRemainingMs: number;
+  tabSwitches?: number;
+  blurMs?: number;
   endGame?: {
     winnerColor: "w" | "b" | "d";
     reason: string;
@@ -602,6 +604,18 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
         })
           .then(async (res) => {
             if (settled) return null;
+            if (res.status === 403) {
+              const errData = (await res.json().catch(() => null)) as
+                | { banned?: boolean; error?: string }
+                | null;
+              if (errData?.banned) {
+                failUnavailable(
+                  errData.error ||
+                    "Fair Play Restriction: Your account is suspended from human matches."
+                );
+                return null;
+              }
+            }
             if (res.status === 503) {
               if (humansOnly) {
                 failUnavailable(
@@ -1076,6 +1090,8 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
           to: move.to,
           promotion: move.promotion,
           clockRemainingMs: move.clockRemainingMs,
+          tabSwitches: move.tabSwitches,
+          blurMs: move.blurMs,
           endGame: move.endGame,
         }),
       });
