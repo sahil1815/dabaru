@@ -63,6 +63,8 @@ const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 // Mid-game disconnect & AFK auto-resign thresholds (human 1v1 matches)
 const DISCONNECT_WARN_MS = 10_000;
 const DISCONNECT_AUTORESIGN_MS = 30_000;
+const DISCONNECT_OFFTURN_WARN_MS = 60_000;
+const DISCONNECT_OFFTURN_AUTORESIGN_MS = 90_000;
 const LEAVE_FASTFORWARD_MS = 15_000;
 const PRESENCE_WRITE_THROTTLE_MS = 4_000;
 const AFK_WARN_WINDOW_MS = 20_000;
@@ -825,20 +827,32 @@ export async function POST(req: NextRequest) {
         );
         const swCol = isHost ? "host_tab_switches" : "guest_tab_switches";
         const blurCol = isHost ? "host_blur_ms" : "guest_blur_ms";
+        const persistTelemetryBestEffort = async () => {
+          if (tabSwitches <= 0 && blurMs <= 0) return;
+          try {
+            await pool.query(
+              `UPDATE live_rooms
+               SET ${swCol} = GREATEST(COALESCE(${swCol}, 0), ?),
+                   ${blurCol} = GREATEST(COALESCE(${blurCol}, 0), ?)
+               WHERE room_id = ?`,
+              [tabSwitches, blurMs, roomId]
+            );
+          } catch {
+            // Non-fatal: telemetry must never break move delivery
+          }
+        };
 
         if (shouldEndAtomically) {
           await conn.query(
             `UPDATE live_rooms
-             SET moves_json = ?, ${clockCol} = ?,
-                 ${swCol} = GREATEST(COALESCE(${swCol}, 0), ?),
-                 ${blurCol} = GREATEST(COALESCE(${blurCol}, 0), ?),
-                 status = 'ended',
+             SET moves_json = ?, ${clockCol} = ?, status = 'ended',
                  winner_color = COALESCE(winner_color, ?),
                  end_reason = COALESCE(end_reason, ?)
              WHERE room_id = ?`,
-            [JSON.stringify(moves), finalClockMs, tabSwitches, blurMs, endWinnerColor, endReason, roomId]
+            [JSON.stringify(moves), finalClockMs, endWinnerColor, endReason, roomId]
           );
           await conn.commit();
+          await persistTelemetryBestEffort();
           return NextResponse.json({
             ok: true,
             index: nextIndex,
@@ -854,14 +868,11 @@ export async function POST(req: NextRequest) {
 
         const mySeenCol = isHost ? "host_seen_ms" : "guest_seen_ms";
         await conn.query(
-          `UPDATE live_rooms
-           SET moves_json = ?, ${clockCol} = ?, ${mySeenCol} = ?,
-               ${swCol} = GREATEST(COALESCE(${swCol}, 0), ?),
-               ${blurCol} = GREATEST(COALESCE(${blurCol}, 0), ?)
-           WHERE room_id = ?`,
-          [JSON.stringify(moves), finalClockMs, serverNow, tabSwitches, blurMs, roomId]
+          `UPDATE live_rooms SET moves_json = ?, ${clockCol} = ?, ${mySeenCol} = ? WHERE room_id = ?`,
+          [JSON.stringify(moves), finalClockMs, serverNow, roomId]
         );
         await conn.commit();
+        await persistTelemetryBestEffort();
         return NextResponse.json({
           ok: true,
           index: nextIndex,
@@ -921,21 +932,28 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ ok: true });
       }
       const [rows] = await pool.query<RoomRow[]>(
-        "SELECT status, host_id, guest_id FROM live_rooms WHERE room_id = ? LIMIT 1",
+        "SELECT status, host_id, guest_id, host_color, moves_json FROM live_rooms WHERE room_id = ? LIMIT 1",
         [roomId]
       );
       if (rows.length > 0 && rows[0].status === "playing") {
         const isHost = rows[0].host_id === playerId;
         const isGuest = rows[0].guest_id === playerId;
         if (isHost || isGuest) {
-          const mySeenCol = isHost ? "host_seen_ms" : "guest_seen_ms";
-          const fastForwardTs = Date.now() - LEAVE_FASTFORWARD_MS;
-          await pool.query(
-            `UPDATE live_rooms
-             SET ${mySeenCol} = LEAST(COALESCE(${mySeenCol}, ?), ?)
-             WHERE room_id = ? AND status = 'playing'`,
-            [fastForwardTs, fastForwardTs, roomId]
-          );
+          const moves = parseJsonArray<StoredMove>(rows[0].moves_json);
+          const turnColor: "w" | "b" = moves.length % 2 === 0 ? "w" : "b";
+          const myColor: "w" | "b" = isHost
+            ? rows[0].host_color === "w" ? "w" : "b"
+            : rows[0].host_color === "w" ? "b" : "w";
+          if (myColor === turnColor) {
+            const mySeenCol = isHost ? "host_seen_ms" : "guest_seen_ms";
+            const fastForwardTs = Date.now() - LEAVE_FASTFORWARD_MS;
+            await pool.query(
+              `UPDATE live_rooms
+               SET ${mySeenCol} = LEAST(COALESCE(${mySeenCol}, ?), ?)
+               WHERE room_id = ? AND status = 'playing'`,
+              [fastForwardTs, fastForwardTs, roomId]
+            );
+          }
         }
       }
       return NextResponse.json({ ok: true });
@@ -1211,9 +1229,19 @@ export async function GET(req: NextRequest) {
 
       // Mid-game disconnect & AFK auto-resign only apply once both sides have moved (ply >= 2)
       if (rawMoves.length >= 2) {
+        const turnColor: "w" | "b" = rawMoves.length % 2 === 0 ? "w" : "b";
+        const oppColor: "w" | "b" = isHost
+          ? room.host_color === "w" ? "b" : "w"
+          : room.host_color === "w" ? "w" : "b";
+        const isOppTurn = oppColor === turnColor;
+        const disconnectLimitMs = isOppTurn
+          ? DISCONNECT_AUTORESIGN_MS
+          : DISCONNECT_OFFTURN_AUTORESIGN_MS;
+        const disconnectWarnMs = isOppTurn ? DISCONNECT_WARN_MS : DISCONNECT_OFFTURN_WARN_MS;
+
         if (oppPrevSeen !== null && Number.isFinite(Number(oppPrevSeen))) {
           const oppOfflineMs = Math.max(0, serverNow - Number(oppPrevSeen));
-          if (oppOfflineMs >= DISCONNECT_AUTORESIGN_MS) {
+          if (oppOfflineMs >= disconnectLimitMs) {
             const winColor = isHost ? room.host_color : room.host_color === "w" ? "b" : "w";
             await pool.query(
               `UPDATE live_rooms
@@ -1226,10 +1254,10 @@ export async function GET(req: NextRequest) {
             room.status = "ended";
             room.winner_color = room.winner_color || winColor;
             room.end_reason = room.end_reason || "Opponent Abandoned";
-          } else if (oppOfflineMs >= DISCONNECT_WARN_MS) {
+          } else if (oppOfflineMs >= disconnectWarnMs) {
             opponentDisconnectRemSec = Math.max(
               1,
-              Math.ceil((DISCONNECT_AUTORESIGN_MS - oppOfflineMs) / 1000)
+              Math.ceil((disconnectLimitMs - oppOfflineMs) / 1000)
             );
           }
         }
@@ -1238,7 +1266,6 @@ export async function GET(req: NextRequest) {
           const afkLimitMs = AFK_LIMIT_BY_TC_MS[normalizedTc];
           if (afkLimitMs !== null) {
             const idleMs = Math.max(0, serverNow - lastMoveTs);
-            const turnColor: "w" | "b" = rawMoves.length % 2 === 0 ? "w" : "b";
             if (idleMs >= afkLimitMs) {
               const winColor = turnColor === "w" ? "b" : "w";
               await pool.query(

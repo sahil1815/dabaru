@@ -144,7 +144,19 @@ async function runSchemaBootstrap(): Promise<void> {
          (SELECT feedback_prompt_seen FROM players LIMIT 1) AS p_fb_chk,
          (SELECT status FROM user_feedback LIMIT 1) AS fb_chk,
          (SELECT admin_note FROM user_feedback LIMIT 1) AS fb_note_chk,
-         (SELECT user_notified_at FROM user_feedback LIMIT 1) AS fb_notify_chk`
+         (SELECT user_notified_at FROM user_feedback LIMIT 1) AS fb_notify_chk,
+         (SELECT host_tab_switches FROM live_rooms LIMIT 1) AS r_htab_chk,
+         (SELECT guest_tab_switches FROM live_rooms LIMIT 1) AS r_gtab_chk,
+         (SELECT host_blur_ms FROM live_rooms LIMIT 1) AS r_hblur_chk,
+         (SELECT guest_blur_ms FROM live_rooms LIMIT 1) AS r_gblur_chk,
+         (SELECT is_banned FROM players LIMIT 1) AS p_ban_chk,
+         (SELECT ban_reason FROM players LIMIT 1) AS p_banr_chk,
+         (SELECT banned_at FROM players LIMIT 1) AS p_bana_chk,
+         (SELECT host_tab_switches FROM matches LIMIT 1) AS m_htab_chk,
+         (SELECT guest_tab_switches FROM matches LIMIT 1) AS m_gtab_chk,
+         (SELECT host_blur_sec FROM matches LIMIT 1) AS m_hblur_chk,
+         (SELECT guest_blur_sec FROM matches LIMIT 1) AS m_gblur_chk,
+         (SELECT status FROM player_reports LIMIT 1) AS pr_chk`
     );
     if (Number(fast[0]?.d_cnt ?? 0) >= DISTRICTS.length) {
       return;
