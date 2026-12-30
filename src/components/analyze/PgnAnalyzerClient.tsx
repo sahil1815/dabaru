@@ -38,6 +38,11 @@ import {
   type ExternalPlatform,
 } from "@/lib/analysisTelemetry";
 import { BOARD_THEMES, BOARD_THEME_IDS, useBoardTheme } from "@/lib/boardThemes";
+import {
+  FacebookFollowModal,
+  markFacebookFollowPrompt,
+  shouldShowFacebookFollowPrompt,
+} from "@/components/analyze/FacebookFollowModal";
 
 const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
@@ -327,6 +332,25 @@ export function PgnAnalyzerClient() {
   });
   const [reviewReport, setReviewReport] = useState<GameReviewReport | null>(null);
   const reviewAbortRef = useRef<AbortController | null>(null);
+  const [showFbFollowModal, setShowFbFollowModal] = useState(false);
+
+  useEffect(() => {
+    if (!shouldShowFacebookFollowPrompt()) return;
+    const timer = window.setTimeout(() => {
+      setShowFbFollowModal(true);
+    }, 650);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  const handleFbFollow = useCallback(() => {
+    markFacebookFollowPrompt("followed");
+    setShowFbFollowModal(false);
+  }, []);
+
+  const handleFbDismiss = useCallback(() => {
+    markFacebookFollowPrompt("dismissed");
+    setShowFbFollowModal(false);
+  }, []);
 
   const stopReview = useCallback(() => {
     if (reviewAbortRef.current) {
@@ -1125,6 +1149,12 @@ export function PgnAnalyzerClient() {
           </div>
         </div>
       </main>
+
+      <FacebookFollowModal
+        open={showFbFollowModal}
+        onFollow={handleFbFollow}
+        onDismiss={handleFbDismiss}
+      />
     </div>
   );
 }
