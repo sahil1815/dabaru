@@ -540,6 +540,17 @@ export function AdminDashboard() {
     []
   );
 
+  const handleReportCountsChange = useCallback(
+    (next: { total: number; open: number }) => {
+      setReportCounts((prev) =>
+        prev.total !== next.total || prev.open !== next.open
+          ? { total: next.total, open: next.open }
+          : prev
+      );
+    },
+    []
+  );
+
   useEffect(() => {
     checkSession();
   }, [checkSession]);
@@ -2351,7 +2362,8 @@ export function AdminDashboard() {
         {activeTab === "reports" && (
           <AdminReportsPanel
             refreshKey={feedbackRefreshKey}
-            onCountsChange={(c) => setReportCounts({ total: c.total, open: c.open })}
+            onCountsChange={handleReportCountsChange}
+            onUnauthorized={handleFeedbackUnauthorized}
           />
         )}
       </main>

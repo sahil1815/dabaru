@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Chess } from "chess.js";
 import {
   Ban,
@@ -63,6 +63,7 @@ export interface AdminReportsCounts {
 
 interface AdminReportsPanelProps {
   onCountsChange?: (counts: AdminReportsCounts) => void;
+  onUnauthorized?: () => void;
   refreshKey?: number;
   previewData?: {
     counts: AdminReportsCounts;
@@ -160,9 +161,11 @@ function parseSanTokens(raw: string): {
 
 export function AdminReportsPanel({
   onCountsChange,
+  onUnauthorized,
   refreshKey = 0,
   previewData,
 }: AdminReportsPanelProps) {
+  const isPreview = Boolean(previewData);
   const [counts, setCounts] = useState<AdminReportsCounts>(
     previewData?.counts ?? {
       total: 0,
@@ -174,8 +177,17 @@ export function AdminReportsPanel({
   );
   const [reports, setReports] = useState<AdminReportItem[]>(previewData?.reports ?? []);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("open");
-  const [loading, setLoading] = useState<boolean>(!previewData);
+  const [loading, setLoading] = useState<boolean>(!isPreview);
+  const [refreshing, setRefreshing] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const onCountsChangeRef = useRef(onCountsChange);
+  const onUnauthorizedRef = useRef(onUnauthorized);
+  const loadedFilterRef = useRef<StatusFilter | null>(null);
+
+  useEffect(() => {
+    onCountsChangeRef.current = onCountsChange;
+    onUnauthorizedRef.current = onUnauthorized;
+  }, [onCountsChange, onUnauthorized]);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [expandedMoves, setExpandedMoves] = useState<Record<number, boolean>>({});
   const [sf19Results, setSf19Results] = useState<
@@ -198,41 +210,72 @@ export function AdminReportsPanel({
   });
 
   const loadReports = useCallback(
-    async (filter: StatusFilter) => {
-      if (previewData) return;
-      setLoading(true);
+    async (
+      filter: StatusFilter,
+      options?: { signal?: AbortSignal; background?: boolean }
+    ) => {
+      if (isPreview) return;
+      const isBackground = Boolean(options?.background);
+      if (isBackground) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
       setError(null);
       try {
-        const res = await fetch(`/api/admin/reports?status=${encodeURIComponent(filter)}`, {
-          cache: "no-store",
-        });
+        const res = await fetch(
+          `/api/admin/reports?status=${encodeURIComponent(filter)}`,
+          {
+            cache: "no-store",
+            signal: options?.signal,
+          }
+        );
+        if (options?.signal?.aborted) return;
+        if (res.status === 401) {
+          onUnauthorizedRef.current?.();
+          return;
+        }
         const data = (await res.json().catch(() => null)) as {
           ok?: boolean;
           counts?: AdminReportsCounts;
           reports?: AdminReportItem[];
           error?: string;
         } | null;
+        if (options?.signal?.aborted) return;
         if (!res.ok || !data?.ok) {
           setError(data?.error || "Failed to load fair-play reports.");
           return;
         }
+        loadedFilterRef.current = filter;
         if (data.counts) {
           setCounts(data.counts);
-          onCountsChange?.(data.counts);
+          onCountsChangeRef.current?.(data.counts);
         }
         setReports(data.reports ?? []);
-      } catch {
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        if (options?.signal?.aborted) return;
         setError("Network error loading reports.");
       } finally {
-        setLoading(false);
+        if (!options?.signal?.aborted) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
-    [onCountsChange, previewData]
+    [isPreview]
   );
 
   useEffect(() => {
-    void loadReports(statusFilter);
-  }, [statusFilter, refreshKey, loadReports]);
+    if (isPreview) return;
+    const controller = new AbortController();
+    const isSameFilter = loadedFilterRef.current === statusFilter;
+    void loadReports(statusFilter, {
+      signal: controller.signal,
+      background: isSameFilter,
+    });
+    return () => controller.abort();
+  }, [statusFilter, refreshKey, loadReports, isPreview]);
 
   const handleRunSf19Check = async (report: AdminReportItem) => {
     if (!report.movesSan || sf19Results[report.id]?.loading) return;
@@ -300,7 +343,7 @@ export function AdminReportsPanel({
         body: JSON.stringify({ id, ...payload }),
       });
       if (res.ok) {
-        await loadReports(statusFilter);
+        await loadReports(statusFilter, { background: true });
       }
     } finally {
       setBusyId(null);
@@ -315,7 +358,7 @@ export function AdminReportsPanel({
         method: "DELETE",
       });
       if (res.ok) {
-        await loadReports(statusFilter);
+        await loadReports(statusFilter, { background: true });
       }
     } finally {
       setBusyId(null);
@@ -398,10 +441,10 @@ export function AdminReportsPanel({
 
         <button
           type="button"
-          onClick={() => void loadReports(statusFilter)}
+          onClick={() => void loadReports(statusFilter, { background: true })}
           className="px-3 py-1.5 rounded-lg bg-[#262421] hover:bg-[#302E2B] border border-[#3A3833] text-xs font-bold text-[#E5E3DE] inline-flex items-center gap-1.5 cursor-pointer"
         >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+          <RefreshCw className={`w-3.5 h-3.5 ${loading || refreshing ? "animate-spin" : ""}`} />
           Refresh
         </button>
       </div>
