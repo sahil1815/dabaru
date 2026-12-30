@@ -48,6 +48,7 @@ const KEY_TYPES = new Set<MoveClassification>([
   "brilliant",
   "great",
   "mistake",
+  "miss",
   "blunder",
 ]);
 

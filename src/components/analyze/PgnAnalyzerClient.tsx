@@ -325,6 +325,7 @@ export function PgnAnalyzerClient() {
   const [copiedPgn, setCopiedPgn] = useState(false);
 
   const [reviewLoading, setReviewLoading] = useState(false);
+  const [analysisDepth, setAnalysisDepth] = useState<"standard" | "deep">("standard");
   const [reviewProgress, setReviewProgress] = useState<ReviewProgress>({
     completed: 0,
     total: 0,
@@ -396,6 +397,7 @@ export function PgnAnalyzerClient() {
           whiteElo: parsed.whiteElo,
           blackElo: parsed.blackElo,
           winnerColor: parsed.winnerColor,
+          mode: analysisDepth,
           onProgress: (prog) => {
             if (!ctrl.signal.aborted) setReviewProgress(prog);
           },
@@ -424,7 +426,7 @@ export function PgnAnalyzerClient() {
         }
       }
     },
-    [stopReview]
+    [stopReview, analysisDepth]
   );
 
   const handleAnalyzePgn = useCallback(() => {
@@ -638,6 +640,7 @@ export function PgnAnalyzerClient() {
       currentAnalyzedMove &&
       (currentAnalyzedMove.classification === "inaccuracy" ||
         currentAnalyzedMove.classification === "mistake" ||
+        currentAnalyzedMove.classification === "miss" ||
         currentAnalyzedMove.classification === "blunder") &&
       currentAnalyzedMove.bestMoveFrom &&
       currentAnalyzedMove.bestMoveTo
@@ -903,32 +906,64 @@ export function PgnAnalyzerClient() {
           <div className="w-full flex flex-col gap-3">
             {!game ? (
               <div className="rounded-2xl bg-[#191B1F] border border-white/[0.08] p-4 sm:p-5 space-y-4">
-                {/* 2-Tab Selector */}
-                <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#131518] border border-white/[0.08]">
-                  <button
-                    type="button"
-                    onClick={() => setImportTab("pgn")}
-                    className={`py-2 px-3 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                      importTab === "pgn"
-                        ? "bg-[#22252B] text-white border border-white/[0.1]"
-                        : "text-[#9096A2] hover:text-white"
-                    }`}
-                  >
-                    <ClipboardPaste className="w-3.5 h-3.5" />
-                    Paste PGN
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setImportTab("chesscom")}
-                    className={`py-2 px-3 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                      importTab === "chesscom"
-                        ? "bg-[#22252B] text-white border border-white/[0.1]"
-                        : "text-[#9096A2] hover:text-white"
-                    }`}
-                  >
-                    <Search className="w-3.5 h-3.5" />
-                    Chess.com Import
-                  </button>
+                {/* 2-Tab Selector + Depth Mode */}
+                <div className="space-y-2.5">
+                  <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#131518] border border-white/[0.08]">
+                    <button
+                      type="button"
+                      onClick={() => setImportTab("pgn")}
+                      className={`py-2 px-3 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                        importTab === "pgn"
+                          ? "bg-[#22252B] text-white border border-white/[0.1]"
+                          : "text-[#9096A2] hover:text-white"
+                      }`}
+                    >
+                      <ClipboardPaste className="w-3.5 h-3.5" />
+                      Paste PGN
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setImportTab("chesscom")}
+                      className={`py-2 px-3 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                        importTab === "chesscom"
+                          ? "bg-[#22252B] text-white border border-white/[0.1]"
+                          : "text-[#9096A2] hover:text-white"
+                      }`}
+                    >
+                      <Search className="w-3.5 h-3.5" />
+                      Chess.com Import
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 px-1">
+                    <span className="text-[11px] font-semibold text-[#9096A2]">
+                      Engine Depth
+                    </span>
+                    <div className="inline-flex rounded-lg bg-[#131518] border border-white/[0.08] p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setAnalysisDepth("standard")}
+                        className={`px-2.5 py-1 rounded-md text-[10.5px] font-bold transition-colors cursor-pointer ${
+                          analysisDepth === "standard"
+                            ? "bg-[#22C55E]/18 text-[#4ADE80]"
+                            : "text-[#9096A2] hover:text-white"
+                        }`}
+                      >
+                        Standard
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAnalysisDepth("deep")}
+                        className={`px-2.5 py-1 rounded-md text-[10.5px] font-bold transition-colors cursor-pointer ${
+                          analysisDepth === "deep"
+                            ? "bg-[#F5B731]/18 text-[#FDE39C]"
+                            : "text-[#9096A2] hover:text-white"
+                        }`}
+                      >
+                        Deep D14
+                      </button>
+                    </div>
+                  </div>
                 </div>
 
                 {importTab === "pgn" ? (

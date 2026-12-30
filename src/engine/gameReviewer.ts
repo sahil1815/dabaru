@@ -10,6 +10,7 @@ export type MoveClassification =
   | "book"
   | "inaccuracy"
   | "mistake"
+  | "miss"
   | "blunder";
 
 export const CLASSIFICATION_ORDER: MoveClassification[] = [
@@ -21,6 +22,7 @@ export const CLASSIFICATION_ORDER: MoveClassification[] = [
   "book",
   "inaccuracy",
   "mistake",
+  "miss",
   "blunder",
 ];
 
@@ -107,6 +109,15 @@ export const CLASSIFICATION_META: Record<MoveClassification, ClassificationMeta>
     textColor: "#FDBA74",
     badgeTextColor: "#261002",
   },
+  miss: {
+    label: "Miss",
+    shortSymbol: "×",
+    color: "#FB7185",
+    bg: "rgba(251, 113, 133, 0.16)",
+    border: "rgba(251, 113, 133, 0.45)",
+    textColor: "#FDA4AF",
+    badgeTextColor: "#FFFFFF",
+  },
   blunder: {
     label: "Blunder",
     shortSymbol: "??",
@@ -183,51 +194,72 @@ const PIECE_VALUES: Record<PieceSymbol, number> = {
   k: 0,
 };
 
-// Curated opening book lines (up to ply 8) for instant Book detection
+// Curated opening book lines (up to ply 10) for instant Book detection
 const BOOK_LINES: string[] = [
-  "e4 e5 Nf3 Nc6 Bc4 Bc5",
-  "e4 e5 Nf3 Nc6 Bc4 Nf6",
-  "e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6",
-  "e4 e5 Nf3 Nc6 Bb5 Nf6 O-O",
-  "e4 e5 Nf3 Nc6 d4 exd4 Nxd4",
-  "e4 e5 Nf3 Nc6 Nc3 Nf6",
-  "e4 e5 Nf3 Nf6 Nxe5 d6",
-  "e4 e5 Nf3 d6 d4",
-  "e4 e5 Nc3 Nf6",
-  "e4 e5 f4 exf4",
-  "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3",
-  "e4 c5 Nf3 Nc6 d4 cxd4 Nxd4",
-  "e4 c5 Nf3 e6 d4 cxd4 Nxd4",
-  "e4 c5 Nc3 Nc6",
-  "e4 c5 c3 d5",
-  "e4 e6 d4 d5 Nc3",
-  "e4 e6 d4 d5 Nd2",
-  "e4 e6 d4 d5 e5 c5",
-  "e4 c6 d4 d5 Nc3 dxe4 Nxe4",
-  "e4 c6 d4 d5 e5 Bf5",
-  "e4 d5 exd5 Qxd5 Nc3 Qa5",
-  "e4 d5 exd5 Nf6 d4 Nxd5",
-  "e4 d6 d4 Nf6 Nc3 g6",
-  "e4 g6 d4 Bg7",
-  "e4 Nf6 e5 Nd5",
-  "d4 d5 c4 e6 Nc3 Nf6",
-  "d4 d5 c4 c6 Nf3 Nf6",
-  "d4 d5 c4 dxc4",
-  "d4 d5 Nf3 Nf6 Bf4",
-  "d4 d5 Bf4 Nf6 e3",
-  "d4 Nf6 c4 g6 Nc3 Bg7 e4 d6",
-  "d4 Nf6 c4 e6 Nc3 Bb4",
-  "d4 Nf6 c4 e6 Nf3 d5",
-  "d4 Nf6 c4 e6 Nf3 b6",
-  "d4 Nf6 Nf3 g6",
-  "d4 f5",
-  "c4 e5 Nc3 Nf6",
-  "c4 c5 Nc3 Nc6",
-  "c4 Nf6 Nc3",
-  "Nf3 d5 d4 Nf6",
-  "Nf3 Nf6 c4 g6",
-  "g3 d5 Bg2",
-  "b3 e5 Bb2",
+  "e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d3",
+  "e4 e5 Nf3 Nc6 Bc4 Bc5 O-O Nf6 d3",
+  "e4 e5 Nf3 Nc6 Bc4 Nf6 d3 Bc5",
+  "e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5",
+  "e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O",
+  "e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6",
+  "e4 e5 Nf3 Nc6 Bb5 Nf6 O-O Nxe4",
+  "e4 e5 Nf3 Nc6 d4 exd4 Nxd4 Bc5",
+  "e4 e5 Nf3 Nc6 d4 exd4 Nxd4 Nf6",
+  "e4 e5 Nf3 Nc6 Nc3 Nf6 Bb5 Bb4",
+  "e4 e5 Nf3 Nc6 Nc3 Nf6 d4 exd4",
+  "e4 e5 Nf3 Nf6 Nxe5 d6 Nf3 Nxe4",
+  "e4 e5 Nf3 Nf6 Nc3 Nc6 Bb5",
+  "e4 e5 Nf3 d6 d4 exd4 Nxd4",
+  "e4 e5 Nc3 Nf6 f4 d5 fxe5",
+  "e4 e5 Nc3 Nf6 Bc4 Nxe4",
+  "e4 e5 f4 exf4 Nf3 g5",
+  "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6",
+  "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 g6",
+  "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 e6",
+  "e4 c5 Nf3 Nc6 d4 cxd4 Nxd4 g6",
+  "e4 c5 Nf3 Nc6 d4 cxd4 Nxd4 e6",
+  "e4 c5 Nf3 e6 d4 cxd4 Nxd4 Nc6",
+  "e4 c5 Nc3 Nc6 g3 g6 Bg2",
+  "e4 c5 c3 d5 exd5 Qxd5 d4",
+  "e4 c5 c3 Nf6 e5 Nd5 d4",
+  "e4 e6 d4 d5 Nc3 Bb4 e5 c5",
+  "e4 e6 d4 d5 Nc3 Nf6 e5 Nfd7",
+  "e4 e6 d4 d5 Nd2 Nf6 e5 Nfd7",
+  "e4 e6 d4 d5 e5 c5 c3 Nc6",
+  "e4 e6 d4 d5 exd5 exd5 Nf3 Nf6",
+  "e4 c6 d4 d5 Nc3 dxe4 Nxe4 Bf5",
+  "e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nd7",
+  "e4 c6 d4 d5 e5 Bf5 Nf3 e6",
+  "e4 c6 d4 d5 exd5 cxd5 c4",
+  "e4 d5 exd5 Qxd5 Nc3 Qa5 d4",
+  "e4 d5 exd5 Nf6 d4 Nxd5 Nf3",
+  "e4 d6 d4 Nf6 Nc3 g6 Nf3",
+  "e4 g6 d4 Bg7 Nc3 d6",
+  "e4 Nf6 e5 Nd5 d4 d6",
+  "d4 d5 c4 e6 Nc3 Nf6 Bg5",
+  "d4 d5 c4 e6 Nc3 Nf6 cxd5",
+  "d4 d5 c4 c6 Nf3 Nf6 Nc3",
+  "d4 d5 c4 c6 Nf3 Nf6 e3",
+  "d4 d5 c4 dxc4 Nf3 Nf6 e3",
+  "d4 d5 Nf3 Nf6 Bf4 c5 e3",
+  "d4 d5 Nf3 Nf6 Bf4 e6 e3",
+  "d4 d5 Bf4 Nf6 e3 c5 c3",
+  "d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Nf3",
+  "d4 Nf6 c4 g6 Nc3 d5 cxd5 Nxd5",
+  "d4 Nf6 c4 e6 Nc3 Bb4 e3 O-O",
+  "d4 Nf6 c4 e6 Nf3 d5 Nc3",
+  "d4 Nf6 c4 e6 Nf3 b6 g3",
+  "d4 Nf6 c4 c5 d5 e6 Nc3",
+  "d4 Nf6 Nf3 g6 g3 Bg7 Bg2",
+  "d4 Nf6 Nf3 d5 Bf4 c5 e3",
+  "d4 f5 g3 Nf6 Bg2 e6",
+  "c4 e5 Nc3 Nf6 g3 d5",
+  "c4 c5 Nc3 Nc6 g3 g6 Bg2",
+  "c4 Nf6 Nc3 e6 e4 d5",
+  "Nf3 d5 d4 Nf6 c4 e6",
+  "Nf3 Nf6 c4 g6 Nc3 Bg7",
+  "g3 d5 Bg2 Nf6 Nf3",
+  "b3 e5 Bb2 Nc6 e3",
 ];
 
 const BOOK_PREFIXES = new Set<string>();
@@ -274,6 +306,7 @@ function emptyCounts(): Record<MoveClassification, number> {
     book: 0,
     inaccuracy: 0,
     mistake: 0,
+    miss: 0,
     blunder: 0,
   };
 }
@@ -400,6 +433,10 @@ function buildCoachComment(
       return bestSan
         ? `Mistake — ${bestSan} kept a much better position.`
         : "Mistake — this gave your opponent a real chance.";
+    case "miss":
+      return bestSan
+        ? `Missed win — ${bestSan} took a decisive advantage.`
+        : "Missed win — you had a strong tactical chance here.";
     case "blunder":
       return bestSan
         ? `Blunder! ${bestSan} was the move to play.`
@@ -428,10 +465,56 @@ function toWhitePerspective(
   };
 }
 
-function computeSideAccuracy(accuracies: number[]): number {
-  if (accuracies.length === 0) return 100;
-  const avg = accuracies.reduce((sum, v) => sum + v, 0) / accuracies.length;
-  return Math.round(avg * 10) / 10;
+interface SideAccSample {
+  accuracy: number;
+  winPctBefore: number;
+  winPctAfter: number;
+  ply: number;
+}
+
+// Lichess-grade Volatility-Weighted Mean + Harmonic Mean with decided-endgame dampening
+function computeSideAccuracy(samples: SideAccSample[], evalsByPly: PlyEvalPoint[]): number {
+  const n = samples.length;
+  if (n === 0) return 100;
+
+  const totalPlies = Math.max(1, evalsByPly.length - 1);
+  const windowSize = Math.min(8, Math.max(2, Math.round(totalPlies / 10)));
+
+  let weightedSum = 0;
+  let weightTotal = 0;
+  let harmonicInvSum = 0;
+
+  for (const s of samples) {
+    const start = Math.max(0, s.ply - windowSize);
+    const end = Math.min(totalPlies, s.ply + windowSize);
+    let sum = 0;
+    let count = 0;
+    for (let i = start; i <= end; i++) {
+      sum += evalsByPly[i]?.whiteWinPct ?? 50;
+      count += 1;
+    }
+    const mean = count > 0 ? sum / count : 50;
+    let varianceSum = 0;
+    for (let i = start; i <= end; i++) {
+      const diff = (evalsByPly[i]?.whiteWinPct ?? 50) - mean;
+      varianceSum += diff * diff;
+    }
+    const stdDev = count > 0 ? Math.sqrt(varianceSum / count) : 0;
+    const volatility = Math.min(12, Math.max(0.5, stdDev));
+
+    const moveLoss = Math.max(0, s.winPctBefore - s.winPctAfter);
+    const isDecidedTrivial = (s.winPctBefore >= 97 || s.winPctBefore <= 3) && moveLoss < 2.0;
+    const weight = isDecidedTrivial ? volatility * 0.25 : volatility;
+
+    weightedSum += s.accuracy * weight;
+    weightTotal += weight;
+    harmonicInvSum += 1 / Math.max(s.accuracy, 12);
+  }
+
+  const weightedAvg = weightTotal > 0 ? weightedSum / weightTotal : 0;
+  const harmonicAvg = harmonicInvSum > 0 ? n / harmonicInvSum : 0;
+  const blended = weightedAvg * 0.6 + harmonicAvg * 0.4;
+  return Math.max(0, Math.min(100, Math.round(blended * 10) / 10));
 }
 
 const ACCURACY_TO_ELO_KNOTS: ReadonlyArray<readonly [number, number]> = [
@@ -488,6 +571,7 @@ function computePerformanceRating(params: {
       params.counts.brilliant * 35 +
         params.counts.great * 20 -
         params.counts.blunder * 55 -
+        params.counts.miss * 25 -
         params.counts.mistake * 20
     )
   );
@@ -503,6 +587,7 @@ export async function analyzeGame(params: {
   whiteElo?: number;
   blackElo?: number;
   winnerColor?: "w" | "b" | "d" | null;
+  mode?: "standard" | "deep";
   onProgress?: (progress: ReviewProgress) => void;
   signal?: AbortSignal;
 }): Promise<GameReviewReport | null> {
@@ -513,6 +598,7 @@ export async function analyzeGame(params: {
     whiteElo,
     blackElo,
     winnerColor = null,
+    mode = "standard",
     onProgress,
     signal,
   } = params;
@@ -520,9 +606,19 @@ export async function analyzeGame(params: {
   if (totalPlies === 0 || fenHistory.length < 2) return null;
 
   const isLongGame = totalPlies > 80;
-  const sfOpts = isLongGame
-    ? { depth: 8, moveTimeMs: 75, multiPv: 2 }
-    : { depth: 10, moveTimeMs: 105, multiPv: 2 };
+  const baseSfOpts =
+    mode === "deep"
+      ? { depth: 14, moveTimeMs: 240 }
+      : isLongGame
+        ? { depth: 10, moveTimeMs: 115 }
+        : { depth: 12, moveTimeMs: 140 };
+  const sfOptsForPly = (ply: number) => {
+    const prev = ply > 0 ? evalsByPly[ply - 1] : null;
+    const isDecidedOrOpening =
+      ply <= 2 ||
+      (prev !== null && (prev.whiteMate !== null || Math.abs(prev.whiteCp) >= 550));
+    return { ...baseSfOpts, multiPv: isDecidedOrOpening ? 1 : 2 };
+  };
 
   const stockfishAvailable = await stockfishBridge.ensureReady();
   if (stockfishAvailable) {
@@ -544,7 +640,7 @@ export async function analyzeGame(params: {
     evalsByPly[0] = { whiteCp: 20, whiteMate: null, whiteWinPct: cpToWhiteWinPct(20, null) };
   } else {
     const startEv = stockfishAvailable
-      ? (await stockfishBridge.analyzePosition(fenHistory[0], sfOpts)) ?? staticFallbackEval(fenHistory[0])
+      ? (await stockfishBridge.analyzePosition(fenHistory[0], sfOptsForPly(0))) ?? staticFallbackEval(fenHistory[0])
       : staticFallbackEval(fenHistory[0]);
     if (signal?.aborted) return null;
     rawEvals[0] = startEv;
@@ -573,7 +669,7 @@ export async function analyzeGame(params: {
     } else if (chess.isDraw()) {
       ev = { cp: 0, mate: null, bestUci: "", depth: 0 };
     } else if (stockfishAvailable) {
-      const analyzed = await stockfishBridge.analyzePosition(fen, sfOpts);
+      const analyzed = await stockfishBridge.analyzePosition(fen, sfOptsForPly(ply));
       if (signal?.aborted) {
         stockfishBridge.stopAnalysis();
         return null;
@@ -598,8 +694,9 @@ export async function analyzeGame(params: {
   const classificationsByPly: Record<number, MoveClassification> = {};
   const whiteCounts = emptyCounts();
   const blackCounts = emptyCounts();
-  const whiteAccs: number[] = [];
-  const blackAccs: number[] = [];
+  const whiteAccs: SideAccSample[] = [];
+  const blackAccs: SideAccSample[] = [];
+  let prevMoveWinLoss = 0;
 
   for (let ply = 1; ply <= totalPlies; ply++) {
     const san = movesSan[ply - 1];
@@ -652,14 +749,22 @@ export async function analyzeGame(params: {
     const winPctAfter = color === "w" ? afterWhite.whiteWinPct : 100 - afterWhite.whiteWinPct;
     const winLoss = Math.max(0, winPctBefore - winPctAfter);
     const moveAcc = winLossToAccuracy(winLoss);
+    const moverCpBefore = color === "w" ? beforeWhite.whiteCp : -beforeWhite.whiteCp;
+    const moverCpAfter = color === "w" ? afterWhite.whiteCp : -afterWhite.whiteCp;
+    const cpLoss =
+      beforeWhite.whiteMate === null && afterWhite.whiteMate === null
+        ? Math.max(0, moverCpBefore - moverCpAfter)
+        : null;
+    const isSaturatedWon = winPctBefore >= 97 && winPctAfter >= 97;
+    const isSaturatedLost = winPctBefore <= 3 && winPctAfter <= 3;
 
     const bestUci = beforeEv.bestUci || null;
     const bestInfo = uciToSan(fenBefore, bestUci);
     const isBestMove = Boolean(bestUci && playedUci === bestUci);
     const isMateDelivered = san.endsWith("#");
     const isBook =
-      ply <= 8 &&
-      winLoss <= 3.0 &&
+      ply <= 10 &&
+      winLoss <= 2.5 &&
       BOOK_PREFIXES.has(movesSan.slice(0, ply).join(" "));
 
     // Mate before/after from mover's perspective
@@ -676,12 +781,16 @@ export async function analyzeGame(params: {
           ? afterWhite.whiteMate
           : -afterWhite.whiteMate;
 
-    const missedForcedMate =
+    const isMissedForcedMate =
       mateBeforeForMover !== null &&
       mateBeforeForMover > 0 &&
-      mateBeforeForMover <= 3 &&
-      (mateAfterForMover === null || mateAfterForMover <= 0) &&
-      winPctAfter < 70;
+      mateBeforeForMover <= 5 &&
+      (mateAfterForMover === null || mateAfterForMover <= 0);
+    const isMissedWin =
+      winPctBefore >= 66 &&
+      winLoss >= 12.0 &&
+      winPctAfter >= 42 &&
+      (prevMoveWinLoss >= 10.0 || (winPctBefore >= 74 && winLoss >= 16.0));
 
     // Second-best gap for "Great" move detection
     let secondBestGap = 0;
@@ -712,8 +821,10 @@ export async function analyzeGame(params: {
       classification = "book";
     } else if (isMateDelivered) {
       classification = "best";
-    } else if (missedForcedMate) {
+    } else if (isMissedForcedMate && winPctAfter < 55) {
       classification = "blunder";
+    } else if (isMissedForcedMate) {
+      classification = "miss";
     } else if (
       engineUsed === "stockfish" &&
       ply > 2 &&
@@ -731,27 +842,44 @@ export async function analyzeGame(params: {
       winPctBefore <= 96
     ) {
       classification = "great";
-    } else if (isBestMove || winLoss <= 0.8) {
+    } else if (
+      isBestMove ||
+      (!isSaturatedWon && !isSaturatedLost && winLoss <= 0.15 && (cpLoss === null || cpLoss <= 12))
+    ) {
       classification = "best";
-    } else if (winLoss <= 2.5) {
+    } else if (isSaturatedWon) {
+      classification = cpLoss !== null && cpLoss > 120 ? "good" : "excellent";
+    } else if (isSaturatedLost) {
+      classification = cpLoss !== null && cpLoss <= 30 ? "excellent" : "good";
+    } else if (isMissedWin) {
+      classification = "miss";
+    } else if (winLoss <= 2.2) {
       classification = "excellent";
     } else if (winLoss <= 5.5) {
       classification = "good";
-    } else if (winLoss <= 11.5) {
+    } else if (winLoss <= 10.5) {
       classification = "inaccuracy";
-    } else if (winLoss <= 21.0) {
+    } else if (winLoss <= 19.5) {
       classification = "mistake";
     } else {
       classification = "blunder";
     }
 
+    prevMoveWinLoss = winLoss;
+
+    const accSample: SideAccSample = {
+      accuracy: moveAcc,
+      winPctBefore,
+      winPctAfter,
+      ply,
+    };
     classificationsByPly[ply] = classification;
     if (color === "w") {
       whiteCounts[classification]++;
-      whiteAccs.push(moveAcc);
+      whiteAccs.push(accSample);
     } else {
       blackCounts[classification]++;
-      blackAccs.push(moveAcc);
+      blackAccs.push(accSample);
     }
 
     const hideBestMove = classification === "best" || classification === "book" || classification === "brilliant" || classification === "great";
@@ -780,8 +908,8 @@ export async function analyzeGame(params: {
     });
   }
 
-  const whiteAccuracy = computeSideAccuracy(whiteAccs);
-  const blackAccuracy = computeSideAccuracy(blackAccs);
+  const whiteAccuracy = computeSideAccuracy(whiteAccs, evalsByPly);
+  const blackAccuracy = computeSideAccuracy(blackAccs, evalsByPly);
   const whiteOutcome: "win" | "loss" | "draw" | null =
     winnerColor === "w" ? "win" : winnerColor === "b" ? "loss" : winnerColor === "d" ? "draw" : null;
   const blackOutcome: "win" | "loss" | "draw" | null =

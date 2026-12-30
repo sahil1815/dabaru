@@ -2955,6 +2955,7 @@ export function GameArena() {
       currentAnalyzedMove &&
       (currentAnalyzedMove.classification === "inaccuracy" ||
         currentAnalyzedMove.classification === "mistake" ||
+        currentAnalyzedMove.classification === "miss" ||
         currentAnalyzedMove.classification === "blunder") &&
       currentAnalyzedMove.bestMoveFrom &&
       currentAnalyzedMove.bestMoveTo
