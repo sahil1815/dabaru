@@ -93,15 +93,49 @@ const DISCONNECT_OFFTURN_WARN_MS = 60_000;
 const DISCONNECT_OFFTURN_AUTORESIGN_MS = 90_000;
 const LEAVE_FASTFORWARD_MS = 15_000;
 const PRESENCE_WRITE_THROTTLE_MS = 4_000;
-const AFK_WARN_WINDOW_MS = 20_000;
+const AFK_WARN_WINDOW_MS = 30_000;
+const FORCED_MOVE_AFK_LIMIT_MS = 35_000;
+const FORCED_MOVE_WARN_WINDOW_MS = 20_000;
 const AFK_LIMIT_BY_TC_MS: Record<TimeControlId, number | null> = {
   "1+0": null,
-  "2+1": null,
-  "3+0": 75_000,
-  "3+2": 90_000,
-  "5+0": 105_000,
-  "10+0": 165_000,
+  "2+1": 55_000,
+  "3+0": 60_000,
+  "3+2": 70_000,
+  "5+0": 90_000,
+  "10+0": 135_000,
 };
+
+function isForcedSingleLegalMove(roomFen: string | null, moves: StoredMove[]): boolean {
+  try {
+    let chess: Chess;
+    if (roomFen && roomFen.trim().length > 0) {
+      try {
+        chess = new Chess(roomFen);
+      } catch {
+        chess = new Chess();
+        for (const mv of moves) {
+          const mvPromo =
+            typeof mv.promotion === "string" && ALLOWED_PROMOTIONS.has(mv.promotion)
+              ? mv.promotion
+              : undefined;
+          chess.move({ from: mv.from, to: mv.to, ...(mvPromo ? { promotion: mvPromo } : {}) });
+        }
+      }
+    } else {
+      chess = new Chess();
+      for (const mv of moves) {
+        const mvPromo =
+          typeof mv.promotion === "string" && ALLOWED_PROMOTIONS.has(mv.promotion)
+            ? mv.promotion
+            : undefined;
+        chess.move({ from: mv.from, to: mv.to, ...(mvPromo ? { promotion: mvPromo } : {}) });
+      }
+    }
+    return chess.moves().length === 1;
+  } catch {
+    return false;
+  }
+}
 
 // Server-verified capped lag compensation & long-poll settings
 const MAX_POLL_WAIT_COMP_MS = 800;
@@ -1424,6 +1458,7 @@ async function handleGet(req: NextRequest) {
     const sinceMove = Math.max(0, Number(req.nextUrl.searchParams.get("sinceMove") || 0));
     const sinceReactionTs = Math.max(0, Number(req.nextUrl.searchParams.get("sinceReactionTs") || 0));
     const wantWait = req.nextUrl.searchParams.get("wait") === "1";
+    const isBackground = req.nextUrl.searchParams.get("bg") === "1";
 
     if (!roomId) return NextResponse.json({ ok: false, error: "Missing roomId" }, { status: 400 });
 
@@ -1495,11 +1530,17 @@ async function handleGet(req: NextRequest) {
     const isGuest = room.guest_id === playerId;
     const normalizedTc = normalizeTimeControl(room.time_control);
 
-    // Update presence first so opponent sees us online while we hold a short long-poll
+    // Update presence first so opponent sees us online while we hold a short long-poll.
+    // Do NOT refresh presence if a player backgrounds the tab on their own turn (stops rage-stall loophole).
     if (room.status === "playing" && (isHost || isGuest)) {
+      const preTurnColor: "w" | "b" = rawMoves.length % 2 === 0 ? "w" : "b";
+      const myColor: "w" | "b" = isHost
+        ? (room.host_color === "w" ? "w" : "b")
+        : (room.host_color === "w" ? "b" : "w");
+      const isBgOnMyTurn = isBackground && myColor === preTurnColor;
       const mySeenCol = isHost ? "host_seen_ms" : "guest_seen_ms";
       const myPrevSeen = isHost ? room.host_seen_ms : room.guest_seen_ms;
-      if (!myPrevSeen || serverNow - Number(myPrevSeen) >= PRESENCE_WRITE_THROTTLE_MS) {
+      if (!isBgOnMyTurn && (!myPrevSeen || serverNow - Number(myPrevSeen) >= PRESENCE_WRITE_THROTTLE_MS)) {
         await pool.query(
           `UPDATE live_rooms SET ${mySeenCol} = ? WHERE room_id = ? AND status = 'playing'`,
           [serverNow, activeRoomId]
@@ -1508,10 +1549,6 @@ async function handleGet(req: NextRequest) {
 
       // Instant low-latency long-poll: hold up to 2.5s when waiting for opponent's move
       if (wantWait) {
-        const currentTurnColor: "w" | "b" = rawMoves.length % 2 === 0 ? "w" : "b";
-        const myColor: "w" | "b" = isHost
-          ? (room.host_color === "w" ? "w" : "b")
-          : (room.host_color === "w" ? "b" : "w");
         const hasNewMovesNow = rawMoves.some(
           (m, idx) => (typeof m.index === "number" ? m.index : idx) >= sinceMove && m.senderId !== playerId
         );
@@ -1526,13 +1563,19 @@ async function handleGet(req: NextRequest) {
             : 0;
         const afkLimitNow = AFK_LIMIT_BY_TC_MS[normalizedTc];
         const idleNow = lastMoveTs !== null ? Math.max(0, serverNow - lastMoveTs) : 0;
+        const isForcedNow =
+          rawMoves.length >= 2 &&
+          afkLimitNow !== null &&
+          idleNow >= FORCED_MOVE_AFK_LIMIT_MS - FORCED_MOVE_WARN_WINDOW_MS &&
+          isForcedSingleLegalMove(room.fen, rawMoves);
         const nearTimeoutOrDisconnect =
           (rawMoves.length < 2 && oppOfflineNow >= 20_000) ||
           (rawMoves.length >= 2 && oppOfflineNow >= DISCONNECT_WARN_MS) ||
-          (rawMoves.length >= 2 && afkLimitNow !== null && idleNow >= afkLimitNow - AFK_WARN_WINDOW_MS);
+          (rawMoves.length >= 2 && afkLimitNow !== null && idleNow >= afkLimitNow - AFK_WARN_WINDOW_MS) ||
+          isForcedNow;
 
         if (
-          myColor !== currentTurnColor &&
+          myColor !== preTurnColor &&
           !hasNewMovesNow &&
           !hasNewReactionsNow &&
           !nearTimeoutOrDisconnect
@@ -1619,6 +1662,7 @@ async function handleGet(req: NextRequest) {
               room.status = "ended";
               room.winner_color = room.winner_color || winColor;
               room.end_reason = room.end_reason || "Opponent Abandoned";
+              clearRoomState(activeRoomId);
             }
           } else if (oppOfflineMs >= disconnectWarnMs) {
             opponentDisconnectRemSec = Math.max(
@@ -1629,10 +1673,19 @@ async function handleGet(req: NextRequest) {
         }
 
         if (room.status === "playing" && lastMoveTs !== null) {
-          const afkLimitMs = AFK_LIMIT_BY_TC_MS[normalizedTc];
-          if (afkLimitMs !== null) {
+          const baseAfkLimitMs = AFK_LIMIT_BY_TC_MS[normalizedTc];
+          if (baseAfkLimitMs !== null) {
             const idleMs = Math.max(0, serverNow - lastMoveTs);
-            if (idleMs >= afkLimitMs) {
+            const isForced =
+              idleMs >= FORCED_MOVE_AFK_LIMIT_MS - FORCED_MOVE_WARN_WINDOW_MS &&
+              isForcedSingleLegalMove(room.fen, rawMoves);
+            const effectiveAfkLimitMs = isForced
+              ? Math.min(baseAfkLimitMs, FORCED_MOVE_AFK_LIMIT_MS)
+              : baseAfkLimitMs;
+            const effectiveWarnWindowMs = isForced
+              ? FORCED_MOVE_WARN_WINDOW_MS
+              : AFK_WARN_WINDOW_MS;
+            if (idleMs >= effectiveAfkLimitMs) {
               const winColor = turnColor === "w" ? "b" : "w";
               const [endRes] = await pool.query<ResultSetHeader>(
                 `UPDATE live_rooms
@@ -1646,9 +1699,10 @@ async function handleGet(req: NextRequest) {
                 room.status = "ended";
                 room.winner_color = room.winner_color || winColor;
                 room.end_reason = room.end_reason || "Inactivity Auto-Resign";
+                clearRoomState(activeRoomId);
               }
-            } else if (afkLimitMs - idleMs <= AFK_WARN_WINDOW_MS) {
-              inactivityRemSec = Math.max(1, Math.ceil((afkLimitMs - idleMs) / 1000));
+            } else if (effectiveAfkLimitMs - idleMs <= effectiveWarnWindowMs) {
+              inactivityRemSec = Math.max(1, Math.ceil((effectiveAfkLimitMs - idleMs) / 1000));
               inactivityColor = turnColor;
             }
           }

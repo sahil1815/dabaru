@@ -212,6 +212,7 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
   private activePlayerId: string | null = null;
   private pollTimer: number | null = null;
   private activePollAbort: AbortController | null = null;
+  private visCleanup: (() => void) | null = null;
   private pollEpoch = 0;
   private fastPolling = false;
   private isMyTurn = false;
@@ -254,6 +255,10 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
     this.clearRetryTimers();
     this.scheduleTickFn = null;
     this.nextPollScheduledAt = 0;
+    if (this.visCleanup) {
+      this.visCleanup();
+      this.visCleanup = null;
+    }
     if (this.activePollAbort) {
       this.activePollAbort.abort();
       this.activePollAbort = null;
@@ -327,6 +332,21 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
     };
     this.scheduleTickFn = scheduleNext;
 
+    if (typeof document !== "undefined") {
+      const onVisibilityChange = () => {
+        if (
+          document.visibilityState === "visible" &&
+          this.pollEpoch === epoch &&
+          this.activeRoomId === roomId &&
+          !this.endedNotified
+        ) {
+          scheduleNext(30);
+        }
+      };
+      document.addEventListener("visibilitychange", onVisibilityChange);
+      this.visCleanup = () => document.removeEventListener("visibilitychange", onVisibilityChange);
+    }
+
     const tick = async () => {
       if (this.pollEpoch !== epoch || this.activeRoomId !== roomId || !this.activePlayerId) return;
       const waitingOnOpponent = !this.isMyTurn;
@@ -338,10 +358,14 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
           ? this.callbacks.getLocalPly(roomId)
           : this.seenMoves;
         const waitParam = waitingOnOpponent ? "&wait=1" : "";
+        const bgParam =
+          typeof document !== "undefined" && document.visibilityState === "hidden"
+            ? "&bg=1"
+            : "";
         const res = await fetch(
           `/api/matchmaking?roomId=${encodeURIComponent(roomId)}&playerId=${encodeURIComponent(
             this.activePlayerId
-          )}&sinceMove=${sinceMove}&sinceReactionTs=${this.seenReactionTs}${waitParam}`,
+          )}&sinceMove=${sinceMove}&sinceReactionTs=${this.seenReactionTs}${waitParam}${bgParam}`,
           { cache: "no-store", signal: ctrl.signal }
         );
         if (this.pollEpoch !== epoch || this.activeRoomId !== roomId) return;
