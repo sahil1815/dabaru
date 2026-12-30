@@ -121,6 +121,17 @@ export function normalizeTimeControl(
   return fallback;
 }
 
+export type QueueTimeControl = TimeControlId | "any";
+export const DEFAULT_ANY_FALLBACK_TC: TimeControlId = "3+0";
+
+export function normalizeQueueTimeControl(
+  raw: unknown,
+  fallback: TimeControlId = "1+0"
+): QueueTimeControl {
+  if (raw === "any") return "any";
+  return normalizeTimeControl(raw, fallback);
+}
+
 export function getTimeControlInitialMs(raw: unknown): number {
   return TIME_CONTROLS[normalizeTimeControl(raw)].initialMs;
 }

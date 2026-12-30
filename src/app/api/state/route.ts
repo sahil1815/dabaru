@@ -50,7 +50,7 @@ interface SharedStateSnapshot {
   onlineCount: number;
   totalMatches: number;
   playingByTc: Record<TimeControlId, number>;
-  waitingRooms: Array<{ tc: TimeControlId; zillaId: string; hostId: string }>;
+  waitingRooms: Array<{ tc: TimeControlId | "any"; zillaId: string; hostId: string }>;
 }
 
 const SHARED_CACHE_TTL_MS = 5_000;
@@ -151,7 +151,7 @@ export async function GET(req: NextRequest) {
         [QUEUE_WINDOW_MAX_SEC]
       );
       const waitingRooms = waitingRoomRows.map((r) => ({
-        tc: normalizeTimeControl(r.time_control),
+        tc: r.time_control === "any" ? ("any" as const) : normalizeTimeControl(r.time_control),
         zillaId: String(r.host_zilla_id || ""),
         hostId: String(r.host_id || ""),
       }));
@@ -252,10 +252,17 @@ export async function GET(req: NextRequest) {
     const queueActivity = Object.fromEntries(
       TIME_CONTROL_IDS.map((tc) => [tc, { waiting: 0, playing: playingByTc[tc] ?? 0 }])
     ) as Record<TimeControlId, { waiting: number; playing: number }>;
+    let anyWaitingCount = 0;
+    let totalWaitingRivals = 0;
     for (const r of waitingRooms) {
       if (viewerPlayerId && r.hostId === viewerPlayerId) continue;
       if (viewerZillaId && r.zillaId === viewerZillaId) continue;
-      queueActivity[r.tc].waiting += 1;
+      totalWaitingRivals += 1;
+      if (r.tc === "any") {
+        anyWaitingCount += 1;
+      } else {
+        queueActivity[r.tc].waiting += 1;
+      }
     }
 
     const res = NextResponse.json(
@@ -268,6 +275,8 @@ export async function GET(req: NextRequest) {
         onlineCount,
         totalMatches,
         queueActivity,
+        anyWaitingCount,
+        totalWaitingRivals,
         playerId: effectivePlayerId,
         profile,
       },

@@ -17,6 +17,7 @@ import {
   TIME_CONTROLS,
   TIME_CONTROL_IDS,
   normalizeTimeControl,
+  type QueueTimeControl,
   type TimeControlId,
   type TimeControlConfig,
 } from "./timeControls";
@@ -25,6 +26,7 @@ export {
   TIME_CONTROLS,
   TIME_CONTROL_IDS,
   normalizeTimeControl,
+  type QueueTimeControl,
   type TimeControlId,
   type TimeControlConfig,
 };
@@ -226,6 +228,8 @@ interface DabaruContextValue {
   ticker: TickerItem[];
   onlineCount: number;
   queueActivity: QueueActivityMap;
+  anyWaitingCount: number;
+  totalWaitingRivals: number;
   lastSyncError: string | null;
   updateAvailable: boolean;
   applyPendingUpdate: () => boolean;
@@ -269,6 +273,8 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
   const [ticker, setTicker] = useState<TickerItem[]>([]);
   const [onlineCount, setOnlineCount] = useState(1);
   const [queueActivity, setQueueActivity] = useState<QueueActivityMap>(buildEmptyQueueActivity);
+  const [anyWaitingCount, setAnyWaitingCount] = useState(0);
+  const [totalWaitingRivals, setTotalWaitingRivals] = useState(0);
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const [selectedMapZillaId, setSelectedMapZillaId] = useState<string | null>(null);
 
@@ -480,6 +486,8 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
         ticker?: TickerItem[];
         onlineCount?: number;
         queueActivity?: Partial<QueueActivityMap>;
+        anyWaitingCount?: number;
+        totalWaitingRivals?: number;
         totalMatches?: number;
         playerId?: string | null;
         profile?: PlayerProfile | null;
@@ -526,6 +534,12 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
             ])
           ) as QueueActivityMap
         );
+      }
+      if (typeof data.anyWaitingCount === "number") {
+        setAnyWaitingCount(Math.max(0, data.anyWaitingCount));
+      }
+      if (typeof data.totalWaitingRivals === "number") {
+        setTotalWaitingRivals(Math.max(0, data.totalWaitingRivals));
       }
 
       // Only apply server profile if no newer local profile/match mutation occurred mid-flight
@@ -1250,6 +1264,8 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
       ticker,
       onlineCount,
       queueActivity,
+      anyWaitingCount,
+      totalWaitingRivals,
       lastSyncError,
       updateAvailable,
       applyPendingUpdate,
@@ -1277,6 +1293,8 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
       ticker,
       onlineCount,
       queueActivity,
+      anyWaitingCount,
+      totalWaitingRivals,
       lastSyncError,
       updateAvailable,
       applyPendingUpdate,

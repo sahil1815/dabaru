@@ -194,27 +194,79 @@ export const ChessBoard = React.memo(function ChessBoard({
   // Track last move completed via drag-and-drop so we don't double-animate it
   const draggedMoveKeyRef = useRef<string | null>(null);
 
-  const [selectedState, setSelectedState] = useState<{ fen: string; sq: Square } | null>(null);
-  const [activeDragState, setActiveDragState] = useState<{ fen: string; visual: ActiveDragVisual } | null>(null);
-  const [hoverState, setHoverState] = useState<{ fen: string; sq: Square } | null>(null);
+  const chess = useMemo(() => createSafeChess(fen), [fen]);
+  const board = useMemo(() => chess.board(), [chess]);
+  const displayBoard = useMemo(
+    () => (canPremove && premoves.length > 0 ? applyPremovesToBoard(board, premoves) : board),
+    [canPremove, premoves, board]
+  );
+
+  // Preserve click-selection and mid-air drag across opponent moves (like Chess.com / Lichess)
+  // as long as the same piece is still on its origin square and the board remains playable.
+  const [selectedState, setSelectedState] = useState<{
+    sq: Square;
+    pieceType: PieceSymbol;
+    pieceColor: Color;
+  } | null>(null);
+  const [activeDragState, setActiveDragState] = useState<ActiveDragVisual | null>(null);
+  const [hoverSq, setHoverSq] = useState<Square | null>(null);
   const [promotionState, setPromotionState] = useState<{ fen: string; promo: PendingPromotion } | null>(null);
 
-  const selectedSquare = selectedState?.fen === fen ? selectedState.sq : null;
-  const activeDrag = activeDragState?.fen === fen ? activeDragState.visual : null;
-  const hoverSquare = hoverState?.fen === fen ? hoverState.sq : null;
+  const selectedSquare: Square | null = useMemo(() => {
+    if (!selectedState || (!interactive && !canPremove)) return null;
+    const { rankIdx, fileIdx } = squareToIndices(selectedState.sq);
+    const p = displayBoard[rankIdx]?.[fileIdx];
+    if (
+      p &&
+      p.color === playerColor &&
+      p.color === selectedState.pieceColor &&
+      p.type === selectedState.pieceType
+    ) {
+      return selectedState.sq;
+    }
+    return null;
+  }, [selectedState, interactive, canPremove, displayBoard, playerColor]);
+
+  const activeDrag: ActiveDragVisual | null = useMemo(() => {
+    if (!activeDragState || (!interactive && !canPremove)) return null;
+    const { rankIdx, fileIdx } = squareToIndices(activeDragState.from);
+    const p = displayBoard[rankIdx]?.[fileIdx];
+    if (p && p.color === playerColor && p.type === activeDragState.type) {
+      return activeDragState;
+    }
+    return null;
+  }, [activeDragState, interactive, canPremove, displayBoard, playerColor]);
+
+  const hoverSquare = activeDrag ? hoverSq : null;
   const promotion = promotionState?.fen === fen ? promotionState.promo : null;
 
   const setSelectedSquare = useCallback(
-    (sq: Square | null) => setSelectedState(sq ? { fen, sq } : null),
-    [fen]
+    (sq: Square | null, piece?: { type: PieceSymbol; color: Color } | null) => {
+      if (!sq) {
+        setSelectedState(null);
+        return;
+      }
+      if (piece) {
+        setSelectedState({ sq, pieceType: piece.type, pieceColor: piece.color });
+        return;
+      }
+      const { rankIdx, fileIdx } = squareToIndices(sq);
+      const boardPiece = displayBoard[rankIdx]?.[fileIdx];
+      if (boardPiece) {
+        setSelectedState({ sq, pieceType: boardPiece.type, pieceColor: boardPiece.color });
+      } else {
+        setSelectedState(null);
+      }
+    },
+    [displayBoard]
   );
   const setActiveDrag = useCallback(
-    (visual: ActiveDragVisual | null) => setActiveDragState(visual ? { fen, visual } : null),
-    [fen]
+    (visual: ActiveDragVisual | null) => setActiveDragState(visual),
+    []
   );
   const setHoverSquare = useCallback(
-    (sq: Square | null) => setHoverState(sq ? { fen, sq } : null),
-    [fen]
+    (sq: Square | null) => setHoverSq(sq),
+    []
   );
   const setPromotion = useCallback(
     (promo: PendingPromotion | null) => setPromotionState(promo ? { fen, promo } : null),
@@ -225,27 +277,24 @@ export const ChessBoard = React.memo(function ChessBoard({
   const dragGhostRef = useRef<HTMLDivElement | null>(null);
   const hoverSquareRef = useRef<Square | null>(null);
 
-  // Ref-only cleanup when FEN advances (zero post-paint setState double-render)
-  useEffect(() => {
-    dragRef.current = null;
-    hoverSquareRef.current = null;
-    boardRectRef.current = null;
-  }, [fen]);
-
+  // Only drop an in-progress drag if the board is locked or that piece was captured/moved
   useEffect(() => {
     if (!interactive && !canPremove) {
       dragRef.current = null;
       hoverSquareRef.current = null;
       boardRectRef.current = null;
+      return;
     }
-  }, [interactive, canPremove]);
-
-  const chess = useMemo(() => createSafeChess(fen), [fen]);
-  const board = useMemo(() => chess.board(), [chess]);
-  const displayBoard = useMemo(
-    () => (canPremove && premoves.length > 0 ? applyPremovesToBoard(board, premoves) : board),
-    [canPremove, premoves, board]
-  );
+    const d = dragRef.current;
+    if (!d) return;
+    const { rankIdx, fileIdx } = squareToIndices(d.from);
+    const p = displayBoard[rankIdx]?.[fileIdx];
+    if (!p || p.color !== playerColor || p.type !== d.type) {
+      dragRef.current = null;
+      hoverSquareRef.current = null;
+      boardRectRef.current = null;
+    }
+  }, [fen, interactive, canPremove, displayBoard, playerColor]);
 
   const premoveSquareState = useMemo(() => {
     const map = new Map<Square, { isFirst: boolean; stepBadge: number | null }>();
@@ -415,7 +464,7 @@ export const ChessBoard = React.memo(function ChessBoard({
           }
           const rect = containerRef.current?.getBoundingClientRect() ?? null;
           boardRectRef.current = rect;
-          setSelectedSquare(sq);
+          setSelectedSquare(sq, piece);
           dragRef.current = {
             from: sq,
             color: piece.color,
@@ -451,7 +500,7 @@ export const ChessBoard = React.memo(function ChessBoard({
         }
         const rect = containerRef.current?.getBoundingClientRect() ?? null;
         boardRectRef.current = rect;
-        setSelectedSquare(sq);
+        setSelectedSquare(sq, virtualPiece);
         dragRef.current = {
           from: sq,
           color: virtualPiece.color,

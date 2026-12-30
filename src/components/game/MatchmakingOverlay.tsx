@@ -1,18 +1,22 @@
 "use client";
 
 import React from "react";
-import { Bot, Clock, Radio, ShieldCheck, Timer, Users, X, Zap } from "lucide-react";
+import { Bot, Clock, Radio, ShieldCheck, Shuffle, Timer, Users, X, Zap } from "lucide-react";
 import {
   getProgressiveQueueStage,
   getQueueEloRange,
   getQueueFunnelConfig,
 } from "@/lib/elo";
-import { TIME_CONTROLS, type TimeControlId } from "@/lib/leaderboardStore";
+import {
+  TIME_CONTROLS,
+  type QueueTimeControl,
+  type TimeControlId,
+} from "@/lib/leaderboardStore";
 
 interface MatchmakingOverlayProps {
   zillaName: string;
   zillaBnName: string;
-  timeControl: TimeControlId;
+  timeControl: QueueTimeControl;
   playerElo: number;
   onlineCount: number;
   statusMessage: string;
@@ -92,16 +96,25 @@ export function MatchmakingOverlay({
 
       {/* Quiet inline eyebrow (replaces filled queue & Humans Only pills) */}
       <div className="flex items-center justify-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[0.1em] text-[#9096A2] shrink-0">
-        {TIME_CONTROLS[timeControl].category === "bullet" ? (
-          <Zap className="w-3 h-3 text-[#F5B731] shrink-0" />
-        ) : TIME_CONTROLS[timeControl].category === "rapid" ? (
-          <Timer className="w-3 h-3 text-[#4ADE80] shrink-0" />
+        {timeControl === "any" ? (
+          <>
+            <Shuffle className="w-3 h-3 text-[#4ADE80] shrink-0" />
+            <span className="text-[#DCFCE7]">Any Format · All Queues</span>
+          </>
         ) : (
-          <Clock className="w-3 h-3 text-[#22C55E] shrink-0" />
+          <>
+            {TIME_CONTROLS[timeControl].category === "bullet" ? (
+              <Zap className="w-3 h-3 text-[#F5B731] shrink-0" />
+            ) : TIME_CONTROLS[timeControl].category === "rapid" ? (
+              <Timer className="w-3 h-3 text-[#4ADE80] shrink-0" />
+            ) : (
+              <Clock className="w-3 h-3 text-[#22C55E] shrink-0" />
+            )}
+            <span>
+              {timeControl} {TIME_CONTROLS[timeControl].modeName}
+            </span>
+          </>
         )}
-        <span>
-          {timeControl} {TIME_CONTROLS[timeControl].modeName}
-        </span>
         {humansOnly && (
           <>
             <span className="text-white/25" aria-hidden="true">

@@ -7,7 +7,12 @@
 import { type Color } from "chess.js";
 import { pickRivalForMatch, type ReactionChip } from "@/data/rivals";
 import { getQueueEloRange, getQueueFunnelConfig, INITIAL_AI_RATING } from "./elo";
-import { type TimeControlId } from "./leaderboardStore";
+import {
+  DEFAULT_ANY_FALLBACK_TC,
+  normalizeTimeControl,
+  type QueueTimeControl,
+  type TimeControlId,
+} from "./timeControls";
 
 export interface PlayerSummary {
   id: string;
@@ -166,7 +171,7 @@ export class MatchmakingUnavailableError extends Error {
 export interface MatchmakingProvider {
   findMatch(
     player: PlayerSummary,
-    timeControl: TimeControlId,
+    timeControl: QueueTimeControl,
     signal: AbortSignal,
     callbacks?: MatchmakingCallbacks,
     options?: FindMatchOptions
@@ -544,13 +549,15 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
 
   public findMatch(
     player: PlayerSummary,
-    timeControl: TimeControlId,
+    timeControl: QueueTimeControl,
     signal: AbortSignal,
     callbacks: MatchmakingCallbacks = {},
     options: FindMatchOptions = {}
   ): Promise<MatchFoundPayload> {
     this.callbacks = callbacks;
     this.stopPolling();
+    const isAny = timeControl === "any";
+    const fallbackTc: TimeControlId = isAny ? DEFAULT_ANY_FALLBACK_TC : timeControl;
     const onlineCount = options.onlineCount ?? 1;
     const humansOnly = Boolean(options.humansOnly);
     const totalMatches = Math.max(0, Number(options.totalMatches ?? 0));
@@ -611,7 +618,7 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
         resolve({
           roomId: `ai-${rival.id}`,
           playerColor: Math.random() < 0.52 ? "w" : "b",
-          timeControl,
+          timeControl: fallbackTc,
           opponent: rival,
           isHuman: false,
           matchMode: "ai",
@@ -644,7 +651,9 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
       const { min: minElo, max: maxElo } = getQueueEloRange(player.elo, initialFunnel.stage1Diff);
 
       callbacks.onStatus?.(
-        `Searching ${timeControl} rivals rated ${minElo}–${maxElo} ELO...`
+        isAny
+          ? `Searching all formats for rivals rated ${minElo}–${maxElo} ELO...`
+          : `Searching ${timeControl} rivals rated ${minElo}–${maxElo} ELO...`
       );
       timers.push(
         window.setTimeout(() => {
@@ -662,13 +671,23 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
         );
         timers.push(
           window.setTimeout(() => {
-            if (!settled) callbacks.onStatus?.(`Opening to any rival human in ${timeControl}...`);
+            if (!settled) {
+              callbacks.onStatus?.(
+                isAny
+                  ? "Opening to any rival human across all formats..."
+                  : `Opening to any rival human in ${timeControl}...`
+              );
+            }
           }, initialFunnel.stage2EndSec * 1000)
         );
         timers.push(
           window.setTimeout(() => {
             if (!settled) {
-              callbacks.onStatus?.(`Waiting for a real rival in ${timeControl} (no bots)...`);
+              callbacks.onStatus?.(
+                isAny
+                  ? "Waiting for a real rival in any format (no bots)..."
+                  : `Waiting for a real rival in ${timeControl} (no bots)...`
+              );
             }
           }, 15_000)
         );
@@ -745,6 +764,7 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
                     status?: string;
                     roomId?: string;
                     playerColor?: Color;
+                    timeControl?: string;
                     opponent?: PlayerSummary;
                     onlineCount?: number;
                     playingCount?: number;
@@ -761,7 +781,7 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
                 resolve({
                   roomId: data.roomId,
                   playerColor: data.playerColor ?? "b",
-                  timeControl,
+                  timeControl: normalizeTimeControl(data.timeControl, fallbackTc),
                   opponent: { ...data.opponent, isAI: false },
                   isHuman: true,
                   matchMode: "queue",
@@ -809,7 +829,9 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
                         window.setTimeout(() => {
                           if (!settled) {
                             callbacks.onStatus?.(
-                              `Opening to any rival human in ${timeControl}...`
+                              isAny
+                                ? "Opening to any rival human across all formats..."
+                                : `Opening to any rival human in ${timeControl}...`
                             );
                           }
                         }, stage2Ms - elapsedMs)
@@ -843,7 +865,9 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
                         window.setTimeout(() => {
                           if (!settled) {
                             callbacks.onStatus?.(
-                              `No human in ${timeControl} queue — pairing calibrated AI...`
+                              isAny
+                                ? "No human waiting right now — pairing calibrated AI..."
+                                : `No human in ${timeControl} queue — pairing calibrated AI...`
                             );
                           }
                         }, aiNoticeMs - elapsedMs)
@@ -856,7 +880,9 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
                         window.setTimeout(() => {
                           if (!settled) {
                             callbacks.onStatus?.(
-                              `No human in ${timeControl} queue — pairing calibrated AI...`
+                              isAny
+                                ? "No human waiting right now — pairing calibrated AI..."
+                                : `No human in ${timeControl} queue — pairing calibrated AI...`
                             );
                           }
                         }, aiNoticeMs - elapsedMs)
@@ -891,6 +917,7 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
                     const pd = (await pr.json()) as {
                       roomId?: string;
                       status?: string;
+                      timeControl?: string;
                       playerColor?: Color;
                       opponent?: PlayerSummary | null;
                     };
@@ -904,7 +931,7 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
                       resolve({
                         roomId: rid,
                         playerColor: pd.playerColor ?? "w",
-                        timeControl,
+                        timeControl: normalizeTimeControl(pd.timeControl, fallbackTc),
                         opponent: { ...pd.opponent, isAI: false },
                         isHuman: true,
                         matchMode: "queue",

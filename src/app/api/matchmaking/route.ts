@@ -26,11 +26,20 @@ import {
   waitForRoomChange,
 } from "@/lib/roomEvents";
 import {
+  DEFAULT_ANY_FALLBACK_TC,
   getTimeControlIncrementMs,
   getTimeControlInitialMs,
+  normalizeQueueTimeControl,
   normalizeTimeControl,
+  type QueueTimeControl,
   type TimeControlId,
 } from "@/lib/timeControls";
+
+function resolvePairedTimeControl(a: string, b: string): TimeControlId {
+  if (a !== "any") return normalizeTimeControl(a);
+  if (b !== "any") return normalizeTimeControl(b);
+  return DEFAULT_ANY_FALLBACK_TC;
+}
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -173,7 +182,7 @@ const LONG_POLL_WAIT_MS = 2_500;
 
 async function getLiveQueueActivity(
   pool: Pool,
-  timeControl?: TimeControlId
+  timeControl?: QueueTimeControl
 ): Promise<{
   onlineCount: number;
   playingCount: number;
@@ -189,25 +198,35 @@ async function getLiveQueueActivity(
        FROM active_sessions
        WHERE last_seen >= (NOW() - INTERVAL 90 SECOND)`
     );
-    const waitingQuery = timeControl
-      ? pool.query<RowDataPacket[]>(
-          `SELECT
-             COUNT(*) AS waiting_cnt,
-             SUM(CASE WHEN time_control = ? THEN 1 ELSE 0 END) AS same_tc_waiting_cnt
-           FROM live_rooms
-           WHERE status = 'waiting'
-             AND mode = 'queue'
-             AND updated_at >= (NOW() - INTERVAL ? SECOND)`,
-          [timeControl, QUEUE_WINDOW_MAX_SEC]
-        )
-      : pool.query<RowDataPacket[]>(
-          `SELECT COUNT(*) AS waiting_cnt, 0 AS same_tc_waiting_cnt
-           FROM live_rooms
-           WHERE status = 'waiting'
-             AND mode = 'queue'
-             AND updated_at >= (NOW() - INTERVAL ? SECOND)`,
-          [QUEUE_WINDOW_MAX_SEC]
-        );
+    const waitingQuery =
+      timeControl === "any"
+        ? pool.query<RowDataPacket[]>(
+            `SELECT COUNT(*) AS waiting_cnt, COUNT(*) AS same_tc_waiting_cnt
+             FROM live_rooms
+             WHERE status = 'waiting'
+               AND mode = 'queue'
+               AND updated_at >= (NOW() - INTERVAL ? SECOND)`,
+            [QUEUE_WINDOW_MAX_SEC]
+          )
+        : timeControl
+          ? pool.query<RowDataPacket[]>(
+              `SELECT
+                 COUNT(*) AS waiting_cnt,
+                 SUM(CASE WHEN time_control = ? OR time_control = 'any' THEN 1 ELSE 0 END) AS same_tc_waiting_cnt
+               FROM live_rooms
+               WHERE status = 'waiting'
+                 AND mode = 'queue'
+                 AND updated_at >= (NOW() - INTERVAL ? SECOND)`,
+              [timeControl, QUEUE_WINDOW_MAX_SEC]
+            )
+          : pool.query<RowDataPacket[]>(
+              `SELECT COUNT(*) AS waiting_cnt, 0 AS same_tc_waiting_cnt
+               FROM live_rooms
+               WHERE status = 'waiting'
+                 AND mode = 'queue'
+                 AND updated_at >= (NOW() - INTERVAL ? SECOND)`,
+              [QUEUE_WINDOW_MAX_SEC]
+            );
     const [waitingRows] = await waitingQuery;
     const waitingCnt = Number(waitingRows[0]?.waiting_cnt ?? 0);
     const sameTcWaitingCnt = Number(waitingRows[0]?.same_tc_waiting_cnt ?? 0);
@@ -328,29 +347,51 @@ async function tryPairWaitingQueueRoom(
   const myElo = clampPlayerElo(Number(currentRoom.host_elo));
   const myWaitSec = Number(currentRoom.wait_sec ?? 0);
   const activity = await getLiveQueueActivity(pool);
+  const isAny = currentRoom.time_control === "any";
 
-  // Strictly pair rival Zillas only, expanding allowed ELO gap dynamically based on live liquidity
-  const [candidates] = await pool.query<RowDataPacket[]>(
-    `SELECT room_id, host_elo, TIMESTAMPDIFF(SECOND, created_at, NOW()) AS wait_sec
-     FROM live_rooms
-     WHERE room_id <> ?
-       AND status = 'waiting'
-       AND mode = 'queue'
-       AND time_control = ?
-       AND host_id <> ?
-       AND host_zilla_id <> ?
-       AND updated_at >= (NOW() - INTERVAL ? SECOND)
-     ORDER BY ABS(host_elo - ?) ASC, updated_at ASC
-     LIMIT 10`,
-    [
-      currentRoom.room_id,
-      currentRoom.time_control,
-      currentRoom.host_id,
-      currentRoom.host_zilla_id,
-      QUEUE_WINDOW_MAX_SEC,
-      myElo,
-    ]
-  );
+  // Strictly pair rival Zillas only; support bidirectional 'any' format wildcard queue
+  const [candidates] = isAny
+    ? await pool.query<RowDataPacket[]>(
+        `SELECT room_id, host_elo, TIMESTAMPDIFF(SECOND, created_at, NOW()) AS wait_sec
+         FROM live_rooms
+         WHERE room_id <> ?
+           AND status = 'waiting'
+           AND mode = 'queue'
+           AND host_id <> ?
+           AND host_zilla_id <> ?
+           AND updated_at >= (NOW() - INTERVAL ? SECOND)
+         ORDER BY CASE WHEN time_control <> 'any' THEN 0 ELSE 1 END ASC, ABS(host_elo - ?) ASC, updated_at ASC
+         LIMIT 10`,
+        [
+          currentRoom.room_id,
+          currentRoom.host_id,
+          currentRoom.host_zilla_id,
+          QUEUE_WINDOW_MAX_SEC,
+          myElo,
+        ]
+      )
+    : await pool.query<RowDataPacket[]>(
+        `SELECT room_id, host_elo, TIMESTAMPDIFF(SECOND, created_at, NOW()) AS wait_sec
+         FROM live_rooms
+         WHERE room_id <> ?
+           AND status = 'waiting'
+           AND mode = 'queue'
+           AND (time_control = ? OR time_control = 'any')
+           AND host_id <> ?
+           AND host_zilla_id <> ?
+           AND updated_at >= (NOW() - INTERVAL ? SECOND)
+         ORDER BY CASE WHEN time_control = ? THEN 0 ELSE 1 END ASC, ABS(host_elo - ?) ASC, updated_at ASC
+         LIMIT 10`,
+        [
+          currentRoom.room_id,
+          currentRoom.time_control,
+          currentRoom.host_id,
+          currentRoom.host_zilla_id,
+          QUEUE_WINDOW_MAX_SEC,
+          currentRoom.time_control,
+          myElo,
+        ]
+      );
 
   const chosen = candidates.find((c) =>
     canPairProgressiveQueue(
@@ -391,7 +432,9 @@ async function tryPairWaitingQueueRoom(
       otherRoom &&
       otherRoom.status === "waiting" &&
       otherRoom.mode === "queue" &&
-      otherRoom.time_control === myRoom.time_control &&
+      (otherRoom.time_control === myRoom.time_control ||
+        otherRoom.time_control === "any" ||
+        myRoom.time_control === "any") &&
       otherRoom.host_id !== myRoom.host_id &&
       otherRoom.host_zilla_id !== myRoom.host_zilla_id &&
       canPairProgressiveQueue(
@@ -402,13 +445,19 @@ async function tryPairWaitingQueueRoom(
         activity.onlineCount
       )
     ) {
+      const resolvedTc = resolvePairedTimeControl(otherRoom.time_control, myRoom.time_control);
+      const resolvedInitMs = getTimeControlInitialMs(resolvedTc);
       const startNow = Date.now();
       await conn.query(
         `UPDATE live_rooms
-         SET status = 'playing', guest_id = ?, guest_name = ?, guest_zilla_id = ?, guest_elo = ?,
+         SET status = 'playing', time_control = ?, white_ms = ?, black_ms = ?,
+             guest_id = ?, guest_name = ?, guest_zilla_id = ?, guest_elo = ?,
              host_seen_ms = ?, guest_seen_ms = ?
          WHERE room_id = ?`,
         [
+          resolvedTc,
+          resolvedInitMs,
+          resolvedInitMs,
           myRoom.host_id,
           myRoom.host_name,
           myRoom.host_zilla_id,
@@ -430,6 +479,9 @@ async function tryPairWaitingQueueRoom(
       return {
         ...otherRoom,
         status: "playing",
+        time_control: resolvedTc,
+        white_ms: resolvedInitMs,
+        black_ms: resolvedInitMs,
         guest_id: myRoom.host_id,
         guest_name: myRoom.host_name,
         guest_zilla_id: myRoom.host_zilla_id,
@@ -496,8 +548,9 @@ async function handlePost(req: NextRequest) {
       const seekActivity = await getLiveQueueActivity(pool);
       const funnel = getQueueFunnelConfig(seekActivity.onlineCount);
       const { min: minElo, max: maxElo } = getQueueEloRange(elo, funnel.stage1Diff);
-      const tc = normalizeTimeControl(body.timeControl);
-      const initMs = getTimeControlInitialMs(tc);
+      const seekTc = normalizeQueueTimeControl(body.timeControl);
+      const isAnySeek = seekTc === "any";
+      const initMs = getTimeControlInitialMs(isAnySeek ? DEFAULT_ANY_FALLBACK_TC : seekTc);
 
       if (!playerId) return NextResponse.json({ ok: false, error: "Missing playerId" }, { status: 400 });
 
@@ -523,20 +576,33 @@ async function handlePost(req: NextRequest) {
           "DELETE FROM live_rooms WHERE host_id = ? AND mode = 'queue' AND status = 'waiting'",
           [playerId]
         );
-        // Strictly pair rival Zillas only using auto-scaling progressive ELO funnel for instant 0ms joins
-        const [waiting] = await conn.query<RoomRow[]>(
-          `SELECT *, TIMESTAMPDIFF(SECOND, created_at, NOW()) AS wait_sec
-           FROM live_rooms
-           WHERE status = 'waiting'
-             AND mode = 'queue'
-             AND time_control = ?
-             AND host_id <> ?
-             AND host_zilla_id <> ?
-             AND updated_at >= (NOW() - INTERVAL ? SECOND)
-           ORDER BY ABS(host_elo - ?) ASC, updated_at ASC
-           LIMIT 10 FOR UPDATE`,
-          [tc, playerId, zillaId, QUEUE_WINDOW_MAX_SEC, elo]
-        );
+        // Strictly pair rival Zillas only; support bidirectional 'any' format wildcard queue
+        const [waiting] = isAnySeek
+          ? await conn.query<RoomRow[]>(
+              `SELECT *, TIMESTAMPDIFF(SECOND, created_at, NOW()) AS wait_sec
+               FROM live_rooms
+               WHERE status = 'waiting'
+                 AND mode = 'queue'
+                 AND host_id <> ?
+                 AND host_zilla_id <> ?
+                 AND updated_at >= (NOW() - INTERVAL ? SECOND)
+               ORDER BY CASE WHEN time_control <> 'any' THEN 0 ELSE 1 END ASC, ABS(host_elo - ?) ASC, updated_at ASC
+               LIMIT 10 FOR UPDATE`,
+              [playerId, zillaId, QUEUE_WINDOW_MAX_SEC, elo]
+            )
+          : await conn.query<RoomRow[]>(
+              `SELECT *, TIMESTAMPDIFF(SECOND, created_at, NOW()) AS wait_sec
+               FROM live_rooms
+               WHERE status = 'waiting'
+                 AND mode = 'queue'
+                 AND (time_control = ? OR time_control = 'any')
+                 AND host_id <> ?
+                 AND host_zilla_id <> ?
+                 AND updated_at >= (NOW() - INTERVAL ? SECOND)
+               ORDER BY CASE WHEN time_control = ? THEN 0 ELSE 1 END ASC, ABS(host_elo - ?) ASC, updated_at ASC
+               LIMIT 10 FOR UPDATE`,
+              [seekTc, playerId, zillaId, QUEUE_WINDOW_MAX_SEC, seekTc, elo]
+            );
 
         const room = waiting.find((c) =>
           canPairProgressiveQueue(
@@ -548,13 +614,16 @@ async function handlePost(req: NextRequest) {
           )
         );
         if (room) {
+          const resolvedTc = resolvePairedTimeControl(room.time_control, seekTc);
+          const resolvedInitMs = getTimeControlInitialMs(resolvedTc);
           const startNow = Date.now();
           await conn.query(
             `UPDATE live_rooms
-             SET status = 'playing', guest_id = ?, guest_name = ?, guest_zilla_id = ?, guest_elo = ?,
+             SET status = 'playing', time_control = ?, white_ms = ?, black_ms = ?,
+                 guest_id = ?, guest_name = ?, guest_zilla_id = ?, guest_elo = ?,
                  host_seen_ms = ?, guest_seen_ms = ?
              WHERE room_id = ?`,
-            [playerId, nickname, zillaId, elo, startNow, startNow, room.room_id]
+            [resolvedTc, resolvedInitMs, resolvedInitMs, playerId, nickname, zillaId, elo, startNow, startNow, room.room_id]
           );
           await conn.commit();
           notifyRoomChange(room.room_id);
@@ -564,7 +633,7 @@ async function handlePost(req: NextRequest) {
             status: "matched",
             roomId: room.room_id,
             playerColor: room.host_color === "w" ? "b" : "w",
-            timeControl: tc,
+            timeControl: resolvedTc,
             opponent: {
               id: toPublicPlayerId(room.host_id),
               nickname: room.host_name,
@@ -585,16 +654,16 @@ async function handlePost(req: NextRequest) {
           `INSERT INTO live_rooms
            (room_id, status, mode, time_control, host_id, host_name, host_zilla_id, host_elo, host_color, moves_json, reactions_json, white_ms, black_ms)
            VALUES (?, 'waiting', 'queue', ?, ?, ?, ?, ?, ?, '[]', '[]', ?, ?)`,
-          [roomId, tc, playerId, nickname, zillaId, elo, hostColor, initMs, initMs]
+          [roomId, seekTc, playerId, nickname, zillaId, elo, hostColor, initMs, initMs]
         );
         await conn.commit();
-        const activity = await getLiveQueueActivity(pool, tc);
+        const activity = await getLiveQueueActivity(pool, seekTc);
         return NextResponse.json({
           ok: true,
           status: "waiting",
           roomId,
           hostColor,
-          timeControl: tc,
+          timeControl: seekTc,
           elo,
           eloRange: { min: minElo, max: maxElo },
           onlineCount: activity.onlineCount,

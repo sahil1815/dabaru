@@ -19,6 +19,7 @@ import {
   RotateCcw,
   RotateCw,
   Share2,
+  Shuffle,
   Swords,
   Timer,
   Trophy,
@@ -95,6 +96,7 @@ import {
   TIME_CONTROL_IDS,
   useDabaru,
   type MatchImpact,
+  type QueueTimeControl,
   type TimeControlId,
 } from "@/lib/leaderboardStore";
 import {
@@ -177,6 +179,8 @@ export function GameArena() {
     ticker,
     onlineCount,
     queueActivity,
+    anyWaitingCount,
+    totalWaitingRivals,
     lastSyncError,
     updateAvailable,
     applyPendingUpdate,
@@ -218,8 +222,8 @@ export function GameArena() {
   const [challengeNotice, setChallengeNotice] = useState<string | null>(null);
 
   // Matchmaking state
-  const [selectedTc, setSelectedTc] = useState<TimeControlId | null>(null);
-  const [queueTc, setQueueTc] = useState<TimeControlId>("1+0");
+  const [selectedTc, setSelectedTc] = useState<QueueTimeControl | null>(null);
+  const [queueTc, setQueueTc] = useState<QueueTimeControl>("1+0");
   const [tcPickerOpen, setTcPickerOpen] = useState(false);
   const pendingLaunchRef = useRef<{ zillaId?: string; nickname?: string } | null>(null);
   const [queueStatus, setQueueStatus] = useState("Scanning 64 Zillas...");
@@ -582,7 +586,8 @@ export function GameArena() {
   // Preview selected time control on clocks while idle
   useEffect(() => {
     if (phase !== "idle") return;
-    const initMs = TIME_CONTROLS[selectedTc ?? queueTc].initialMs;
+    const previewTc = selectedTc ?? queueTc;
+    const initMs = TIME_CONTROLS[previewTc === "any" ? "3+0" : previewTc].initialMs;
     whiteMsRef.current = initMs;
     blackMsRef.current = initMs;
     lastWhiteBucketRef.current = getClockDisplayBucket(initMs);
@@ -1467,7 +1472,7 @@ export function GameArena() {
 
   // Enter matchmaking queue
   const startMatchmaking = useCallback(
-    async (tcOverride?: TimeControlId, zillaIdOverride?: string, nicknameOverride?: string) => {
+    async (tcOverride?: QueueTimeControl, zillaIdOverride?: string, nicknameOverride?: string) => {
       if (profile.isBanned) {
         setBannedModalOpen(true);
         return;
@@ -1475,7 +1480,9 @@ export function GameArena() {
       soundEngine.unlock();
       const tc = tcOverride ?? queueTc;
       setQueueTc(tc);
-      updateProfile({ preferredTimeControl: tc });
+      if (tc !== "any") {
+        updateProfile({ preferredTimeControl: tc });
+      }
 
       const prevRid = roomIdRef.current;
       if (
@@ -1507,7 +1514,11 @@ export function GameArena() {
       setIsQueueSearch(true);
       setPhase("searching");
       setQueueElapsedSec(0);
-      setQueueStatus(`Scanning 64 Zillas for a ${tc} rival...`);
+      setQueueStatus(
+        tc === "any"
+          ? "Scanning all formats for a rival human..."
+          : `Scanning 64 Zillas for a ${tc} rival...`
+      );
 
       const startedAt = getMonoNow();
       queueTimerRef.current = window.setInterval(() => {
@@ -2372,7 +2383,7 @@ export function GameArena() {
   }, [profile.isBanned, phase, selectedTc, startMatchmaking]);
 
   const handleSelectTimeControlFromModal = useCallback(
-    (tc: TimeControlId) => {
+    (tc: QueueTimeControl) => {
       setTcPickerOpen(false);
       setSelectedTc(tc);
       const pending = pendingLaunchRef.current;
@@ -2383,7 +2394,9 @@ export function GameArena() {
   );
 
   const handleCopyChallenge = useCallback(() => {
-    createAndWaitForFriend(selectedTc ?? profile.preferredTimeControl);
+    createAndWaitForFriend(
+      selectedTc && selectedTc !== "any" ? selectedTc : profile.preferredTimeControl
+    );
   }, [createAndWaitForFriend, selectedTc, profile.preferredTimeControl]);
 
   const handleResign = useCallback(() => {
@@ -2944,22 +2957,25 @@ export function GameArena() {
     ? "max-w-[min(100vw,640px)] lg:max-w-[min(600px,calc(100dvh-210px))]"
     : "max-w-[min(100vw,560px)] lg:max-w-[min(600px,calc(100dvh-132px))]";
 
-  const bestWaitingTc = useMemo(() => {
-    if (selectedTc && (queueActivity[selectedTc]?.waiting ?? 0) > 0) {
+  const bestWaitingTc = useMemo<{ tc: QueueTimeControl; count: number } | null>(() => {
+    if (selectedTc && selectedTc !== "any" && (queueActivity[selectedTc]?.waiting ?? 0) > 0) {
       return { tc: selectedTc, count: queueActivity[selectedTc].waiting };
     }
-    let best: { tc: TimeControlId; count: number } | null = null;
+    let best: { tc: QueueTimeControl; count: number } | null = null;
     for (const tc of TIME_CONTROL_IDS) {
       const count = queueActivity[tc]?.waiting ?? 0;
       if (count > 0 && (!best || count > best.count)) {
         best = { tc, count };
       }
     }
+    if (!best && anyWaitingCount > 0) {
+      return { tc: "any", count: anyWaitingCount };
+    }
     return best;
-  }, [queueActivity, selectedTc]);
+  }, [queueActivity, selectedTc, anyWaitingCount]);
 
   const otherWaitingTc = useMemo(() => {
-    if (phase !== "searching") return null;
+    if (phase !== "searching" || queueTc === "any") return null;
     let best: { tc: TimeControlId; count: number } | null = null;
     for (const tc of TIME_CONTROL_IDS) {
       if (tc === queueTc) continue;
@@ -2973,6 +2989,8 @@ export function GameArena() {
 
   const renderWaitingRivalBanner = () => {
     if (!bestWaitingTc || phase !== "idle") return null;
+    const waitLabel =
+      bestWaitingTc.tc === "any" ? "Any Format" : TIME_CONTROLS[bestWaitingTc.tc].shortLabel;
     return (
       <button
         type="button"
@@ -2989,7 +3007,7 @@ export function GameArena() {
           </span>
           <span className="truncate">
             {bestWaitingTc.count} {bestWaitingTc.count === 1 ? "rival" : "rivals"} waiting in{" "}
-            {TIME_CONTROLS[bestWaitingTc.tc].shortLabel}
+            {waitLabel}
           </span>
         </span>
         <span className="text-xs font-bold text-[#4ADE80] shrink-0 whitespace-nowrap">
@@ -3006,7 +3024,7 @@ export function GameArena() {
       </span>
       {selectedTc ? (
         <span className="text-[11px] font-semibold text-[#4ADE80]">
-          Selected: {TIME_CONTROLS[selectedTc].shortLabel}
+          Selected: {selectedTc === "any" ? "Any Format" : TIME_CONTROLS[selectedTc].shortLabel}
         </span>
       ) : (
         <span className="text-[10px] font-medium text-[#6B7280]">
@@ -3065,8 +3083,10 @@ export function GameArena() {
       },
     };
 
+    const anySelected = selectedTc === "any";
     return (
-      <div className="grid grid-cols-2 gap-x-2 gap-y-3.5 pt-2">
+      <div className="space-y-2.5 pt-2">
+        <div className="grid grid-cols-2 gap-x-2 gap-y-3.5">
         {TIME_CONTROL_IDS.map((id) => {
           const cfg = TIME_CONTROLS[id];
           const active = selectedTc === id;
@@ -3139,6 +3159,44 @@ export function GameArena() {
             </button>
           );
         })}
+        </div>
+        <button
+          type="button"
+          aria-pressed={anySelected}
+          onClick={() => setSelectedTc((prev) => (prev === "any" ? null : "any"))}
+          className={`w-full px-3 py-2 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between gap-2 min-w-0 ${
+            anySelected
+              ? "bg-[#22C55E]/14 border-[#22C55E] text-white"
+              : totalWaitingRivals > 0
+                ? "bg-[#22252B] border-[#22C55E]/45 text-[#E5E7EB] hover:border-[#22C55E]/75 hover:bg-[#272B33]"
+                : "bg-[#22252B] border-white/[0.08] text-[#E5E7EB] hover:border-white/[0.18] hover:bg-[#272B33]"
+          }`}
+        >
+          <span className="flex items-center gap-2 min-w-0">
+            <Shuffle className="w-3.5 h-3.5 text-[#4ADE80] shrink-0" />
+            <span className="text-xs font-bold text-white whitespace-nowrap">Any Format</span>
+            <span
+              className={`text-[10.5px] truncate ${
+                anySelected ? "text-[#86EFAC]" : "text-[#9096A2]"
+              }`}
+            >
+              · Fastest human match
+            </span>
+          </span>
+          <span className="flex items-center gap-1.5 shrink-0">
+            {totalWaitingRivals > 0 && !anySelected && (
+              <span className="inline-flex items-center gap-1 px-1.5 py-[3px] rounded-full bg-[#13291E] border border-[#22C55E]/50 text-[#4ADE80] text-[9px] font-bold leading-none tabular-nums whitespace-nowrap">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E] animate-pulse shrink-0" />
+                {totalWaitingRivals} waiting
+              </span>
+            )}
+            {anySelected && (
+              <span className="w-4.5 h-4.5 rounded-full bg-[#22C55E] text-[#062010] flex items-center justify-center shrink-0">
+                <Check className="w-3 h-3 stroke-[3]" />
+              </span>
+            )}
+          </span>
+        </button>
       </div>
     );
   };
@@ -3671,7 +3729,9 @@ export function GameArena() {
                       >
                         <Swords className="w-4 h-4" />
                         {selectedTc
-                          ? `Play ${TIME_CONTROLS[selectedTc].shortLabel} for ${playerZilla.name}`
+                          ? selectedTc === "any"
+                            ? `Play Any Format for ${playerZilla.name}`
+                            : `Play ${TIME_CONTROLS[selectedTc].shortLabel} for ${playerZilla.name}`
                           : `Play for ${playerZilla.name}`}
                       </button>
                       <div className="flex items-center justify-between text-xs pt-0.5">
@@ -4248,7 +4308,9 @@ export function GameArena() {
                         {phase === "searching"
                           ? "Finding Rival..."
                           : selectedTc
-                            ? `Play ${TIME_CONTROLS[selectedTc].shortLabel} for ${playerZilla.name}`
+                            ? selectedTc === "any"
+                              ? `Play Any Format for ${playerZilla.name}`
+                              : `Play ${TIME_CONTROLS[selectedTc].shortLabel} for ${playerZilla.name}`
                             : `Play for ${playerZilla.name}`}
                       </button>
                       <button
@@ -4856,6 +4918,7 @@ export function GameArena() {
           zillaName={playerZilla.name}
           zillaBnName={playerZilla.bnName}
           queueActivity={queueActivity}
+          totalWaitingRivals={totalWaitingRivals}
           humansOnly={humansOnly}
           onToggleHumansOnly={handleToggleHumansOnly}
           onSelect={handleSelectTimeControlFromModal}
