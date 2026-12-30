@@ -437,10 +437,24 @@ export function GameHistoryView({
     setViewPly(reconstructed.movesSan.length);
 
     try {
+      const myElo = selectedMatch?.playerElo ?? playerElo ?? 1200;
+      const oppElo = selectedMatch?.opponentElo ?? 1200;
+      const whiteElo = selectedMatch?.playerColor === "b" ? oppElo : myElo;
+      const blackElo = selectedMatch?.playerColor === "b" ? myElo : oppElo;
+      const winnerColor: "w" | "b" | "d" | null = selectedMatch
+        ? selectedMatch.outcome === "draw"
+          ? "d"
+          : selectedMatch.outcome === "win"
+            ? selectedMatch.playerColor
+            : selectedMatch.playerColor === "w" ? "b" : "w"
+        : null;
       const report = await analyzeGame({
         fenHistory: reconstructed.fenHistory,
         movesSan: reconstructed.movesSan,
         lastMovesHistory: reconstructed.lastMovesHistory,
+        whiteElo,
+        blackElo,
+        winnerColor,
         onProgress: (prog) => {
           if (!ctrl.signal.aborted) {
             setReviewProgress(prog);
@@ -459,7 +473,7 @@ export function GameHistoryView({
         reviewAbortRef.current = null;
       }
     }
-  }, [reconstructed, reviewReport]);
+  }, [reconstructed, reviewReport, selectedMatch, playerElo]);
 
   const handleCopyPgn = useCallback(() => {
     if (!reconstructed) return;

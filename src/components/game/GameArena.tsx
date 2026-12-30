@@ -2516,10 +2516,24 @@ export function GameArena() {
     setViewPly(movesSan.length);
 
     try {
+      const oppElo = opponent?.elo ?? 1200;
+      const whiteElo = playerColor === "w" ? profile.personalElo : oppElo;
+      const blackElo = playerColor === "b" ? profile.personalElo : oppElo;
+      const winnerColor: "w" | "b" | "d" | null =
+        matchImpact?.outcome === "draw"
+          ? "d"
+          : matchImpact?.outcome === "win"
+            ? playerColor
+            : matchImpact?.outcome === "loss"
+              ? playerColor === "w" ? "b" : "w"
+              : null;
       const report = await analyzeGame({
         fenHistory,
         movesSan,
         lastMovesHistory,
+        whiteElo,
+        blackElo,
+        winnerColor,
         onProgress: (prog) => {
           if (!ctrl.signal.aborted) {
             setReviewProgress(prog);
@@ -2538,7 +2552,16 @@ export function GameArena() {
         reviewAbortRef.current = null;
       }
     }
-  }, [fenHistory, movesSan, lastMovesHistory, reviewReport]);
+  }, [
+    fenHistory,
+    movesSan,
+    lastMovesHistory,
+    reviewReport,
+    playerColor,
+    profile.personalElo,
+    opponent?.elo,
+    matchImpact?.outcome,
+  ]);
 
   // Derived view state
   const displayFen = fenHistory[viewPly] ?? START_FEN;

@@ -149,6 +149,7 @@ export interface PlyEvalPoint {
 
 export interface SideReviewSummary {
   accuracy: number;
+  performanceRating: number;
   counts: Record<MoveClassification, number>;
 }
 
@@ -433,14 +434,88 @@ function computeSideAccuracy(accuracies: number[]): number {
   return Math.round(avg * 10) / 10;
 }
 
+const ACCURACY_TO_ELO_KNOTS: ReadonlyArray<readonly [number, number]> = [
+  [0, 150],
+  [30, 300],
+  [45, 450],
+  [55, 700],
+  [65, 1000],
+  [75, 1350],
+  [82, 1650],
+  [88, 2000],
+  [93, 2350],
+  [97, 2700],
+  [100, 2950],
+];
+
+function accuracyToStrengthElo(accuracy: number): number {
+  const clamped = Math.max(0, Math.min(100, accuracy));
+  for (let i = 1; i < ACCURACY_TO_ELO_KNOTS.length; i++) {
+    const [x0, y0] = ACCURACY_TO_ELO_KNOTS[i - 1];
+    const [x1, y1] = ACCURACY_TO_ELO_KNOTS[i];
+    if (clamped <= x1) {
+      const t = (clamped - x0) / Math.max(1e-6, x1 - x0);
+      return y0 + (y1 - y0) * t;
+    }
+  }
+  return 2950;
+}
+
+function computePerformanceRating(params: {
+  accuracy: number;
+  counts: Record<MoveClassification, number>;
+  moveCount: number;
+  selfElo?: number;
+  oppElo?: number;
+  outcome?: "win" | "loss" | "draw" | null;
+}): number {
+  const safeSelf =
+    typeof params.selfElo === "number" && Number.isFinite(params.selfElo)
+      ? Math.max(250, Math.min(2800, params.selfElo))
+      : 1200;
+  const safeOpp =
+    typeof params.oppElo === "number" && Number.isFinite(params.oppElo)
+      ? Math.max(250, Math.min(2800, params.oppElo))
+      : 1200;
+  const matchAnchor = (safeSelf + safeOpp) / 2;
+  const blended = accuracyToStrengthElo(params.accuracy) * 0.68 + matchAnchor * 0.32;
+  const outcomeDelta =
+    params.outcome === "win" ? 90 : params.outcome === "loss" ? -90 : 0;
+  const qualityDelta = Math.max(
+    -180,
+    Math.min(
+      120,
+      params.counts.brilliant * 35 +
+        params.counts.great * 20 -
+        params.counts.blunder * 55 -
+        params.counts.mistake * 20
+    )
+  );
+  const confidence = Math.min(1, Math.max(0.25, params.moveCount / 14));
+  const raw = safeSelf + (blended + outcomeDelta + qualityDelta - safeSelf) * confidence;
+  return Math.max(200, Math.min(2950, Math.round(raw / 50) * 50));
+}
+
 export async function analyzeGame(params: {
   fenHistory: string[];
   movesSan: string[];
   lastMovesHistory: Array<LastMoveRef | null>;
+  whiteElo?: number;
+  blackElo?: number;
+  winnerColor?: "w" | "b" | "d" | null;
   onProgress?: (progress: ReviewProgress) => void;
   signal?: AbortSignal;
 }): Promise<GameReviewReport | null> {
-  const { fenHistory, movesSan, lastMovesHistory, onProgress, signal } = params;
+  const {
+    fenHistory,
+    movesSan,
+    lastMovesHistory,
+    whiteElo,
+    blackElo,
+    winnerColor = null,
+    onProgress,
+    signal,
+  } = params;
   const totalPlies = movesSan.length;
   if (totalPlies === 0 || fenHistory.length < 2) return null;
 
@@ -705,16 +780,39 @@ export async function analyzeGame(params: {
     });
   }
 
+  const whiteAccuracy = computeSideAccuracy(whiteAccs);
+  const blackAccuracy = computeSideAccuracy(blackAccs);
+  const whiteOutcome: "win" | "loss" | "draw" | null =
+    winnerColor === "w" ? "win" : winnerColor === "b" ? "loss" : winnerColor === "d" ? "draw" : null;
+  const blackOutcome: "win" | "loss" | "draw" | null =
+    winnerColor === "b" ? "win" : winnerColor === "w" ? "loss" : winnerColor === "d" ? "draw" : null;
+
   return {
     moves: analyzedMoves,
     evalsByPly,
     classificationsByPly,
     white: {
-      accuracy: computeSideAccuracy(whiteAccs),
+      accuracy: whiteAccuracy,
+      performanceRating: computePerformanceRating({
+        accuracy: whiteAccuracy,
+        counts: whiteCounts,
+        moveCount: whiteAccs.length,
+        selfElo: whiteElo,
+        oppElo: blackElo,
+        outcome: whiteOutcome,
+      }),
       counts: whiteCounts,
     },
     black: {
-      accuracy: computeSideAccuracy(blackAccs),
+      accuracy: blackAccuracy,
+      performanceRating: computePerformanceRating({
+        accuracy: blackAccuracy,
+        counts: blackCounts,
+        moveCount: blackAccs.length,
+        selfElo: blackElo,
+        oppElo: whiteElo,
+        outcome: blackOutcome,
+      }),
       counts: blackCounts,
     },
     engineUsed,

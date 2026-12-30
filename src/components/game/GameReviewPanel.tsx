@@ -219,6 +219,7 @@ export function GameReviewPanel({
   const yourSummary = playerColor === "w" ? report.white : report.black;
   const oppSummary = playerColor === "w" ? report.black : report.white;
   const youLead = yourSummary.accuracy >= oppSummary.accuracy;
+  const youLeadRating = yourSummary.performanceRating >= oppSummary.performanceRating;
 
   const currentMove = viewPly > 0 ? report.moves[viewPly - 1] ?? null : null;
   const currentMeta = currentMove ? CLASSIFICATION_META[currentMove.classification] : null;
@@ -272,7 +273,7 @@ export function GameReviewPanel({
         </button>
       </div>
 
-      {/* Head-to-Head Accuracy Cards */}
+      {/* Head-to-Head Accuracy & Game Rating Cards */}
       <div className="grid grid-cols-2 gap-2">
         <div
           className={`rounded-xl bg-[#131518] border p-2.5 text-center ${
@@ -286,6 +287,18 @@ export function GameReviewPanel({
             {yourSummary.accuracy.toFixed(1)}%
           </div>
           <div className="text-[10px] text-[#4ADE80] font-semibold">Accuracy</div>
+          <div className="mt-2 pt-2 border-t border-white/[0.06] flex items-center justify-between gap-1.5 px-1">
+            <span className="text-[10px] font-semibold text-[#9096A2]">Game Rating</span>
+            <span
+              className={`font-mono text-xs font-extrabold tabular-nums px-1.5 py-0.5 rounded-md border ${
+                youLeadRating
+                  ? "bg-[#F5B731]/14 text-[#FCD34D] border-[#F5B731]/30"
+                  : "bg-[#22252B] text-[#E5E7EB] border-white/[0.08]"
+              }`}
+            >
+              {yourSummary.performanceRating}
+            </span>
+          </div>
         </div>
 
         <div
@@ -300,6 +313,18 @@ export function GameReviewPanel({
             {oppSummary.accuracy.toFixed(1)}%
           </div>
           <div className="text-[10px] text-[#9096A2] font-semibold">Accuracy</div>
+          <div className="mt-2 pt-2 border-t border-white/[0.06] flex items-center justify-between gap-1.5 px-1">
+            <span className="text-[10px] font-semibold text-[#9096A2]">Game Rating</span>
+            <span
+              className={`font-mono text-xs font-extrabold tabular-nums px-1.5 py-0.5 rounded-md border ${
+                !youLeadRating
+                  ? "bg-[#F5B731]/14 text-[#FCD34D] border-[#F5B731]/30"
+                  : "bg-[#22252B] text-[#E5E7EB] border-white/[0.08]"
+              }`}
+            >
+              {oppSummary.performanceRating}
+            </span>
+          </div>
         </div>
       </div>
 
