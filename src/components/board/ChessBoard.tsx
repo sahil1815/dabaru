@@ -132,14 +132,100 @@ function squareToVisualCenter(sq: Square, orientation: Color): { x: number; y: n
   return { x: visCol * 100 + 50, y: visRow * 100 + 50 };
 }
 
-function buildBestMoveArrowPoints(
+type AnnotationColor = "orange" | "green" | "blue" | "red";
+
+interface UserArrow {
+  from: Square;
+  to: Square;
+  color: AnnotationColor;
+}
+
+interface ArrowDragSession {
+  from: Square;
+  to: Square;
+  color: AnnotationColor;
+  pointerId: number;
+  hadPremoves: boolean;
+}
+
+const ARROW_COLORS: Record<AnnotationColor, string> = {
+  orange: "#F59E0B",
+  green: "#22C55E",
+  blue: "#38BDF8",
+  red: "#EF4444",
+};
+
+const HIGHLIGHT_COLORS: Record<AnnotationColor, string> = {
+  orange: "rgba(235, 97, 80, 0.72)",
+  green: "rgba(34, 197, 94, 0.56)",
+  blue: "rgba(56, 189, 248, 0.58)",
+  red: "rgba(239, 68, 68, 0.72)",
+};
+
+function getAnnotationColor(e: React.PointerEvent<HTMLDivElement>): AnnotationColor {
+  if (e.shiftKey) return "green";
+  if (e.altKey) return "blue";
+  if (e.ctrlKey || e.metaKey) return "red";
+  return "orange";
+}
+
+function buildArrowGeometry(
   from: Square,
   to: Square,
   orientation: Color
-): { x1: number; y1: number; x2: number; y2: number; headPoints: string } | null {
+): { pathD: string; headPoints: string } | null {
   if (from === to) return null;
+  const f = squareToIndices(from);
+  const t = squareToIndices(to);
+  const df = Math.abs(f.fileIdx - t.fileIdx);
+  const dr = Math.abs(f.rankIdx - t.rankIdx);
+  const isKnight = (df === 1 && dr === 2) || (df === 2 && dr === 1);
+
   const start = squareToVisualCenter(from, orientation);
   const end = squareToVisualCenter(to, orientation);
+
+  const headLen = 34;
+  const wing = 22;
+
+  if (isKnight) {
+    const adx = Math.abs(end.x - start.x);
+    const ady = Math.abs(end.y - start.y);
+    // Bend 90° along the longer axis first
+    const corner = ady > adx ? { x: start.x, y: end.y } : { x: end.x, y: start.y };
+
+    const sDx = corner.x - start.x;
+    const sDy = corner.y - start.y;
+    const sLen = Math.hypot(sDx, sDy) || 1;
+    const sx = start.x + (sDx / sLen) * 18;
+    const sy = start.y + (sDy / sLen) * 18;
+
+    const eDx = end.x - corner.x;
+    const eDy = end.y - corner.y;
+    const eLen = Math.hypot(eDx, eDy) || 1;
+    const ux = eDx / eLen;
+    const uy = eDy / eLen;
+    const px = -uy;
+    const py = ux;
+
+    const tipX = end.x - ux * 10;
+    const tipY = end.y - uy * 10;
+    const baseX = tipX - ux * headLen;
+    const baseY = tipY - uy * headLen;
+
+    const headPoints = [
+      `${tipX.toFixed(1)},${tipY.toFixed(1)}`,
+      `${(baseX + px * wing).toFixed(1)},${(baseY + py * wing).toFixed(1)}`,
+      `${(baseX - px * wing).toFixed(1)},${(baseY - py * wing).toFixed(1)}`,
+    ].join(" ");
+
+    const endX = baseX + ux * 3;
+    const endY = baseY + uy * 3;
+    return {
+      pathD: `M ${sx.toFixed(1)} ${sy.toFixed(1)} L ${corner.x.toFixed(1)} ${corner.y.toFixed(1)} L ${endX.toFixed(1)} ${endY.toFixed(1)}`,
+      headPoints,
+    };
+  }
+
   const dx = end.x - start.x;
   const dy = end.y - start.y;
   const len = Math.hypot(dx, dy);
@@ -150,13 +236,12 @@ function buildBestMoveArrowPoints(
   const py = ux;
 
   // Start slightly off-center and end cleanly before target square center
-  const x1 = start.x + ux * 16;
-  const y1 = start.y + uy * 16;
+  const x1 = start.x + ux * 18;
+  const y1 = start.y + uy * 18;
   const tipX = end.x - ux * 10;
   const tipY = end.y - uy * 10;
-  const baseX = tipX - ux * 34;
-  const baseY = tipY - uy * 34;
-  const wing = 22;
+  const baseX = tipX - ux * headLen;
+  const baseY = tipY - uy * headLen;
 
   const headPoints = [
     `${tipX.toFixed(1)},${tipY.toFixed(1)}`,
@@ -164,7 +249,12 @@ function buildBestMoveArrowPoints(
     `${(baseX - px * wing).toFixed(1)},${(baseY - py * wing).toFixed(1)}`,
   ].join(" ");
 
-  return { x1, y1, x2: baseX + ux * 3, y2: baseY + uy * 3, headPoints };
+  const endX = baseX + ux * 3;
+  const endY = baseY + uy * 3;
+  return {
+    pathD: `M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${endX.toFixed(1)} ${endY.toFixed(1)}`,
+    headPoints,
+  };
 }
 
 export const ChessBoard = React.memo(function ChessBoard({
@@ -276,6 +366,26 @@ export const ChessBoard = React.memo(function ChessBoard({
   const dragRef = useRef<DragSession | null>(null);
   const dragGhostRef = useRef<HTMLDivElement | null>(null);
   const hoverSquareRef = useRef<Square | null>(null);
+
+  // Desktop right-click calculation arrows (straight + L-shaped knight) & square highlights
+  const [userArrows, setUserArrows] = useState<UserArrow[]>([]);
+  const [highlightedSquares, setHighlightedSquares] = useState<
+    Partial<Record<Square, AnnotationColor>>
+  >({});
+  const [previewArrow, setPreviewArrow] = useState<UserArrow | null>(null);
+  const arrowDragRef = useRef<ArrowDragSession | null>(null);
+
+  const clearAnnotations = useCallback(() => {
+    setUserArrows((prev) => (prev.length > 0 ? [] : prev));
+    setHighlightedSquares((prev) => (Object.keys(prev).length > 0 ? {} : prev));
+    setPreviewArrow((prev) => (prev ? null : prev));
+  }, []);
+
+  // Auto-clear user annotations when position changes
+  useEffect(() => {
+    arrowDragRef.current = null;
+    clearAnnotations();
+  }, [fen, clearAnnotations]);
 
   // Only drop an in-progress drag if the board is locked or that piece was captured/moved
   useEffect(() => {
@@ -439,7 +549,35 @@ export const ChessBoard = React.memo(function ChessBoard({
 
   const handlePointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
-      if ((!interactive && !canPremove) || e.button !== 0 || promotion) return;
+      // Desktop right-click: draw calculation arrows or highlight squares (Option A)
+      if (e.button === 2 && !promotion) {
+        boardRectRef.current = containerRef.current?.getBoundingClientRect() ?? null;
+        const sq = clientToSquare(e.clientX, e.clientY);
+        if (!sq) return;
+        e.preventDefault();
+        try {
+          (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
+        } catch {
+          // ignore stale/synthetic pointer
+        }
+        arrowDragRef.current = {
+          from: sq,
+          to: sq,
+          color: getAnnotationColor(e),
+          pointerId: e.pointerId,
+          hadPremoves: premoves.length > 0,
+        };
+        return;
+      }
+
+      if (e.button !== 0) return;
+
+      // Any left-click on the board clears drawn arrows & square highlights
+      if (userArrows.length > 0 || Object.keys(highlightedSquares).length > 0) {
+        clearAnnotations();
+      }
+
+      if ((!interactive && !canPremove) || promotion) return;
       const sq = clientToSquare(e.clientX, e.clientY);
       if (!sq) return;
 
@@ -536,11 +674,25 @@ export const ChessBoard = React.memo(function ChessBoard({
       chess,
       setSelectedSquare,
       setActiveDrag,
+      premoves.length,
+      userArrows.length,
+      highlightedSquares,
+      clearAnnotations,
     ]
   );
 
   const handlePointerMove = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
+      const a = arrowDragRef.current;
+      if (a && e.pointerId === a.pointerId) {
+        const sq = clientToSquare(e.clientX, e.clientY);
+        if (sq && sq !== a.to) {
+          a.to = sq;
+          setPreviewArrow(sq !== a.from ? { from: a.from, to: sq, color: a.color } : null);
+        }
+        return;
+      }
+
       const d = dragRef.current;
       if (!d || e.pointerId !== d.pointerId) return;
       d.lastX = e.clientX;
@@ -572,6 +724,40 @@ export const ChessBoard = React.memo(function ChessBoard({
 
   const finishPointer = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
+      const a = arrowDragRef.current;
+      if (a && e.pointerId === a.pointerId) {
+        arrowDragRef.current = null;
+        setPreviewArrow(null);
+        const dropSq = clientToSquare(e.clientX, e.clientY) ?? a.to;
+        boardRectRef.current = null;
+
+        if (dropSq && dropSq !== a.from) {
+          setUserArrows((prev) => {
+            const idx = prev.findIndex((item) => item.from === a.from && item.to === dropSq);
+            if (idx >= 0) {
+              if (prev[idx].color === a.color) {
+                return prev.filter((_, i) => i !== idx);
+              }
+              return prev.map((item, i) => (i === idx ? { ...item, color: a.color } : item));
+            }
+            return [...prev, { from: a.from, to: dropSq, color: a.color }];
+          });
+        } else if (a.hadPremoves || premoves.length > 0) {
+          setSelectedSquare(null);
+          onClearPremoves?.();
+        } else {
+          setHighlightedSquares((prev) => {
+            if (prev[a.from] === a.color) {
+              const next = { ...prev };
+              delete next[a.from];
+              return next;
+            }
+            return { ...prev, [a.from]: a.color };
+          });
+        }
+        return;
+      }
+
       const d = dragRef.current;
       if (!d || e.pointerId !== d.pointerId) return;
       const wasActive = d.active;
@@ -604,7 +790,21 @@ export const ChessBoard = React.memo(function ChessBoard({
         boardRectRef.current = null;
       }
     },
-    [clientToSquare, interactive, canPremove, displayBoard, playerColor, fen, attemptMove, onEnqueuePremove, onClearPremoves, setActiveDrag, setHoverSquare, setSelectedSquare]
+    [
+      clientToSquare,
+      interactive,
+      canPremove,
+      displayBoard,
+      playerColor,
+      fen,
+      attemptMove,
+      onEnqueuePremove,
+      onClearPremoves,
+      setActiveDrag,
+      setHoverSquare,
+      setSelectedSquare,
+      premoves.length,
+    ]
   );
 
   return (
@@ -616,17 +816,15 @@ export const ChessBoard = React.memo(function ChessBoard({
         onPointerUp={finishPointer}
         onPointerCancel={() => {
           dragRef.current = null;
+          arrowDragRef.current = null;
           hoverSquareRef.current = null;
           boardRectRef.current = null;
           setActiveDrag(null);
           setHoverSquare(null);
+          setPreviewArrow(null);
         }}
         onContextMenu={(e) => {
-          if (canPremove || premoves.length > 0) {
-            e.preventDefault();
-            setSelectedSquare(null);
-            onClearPremoves?.();
-          }
+          e.preventDefault();
         }}
         className={`chess-board-surface relative w-full h-full grid grid-cols-8 grid-rows-8 rounded-none sm:rounded-[6px] overflow-hidden shadow-[0_14px_40px_rgba(0,0,0,0.55)] ring-1 ring-black/35 ${
           activeDrag
@@ -647,6 +845,7 @@ export const ChessBoard = React.memo(function ChessBoard({
             const isSelected = selectedSquare === sq;
             const pmInfo = premoveSquareState.get(sq);
             const isPremoveSq = Boolean(pmInfo);
+            const highlightColor = highlightedSquares[sq];
             const isChecked = checkedKingSquare === sq;
             const isHover = Boolean(activeDrag) && hoverSquare === sq;
             const piece = board[rIdx][fIdx];
@@ -702,6 +901,15 @@ export const ChessBoard = React.memo(function ChessBoard({
                           ? PREMOVE_NEXT_LIGHT
                           : PREMOVE_NEXT_DARK,
                     }}
+                  />
+                )}
+
+                {/* Desktop right-click square highlight */}
+                {highlightColor && (
+                  <div
+                    className="absolute inset-0 pointer-events-none"
+                    data-highlight-color={highlightColor}
+                    style={{ backgroundColor: HIGHLIGHT_COLORS[highlightColor] }}
                   />
                 )}
 
@@ -875,34 +1083,78 @@ export const ChessBoard = React.memo(function ChessBoard({
           })
         )}
 
-        {/* Green Best-Move Arrow overlay (Game Review) */}
-        {bestMoveArrow && (() => {
-          const arrow = buildBestMoveArrowPoints(bestMoveArrow.from, bestMoveArrow.to, orientation);
-          if (!arrow) return null;
-          return (
-            <svg
-              viewBox="0 0 800 800"
-              className="absolute inset-0 w-full h-full pointer-events-none z-20"
-              aria-hidden="true"
-            >
-              <line
-                x1={arrow.x1}
-                y1={arrow.y1}
-                x2={arrow.x2}
-                y2={arrow.y2}
-                stroke="#22C55E"
-                strokeOpacity="0.82"
-                strokeWidth="16"
-                strokeLinecap="round"
-              />
-              <polygon
-                points={arrow.headPoints}
-                fill="#22C55E"
-                fillOpacity="0.9"
-              />
-            </svg>
-          );
-        })()}
+        {/* Unified Arrow Overlay: Stockfish Best-Move Arrow (underneath) + User Right-Click Arrows */}
+        {(bestMoveArrow || userArrows.length > 0 || previewArrow) && (
+          <svg
+            viewBox="0 0 800 800"
+            className="absolute inset-0 w-full h-full pointer-events-none z-20"
+            data-arrow-layer="true"
+            aria-hidden="true"
+          >
+            {bestMoveArrow && (() => {
+              const arrow = buildArrowGeometry(bestMoveArrow.from, bestMoveArrow.to, orientation);
+              if (!arrow) return null;
+              return (
+                <g opacity="0.86" data-arrow-kind="best-move">
+                  <path
+                    d={arrow.pathD}
+                    fill="none"
+                    stroke="#22C55E"
+                    strokeWidth="16"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  <polygon points={arrow.headPoints} fill="#22C55E" />
+                </g>
+              );
+            })()}
+
+            {userArrows.map((ua) => {
+              const arrow = buildArrowGeometry(ua.from, ua.to, orientation);
+              if (!arrow) return null;
+              const hex = ARROW_COLORS[ua.color];
+              return (
+                <g
+                  key={`${ua.from}-${ua.to}`}
+                  opacity="0.84"
+                  data-arrow-kind="user"
+                  data-arrow-from={ua.from}
+                  data-arrow-to={ua.to}
+                  data-arrow-color={ua.color}
+                >
+                  <path
+                    d={arrow.pathD}
+                    fill="none"
+                    stroke={hex}
+                    strokeWidth="17"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  <polygon points={arrow.headPoints} fill={hex} />
+                </g>
+              );
+            })}
+
+            {previewArrow && (() => {
+              const arrow = buildArrowGeometry(previewArrow.from, previewArrow.to, orientation);
+              if (!arrow) return null;
+              const hex = ARROW_COLORS[previewArrow.color];
+              return (
+                <g opacity="0.52" data-arrow-kind="preview">
+                  <path
+                    d={arrow.pathD}
+                    fill="none"
+                    stroke={hex}
+                    strokeWidth="17"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  <polygon points={arrow.headPoints} fill={hex} />
+                </g>
+              );
+            })()}
+          </svg>
+        )}
 
       </div>
 
