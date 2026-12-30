@@ -11,6 +11,7 @@ import {
   type PremoveItem,
 } from "./premove";
 import { CLASSIFICATION_META, type MoveClassification } from "@/engine/gameReviewer";
+import { BOARD_THEMES, useBoardTheme, type BoardThemeId } from "@/lib/boardThemes";
 
 const FILES = ["a", "b", "c", "d", "e", "f", "g", "h"] as const;
 const RANKS = ["8", "7", "6", "5", "4", "3", "2", "1"] as const;
@@ -75,12 +76,9 @@ interface ChessBoardProps {
   onClearPremoves?: () => void;
   onMove: (from: Square, to: Square, promotion?: Exclude<PieceSymbol, "k" | "p">) => boolean;
   boardRef?: React.RefObject<HTMLDivElement | null>;
+  themeId?: BoardThemeId;
 }
 
-const LIGHT_SQ = "#EEEED2";
-const DARK_SQ = "#769656";
-const HL_LIGHT = "rgba(246, 246, 105, 0.72)";
-const HL_DARK = "rgba(186, 202, 43, 0.78)";
 const PREMOVE_LIGHT = "rgba(244, 67, 54, 0.52)";
 const PREMOVE_DARK = "rgba(211, 47, 47, 0.58)";
 const PREMOVE_NEXT_LIGHT = "rgba(244, 67, 54, 0.36)";
@@ -186,7 +184,10 @@ export const ChessBoard = React.memo(function ChessBoard({
   onClearPremoves,
   onMove,
   boardRef,
+  themeId,
 }: ChessBoardProps) {
+  const [storedTheme] = useBoardTheme();
+  const theme = BOARD_THEMES[themeId ?? storedTheme];
   const internalRef = useRef<HTMLDivElement | null>(null);
   const containerRef = boardRef ?? internalRef;
   const boardRectRef = useRef<DOMRect | null>(null);
@@ -578,7 +579,13 @@ export const ChessBoard = React.memo(function ChessBoard({
             onClearPremoves?.();
           }
         }}
-        className="chess-board-surface relative w-full h-full grid grid-cols-8 grid-rows-8 rounded-none sm:rounded-[6px] overflow-hidden shadow-[0_14px_40px_rgba(0,0,0,0.55)] ring-1 ring-black/35 cursor-pointer"
+        className={`chess-board-surface relative w-full h-full grid grid-cols-8 grid-rows-8 rounded-none sm:rounded-[6px] overflow-hidden shadow-[0_14px_40px_rgba(0,0,0,0.55)] ring-1 ring-black/35 ${
+          activeDrag
+            ? "cursor-grabbing"
+            : interactive || canPremove
+              ? "cursor-pointer"
+              : "cursor-default"
+        }`}
         role="grid"
         aria-label="Chessboard"
       >
@@ -586,7 +593,7 @@ export const ChessBoard = React.memo(function ChessBoard({
           displayFiles.map((fIdx, visCol) => {
             const sq = `${FILES[fIdx]}${RANKS[rIdx]}` as Square;
             const isLight = (rIdx + fIdx) % 2 === 0;
-            const baseBg = isLight ? LIGHT_SQ : DARK_SQ;
+            const baseBg = isLight ? theme.light : theme.dark;
             const isLast = lastMove?.from === sq || lastMove?.to === sq;
             const isSelected = selectedSquare === sq;
             const pmInfo = premoveSquareState.get(sq);
@@ -599,10 +606,16 @@ export const ChessBoard = React.memo(function ChessBoard({
             const isPremoveTarget = !interactive && canPremove && premoveTargets.has(sq);
             const isCapture = isLegal && (Boolean(piece) || legalTargetMap.get(sq)?.some((m) => m.flags.includes("e")));
             const isBeingDragged = activeDrag?.from === sq;
+            const isDraggablePiece = Boolean(
+              !activeDrag &&
+                displayPiece &&
+                displayPiece.color === playerColor &&
+                ((interactive && chess.turn() === playerColor) || canPremove)
+            );
 
             const showRankCoord = visCol === 0;
             const showFileCoord = visRow === 7;
-            const coordColor = isLight ? DARK_SQ : LIGHT_SQ;
+            const coordColor = isLight ? theme.dark : theme.light;
             const disableSlideForPremove =
               canPremove && premoves.length > 0 && premoveSquareState.has(sq);
             const activeSlide =
@@ -614,14 +627,16 @@ export const ChessBoard = React.memo(function ChessBoard({
                 data-square={sq}
                 role="gridcell"
                 aria-label={`${sq}${piece ? ` ${piece.color === "w" ? "white" : "black"} ${piece.type}` : ""}`}
-                className={`relative w-full h-full flex items-center justify-center${activeSlide ? " z-20" : ""}`}
+                className={`relative w-full h-full flex items-center justify-center${activeSlide ? " z-20" : ""}${
+                  isDraggablePiece ? " cursor-grab" : ""
+                }`}
                 style={{ backgroundColor: baseBg }}
               >
                 {/* Last move / selected highlight */}
                 {(isLast || isSelected) && !isPremoveSq && (
                   <div
                     className="absolute inset-0 pointer-events-none"
-                    style={{ backgroundColor: isLight ? HL_LIGHT : HL_DARK }}
+                    style={{ backgroundColor: isLight ? theme.hlLight : theme.hlDark }}
                   />
                 )}
 
@@ -699,7 +714,7 @@ export const ChessBoard = React.memo(function ChessBoard({
                     }
                     className={`relative z-10 w-[86%] h-[86%] flex items-center justify-center pointer-events-none ${
                       isBeingDragged
-                        ? "opacity-30 scale-95"
+                        ? "opacity-0"
                         : activeSlide
                           ? "piece-slide-anim"
                           : "opacity-100"
@@ -868,7 +883,7 @@ export const ChessBoard = React.memo(function ChessBoard({
             height: `${activeDrag.piecePx * 1.16}px`,
             transform: `translate3d(${(dragRef.current?.lastX ?? activeDrag.initialX) - activeDrag.piecePx * 0.58}px, ${(dragRef.current?.lastY ?? activeDrag.initialY) - activeDrag.piecePx * 0.66}px, 0)`,
             willChange: "transform",
-            filter: "drop-shadow(0 8px 14px rgba(0,0,0,0.45))",
+            filter: "drop-shadow(0 12px 20px rgba(0,0,0,0.52))",
           }}
         >
           <StauntonPiece color={activeDrag.color} type={activeDrag.type} className="w-full h-full" />
@@ -885,11 +900,15 @@ export function StaticMiniBoard({
   fen,
   orientation,
   lastMove,
+  themeId,
 }: {
   fen: string;
   orientation: Color;
   lastMove: { from: Square; to: Square } | null;
+  themeId?: BoardThemeId;
 }) {
+  const [storedTheme] = useBoardTheme();
+  const theme = BOARD_THEMES[themeId ?? storedTheme];
   const chess = useMemo(() => createSafeChess(fen), [fen]);
   const board = useMemo(() => chess.board(), [chess]);
   const ranks = orientation === "w" ? [0, 1, 2, 3, 4, 5, 6, 7] : [7, 6, 5, 4, 3, 2, 1, 0];
@@ -921,12 +940,12 @@ export function StaticMiniBoard({
             <div
               key={sq}
               className="relative flex items-center justify-center"
-              style={{ backgroundColor: isLight ? LIGHT_SQ : DARK_SQ }}
+              style={{ backgroundColor: isLight ? theme.light : theme.dark }}
             >
               {isLast && (
                 <div
                   className="absolute inset-0"
-                  style={{ backgroundColor: isLight ? HL_LIGHT : HL_DARK }}
+                  style={{ backgroundColor: isLight ? theme.hlLight : theme.hlDark }}
                 />
               )}
               {isCheck && (

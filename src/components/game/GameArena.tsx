@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { Chess, type Color, type PieceSymbol, type Square } from "chess.js";
 import {
   Clock,
@@ -3185,6 +3186,13 @@ export function GameArena() {
               </button>
             );
           })}
+          <Link
+            href="/analyze"
+            className="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1.5 text-[#9096A2] hover:text-[#4ADE80] hover:bg-[#22C55E]/[0.08]"
+          >
+            <Microscope className="w-3.5 h-3.5" />
+            <span>Analyze PGN</span>
+          </Link>
         </nav>
 
         {/* Right: Compact 3-Control Cluster */}
@@ -3558,6 +3566,16 @@ export function GameArena() {
                           <span className="font-mono">{onlineCount}</span> online
                         </span>
                       </div>
+                      <Link
+                        href="/analyze"
+                        className="w-full py-2.5 px-3 rounded-xl bg-[#131518] hover:bg-[#1C211E] border border-white/[0.08] hover:border-[#22C55E]/40 text-xs font-semibold text-[#D1D5DB] hover:text-[#4ADE80] flex items-center justify-between gap-2 transition-colors"
+                      >
+                        <span className="inline-flex items-center gap-2 min-w-0">
+                          <Microscope className="w-3.5 h-3.5 text-[#4ADE80] shrink-0" />
+                          <span className="truncate">Free Chess.com / PGN Analyzer (SF19)</span>
+                        </span>
+                        <span className="text-[#4ADE80] shrink-0">→</span>
+                      </Link>
                     </>
                   )}
                 </div>

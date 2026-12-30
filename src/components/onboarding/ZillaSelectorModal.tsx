@@ -21,6 +21,7 @@ import {
 import { getDistrictById, POPULAR_DISTRICT_IDS, searchDistricts } from "@/data/districts";
 import { generateDefaultHandle } from "@/data/rivals";
 import { TIME_CONTROLS, TIME_CONTROL_IDS, useDabaru, type TimeControlId } from "@/lib/leaderboardStore";
+import { BOARD_THEMES, BOARD_THEME_IDS, useBoardTheme } from "@/lib/boardThemes";
 
 interface ZillaSelectorModalProps {
   open: boolean;
@@ -48,6 +49,7 @@ export function ZillaSelectorModal({
   onToggleHumansOnly,
 }: ZillaSelectorModalProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const [boardTheme, setBoardTheme] = useBoardTheme();
   const { profile, playerId, rankedZillas, completeOnboarding } = useDabaru();
 
   const [selectedZillaId, setSelectedZillaId] = useState(profile.zillaId);
@@ -649,6 +651,48 @@ export function ZillaSelectorModal({
                   }`}
                 />
               </button>
+            </div>
+          )}
+
+          {/* Board Theme Picker — shown in Settings (after onboarding) */}
+          {isOnboarded && (
+            <div className="space-y-2 pt-0.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-[#9096A2]">
+                Board Theme
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {BOARD_THEME_IDS.map((id) => {
+                  const t = BOARD_THEMES[id];
+                  const active = boardTheme === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setBoardTheme(id)}
+                      className={`flex items-center gap-2.5 px-3 py-2 rounded-xl border text-left transition-all cursor-pointer ${
+                        active
+                          ? "bg-[#22C55E]/12 border-[#22C55E] text-white"
+                          : "bg-[#22252B] border-white/[0.08] text-[#D1D5DB] hover:border-white/[0.18] hover:text-white"
+                      }`}
+                    >
+                      <span
+                        className="w-7 h-7 rounded-md overflow-hidden grid grid-cols-2 grid-rows-2 border border-black/40 shrink-0 shadow-sm"
+                        aria-hidden="true"
+                      >
+                        <span style={{ backgroundColor: t.light }} />
+                        <span style={{ backgroundColor: t.dark }} />
+                        <span style={{ backgroundColor: t.dark }} />
+                        <span style={{ backgroundColor: t.light }} />
+                      </span>
+                      <span className="text-xs font-semibold truncate flex-1">{t.name}</span>
+                      {active && (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-[#4ADE80] shrink-0" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
         </div>
