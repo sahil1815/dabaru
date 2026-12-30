@@ -194,7 +194,8 @@ async function handlePost(req: NextRequest) {
 
     const [rows] = await conn.query<DbPlayerRow[]>(
       `SELECT id, nickname, email, is_registered, zilla_id, zilla_changes_used, personal_elo, ai_rating,
-              win_streak, best_streak, today_zilla_elo, today_date, wins, losses, draws, preferred_tc, feedback_prompt_seen
+              win_streak, best_streak, today_zilla_elo, today_date, wins, losses, draws, preferred_tc, feedback_prompt_seen,
+              is_banned, ban_reason, banned_at
        FROM players WHERE id = ? LIMIT 1`,
       [playerId]
     );

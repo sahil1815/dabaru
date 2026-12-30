@@ -69,6 +69,16 @@ export function toPublicPlayerId(playerId: string): string {
   return `p_${digest}`;
 }
 
+export function toBanAppealRef(playerId: string): string {
+  const digest = crypto
+    .createHash("sha256")
+    .update(`${playerId}:appeal`)
+    .digest("hex")
+    .slice(0, 6)
+    .toUpperCase();
+  return `DBR-${digest}`;
+}
+
 const USERNAME_RE = /^[A-Za-z0-9_-]{3,22}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -444,6 +454,7 @@ export function mapPlayerRowToProfile(
   today: string,
   validDistrictId: string
 ) {
+  const isBanned = Number(p.is_banned ?? 0) === 1;
   return {
     nickname: String(p.nickname),
     zillaId: validDistrictId,
@@ -464,5 +475,9 @@ export function mapPlayerRowToProfile(
     onboarded: true,
     isRegistered: Number(p.is_registered ?? 0) === 1,
     email: p.email ? String(p.email) : null,
+    isBanned,
+    banReason: p.ban_reason ? String(p.ban_reason) : null,
+    bannedAt: p.banned_at ? new Date(p.banned_at).toISOString() : null,
+    banRef: isBanned && p.id ? toBanAppealRef(String(p.id)) : null,
   };
 }

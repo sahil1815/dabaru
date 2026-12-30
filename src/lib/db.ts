@@ -172,6 +172,7 @@ async function runSchemaBootstrap(): Promise<void> {
          (SELECT host_blur_sec FROM matches LIMIT 1) AS m_hblur_chk,
          (SELECT guest_blur_sec FROM matches LIMIT 1) AS m_gblur_chk,
          (SELECT status FROM player_reports LIMIT 1) AS pr_chk,
+         (SELECT source FROM analysis_events LIMIT 1) AS ae_chk,
          (SELECT COLUMN_TYPE FROM INFORMATION_SCHEMA.COLUMNS
           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'live_rooms' AND COLUMN_NAME = 'recorded'
           LIMIT 1) AS r_recorded_type,
@@ -181,13 +182,17 @@ async function runSchemaBootstrap(): Promise<void> {
          (SELECT rematch_declined_by FROM live_rooms LIMIT 1) AS r_rem_dec_chk,
          (SELECT rematch_room_id FROM live_rooms LIMIT 1) AS r_rem_room_chk,
          (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
-          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'players' AND COLUMN_NAME = 'total_games') AS p_tg_chk`
+          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'players' AND COLUMN_NAME = 'total_games') AS p_tg_chk,
+         (SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS
+          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'players' AND INDEX_NAME = 'idx_players_banned') AS p_ban_idx_chk`
     );
     const recordedType = String(fast[0]?.r_recorded_type ?? "").toLowerCase();
     const hasTotalGames = Number(fast[0]?.p_tg_chk ?? 0) > 0;
+    const hasBannedIdx = Number(fast[0]?.p_ban_idx_chk ?? 0) > 0;
     if (
       Number(fast[0]?.d_cnt ?? 0) >= DISTRICTS.length &&
       recordedType.includes("unsigned") &&
+      hasBannedIdx &&
       (hasTotalGames || Boolean(globalThis.__dabaruTotalGamesChecked))
     ) {
       globalThis.__dabaruHasTotalGamesCol = hasTotalGames;
@@ -419,6 +424,34 @@ async function runSchemaBootstrap(): Promise<void> {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
   `);
 
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS analysis_events (
+      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      visitor_id VARCHAR(64) NOT NULL,
+      player_id VARCHAR(64) NULL,
+      player_name VARCHAR(64) NULL,
+      zilla_id VARCHAR(40) NULL,
+      is_registered TINYINT(1) NOT NULL DEFAULT 0,
+      origin ENUM('ingame','imported') NOT NULL,
+      source ENUM('post_game','history','chesscom','pgn_paste','sample') NOT NULL,
+      external_platform VARCHAR(32) NULL,
+      match_id BIGINT NULL,
+      room_id VARCHAR(32) NULL,
+      time_control VARCHAR(16) NULL,
+      moves_count INT NOT NULL DEFAULT 0,
+      white_accuracy DECIMAL(5,1) NULL,
+      black_accuracy DECIMAL(5,1) NULL,
+      white_game_rating INT NULL,
+      black_game_rating INT NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_analysis_created (created_at),
+      INDEX idx_analysis_origin_source (origin, source),
+      INDEX idx_analysis_visitor (visitor_id),
+      INDEX idx_analysis_player (player_id),
+      INDEX idx_analysis_match (match_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  `);
+
   // Idempotent column migrations for pre-existing tables
   await ensureColumn(pool, "matches", "room_id", "VARCHAR(32) NULL");
   await ensureColumn(pool, "matches", "opponent_id", "VARCHAR(64) NULL");
@@ -594,6 +627,12 @@ async function runSchemaBootstrap(): Promise<void> {
     "idx_players_leaderboard",
     "CREATE INDEX idx_players_leaderboard ON players (personal_elo, wins)"
   );
+  await ensureIndex(
+    pool,
+    "players",
+    "idx_players_banned",
+    "CREATE INDEX idx_players_banned ON players (is_banned, banned_at)"
+  );
 
   // Stored generated column + composite index for qualified leaderboard queries
   try {
@@ -696,6 +735,9 @@ export interface DbPlayerRow extends RowDataPacket {
   draws: number;
   preferred_tc: string;
   feedback_prompt_seen?: number;
+  is_banned?: number;
+  ban_reason?: string | null;
+  banned_at?: string | Date | null;
 }
 
 export interface DbTickerRow extends RowDataPacket {

@@ -280,7 +280,8 @@ async function handlePost(req: NextRequest) {
 
     const [pRows] = await conn.query<DbPlayerRow[]>(
       `SELECT id, nickname, email, is_registered, zilla_id, zilla_changes_used, personal_elo, ai_rating, win_streak, best_streak,
-              today_zilla_elo, today_date, wins, losses, draws, preferred_tc, feedback_prompt_seen
+              today_zilla_elo, today_date, wins, losses, draws, preferred_tc, feedback_prompt_seen,
+              is_banned, ban_reason, banned_at
        FROM players WHERE id = ? FOR UPDATE`,
       [effectivePlayerId]
     );
@@ -293,6 +294,20 @@ async function handlePost(req: NextRequest) {
       return NextResponse.json(
         { ok: false, error: "Sign in required to record matches for this registered account." },
         { status: 401 }
+      );
+    }
+    if (Number(player.is_banned ?? 0) === 1) {
+      await conn.rollback();
+      return NextResponse.json(
+        {
+          ok: false,
+          code: "PLAYER_BANNED",
+          banned: true,
+          error: player.ban_reason
+            ? String(player.ban_reason)
+            : "Your account is restricted under Fair Play review.",
+        },
+        { status: 403 }
       );
     }
     const effectivePlayerName = String(player.nickname || insertNick);
@@ -313,6 +328,10 @@ async function handlePost(req: NextRequest) {
     let authoritativeOpponentZillaId = opponentZillaId;
     let authoritativeOpponentElo = opponentElo;
     let authoritativeOpponentId: string | null = null;
+    let playerTabSwitches: number | null = null;
+    let oppTabSwitches: number | null = null;
+    let playerBlurSec: number | null = null;
+    let oppBlurSec: number | null = null;
     let authoritativeMatchMode: "ai" | "queue" | "friend" = isAI
       ? "ai"
       : body.matchMode === "friend"
@@ -326,7 +345,8 @@ async function handlePost(req: NextRequest) {
       const [roomRows] = await conn.query<RowDataPacket[]>(
         `SELECT status, winner_color, end_reason, moves_json, mode, recorded,
                 host_id, host_zilla_id, host_elo, host_color,
-                guest_id, guest_zilla_id, guest_elo
+                guest_id, guest_zilla_id, guest_elo,
+                host_tab_switches, guest_tab_switches, host_blur_ms, guest_blur_ms
          FROM live_rooms WHERE room_id = ? LIMIT 1 FOR UPDATE`,
         [rawRoomId]
       );
@@ -345,6 +365,15 @@ async function handlePost(req: NextRequest) {
           { status: 403 }
         );
       }
+
+      const roomHostSw = Math.max(0, Number(room.host_tab_switches ?? 0));
+      const roomGuestSw = Math.max(0, Number(room.guest_tab_switches ?? 0));
+      const roomHostBlurSec = Math.max(0, Math.round(Number(room.host_blur_ms ?? 0) / 1000));
+      const roomGuestBlurSec = Math.max(0, Math.round(Number(room.guest_blur_ms ?? 0) / 1000));
+      playerTabSwitches = isHost ? roomHostSw : roomGuestSw;
+      oppTabSwitches = isHost ? roomGuestSw : roomHostSw;
+      playerBlurSec = isHost ? roomHostBlurSec : roomGuestBlurSec;
+      oppBlurSec = isHost ? roomGuestBlurSec : roomHostBlurSec;
 
       const roomStatus = String(room.status || "");
       const winnerColor = room.winner_color ? String(room.winner_color) : "";
@@ -625,8 +654,8 @@ async function handlePost(req: NextRequest) {
         `INSERT INTO matches
          (room_id, player_id, player_name, player_zilla_id, opponent_id, opponent_name, opponent_zilla_id, opponent_elo,
           is_ai, match_mode, time_control, outcome, reason, personal_delta, zilla_delta, moves_count, final_fen,
-          player_color, player_elo, moves_san)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          player_color, player_elo, moves_san, host_tab_switches, guest_tab_switches, host_blur_sec, guest_blur_sec)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           rawRoomId || null,
           effectivePlayerId,
@@ -648,6 +677,10 @@ async function handlePost(req: NextRequest) {
           effectivePlayerColor,
           prevPersonalElo,
           movesSan,
+          playerTabSwitches,
+          oppTabSwitches,
+          playerBlurSec,
+          oppBlurSec,
         ]
       );
 
@@ -790,6 +823,10 @@ async function handlePost(req: NextRequest) {
         onboarded: true,
         isRegistered: Number(player.is_registered ?? 0) === 1,
         email: player.email ? String(player.email) : null,
+        isBanned: false,
+        banReason: null,
+        bannedAt: null,
+        banRef: null,
       },
       standings,
       ticker: tickerRows.map((t) => ({

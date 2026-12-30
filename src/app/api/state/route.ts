@@ -202,7 +202,8 @@ export async function GET(req: NextRequest) {
     if (auth.isAuthenticatedUser && auth.playerId) {
       const [pRows] = await pool.query<DbPlayerRow[]>(
         `SELECT id, nickname, email, is_registered, zilla_id, zilla_changes_used, personal_elo, ai_rating, win_streak,
-                best_streak, today_zilla_elo, today_date, wins, losses, draws, preferred_tc, feedback_prompt_seen
+                best_streak, today_zilla_elo, today_date, wins, losses, draws, preferred_tc, feedback_prompt_seen,
+                is_banned, ban_reason, banned_at
          FROM players WHERE id = ? LIMIT 1`,
         [auth.playerId]
       );
@@ -215,7 +216,8 @@ export async function GET(req: NextRequest) {
     } else if (auth.hasVerifiedGuestCookie && auth.playerId) {
       const [pRows] = await pool.query<DbPlayerRow[]>(
         `SELECT id, nickname, email, is_registered, zilla_id, zilla_changes_used, personal_elo, ai_rating, win_streak,
-                best_streak, today_zilla_elo, today_date, wins, losses, draws, preferred_tc, feedback_prompt_seen
+                best_streak, today_zilla_elo, today_date, wins, losses, draws, preferred_tc, feedback_prompt_seen,
+                is_banned, ban_reason, banned_at
          FROM players WHERE id = ? LIMIT 1`,
         [auth.playerId]
       );
@@ -229,7 +231,8 @@ export async function GET(req: NextRequest) {
     } else if (queryPlayerId && VALID_GUEST_ID_RE.test(queryPlayerId)) {
       const [pRows] = await pool.query<DbPlayerRow[]>(
         `SELECT id, nickname, email, is_registered, zilla_id, zilla_changes_used, personal_elo, ai_rating, win_streak,
-                best_streak, today_zilla_elo, today_date, wins, losses, draws, preferred_tc, feedback_prompt_seen
+                best_streak, today_zilla_elo, today_date, wins, losses, draws, preferred_tc, feedback_prompt_seen,
+                is_banned, ban_reason, banned_at
          FROM players WHERE id = ? LIMIT 1`,
         [queryPlayerId]
       );

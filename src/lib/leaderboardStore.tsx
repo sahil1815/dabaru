@@ -46,6 +46,10 @@ export interface PlayerProfile {
   onboarded: boolean;
   isRegistered?: boolean;
   email?: string | null;
+  isBanned?: boolean;
+  banReason?: string | null;
+  bannedAt?: string | null;
+  banRef?: string | null;
 }
 
 export type PlayerActivity = "lobby" | "searching" | "playing";
@@ -1009,6 +1013,35 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
                   movesSan: meta?.movesSan,
                 }),
               });
+
+              if (res.status === 403) {
+                const errData = (await res.json().catch(() => null)) as {
+                  code?: string;
+                  banned?: boolean;
+                  error?: string;
+                } | null;
+                if (errData?.code === "PLAYER_BANNED" || errData?.banned) {
+                  setLastSyncError(
+                    errData.error || "Your account is restricted under Fair Play review."
+                  );
+                  void fetchServerState();
+                  return {
+                    outcome,
+                    personalDelta: 0,
+                    newPersonalElo: currentProfile.personalElo,
+                    zillaDelta: 0,
+                    newZillaElo:
+                      standingsRef.current[currentProfile.zillaId]?.elo ?? 1200,
+                    oldRank: 1,
+                    newRank: 1,
+                    rankDelta: 0,
+                    opponentZillaId: isAIMatch ? null : opponentZillaId,
+                    opponentZillaDelta: 0,
+                    overtakenName: null,
+                    savedToDb: false,
+                  };
+                }
+              }
 
               if (res.ok) {
                 const data = (await res.json()) as {

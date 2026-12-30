@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link";
 import { Chess, type Color, type PieceSymbol, type Square } from "chess.js";
 import {
+  AlertTriangle,
   Clock,
   Flag,
   Flame,
@@ -53,6 +54,7 @@ import {
   MyGamesAnnouncementModal,
 } from "@/components/history/MyGamesAnnouncementModal";
 import { ZillaSelectorModal } from "@/components/onboarding/ZillaSelectorModal";
+import { BannedAppealModal } from "./BannedAppealModal";
 import { ChallengeFriendModal } from "./ChallengeFriendModal";
 import { GameReviewPanel } from "./GameReviewPanel";
 import { MatchmakingOverlay } from "./MatchmakingOverlay";
@@ -77,6 +79,7 @@ import {
   type ReviewProgress,
 } from "@/engine/gameReviewer";
 import { stockfishBridge } from "@/engine/stockfishBridge";
+import { trackAnalysisEvent } from "@/lib/analysisTelemetry";
 import { computeCapturedMaterial, type MatchOutcome } from "@/lib/elo";
 import {
   getLocallySeenResolvedIds,
@@ -180,6 +183,7 @@ export function GameArena() {
     updateProfile,
     setActivity,
     recordMatchResult,
+    refreshState,
     getRankedZilla,
   } = useDabaru();
 
@@ -197,6 +201,9 @@ export function GameArena() {
   const [mobileTab, setMobileTab] = useState<"arena" | "history" | "map" | "leaderboard">("arena");
   const [myGamesAnnouncementOpen, setMyGamesAnnouncementOpen] = useState(false);
   const myGamesAnnouncementScheduledRef = useRef(false);
+  const [bannedModalOpen, setBannedModalOpen] = useState(false);
+  const bannedAutoShownRef = useRef(false);
+  const wasBannedRef = useRef(false);
   const [copiedChallenge, setCopiedChallenge] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -1461,6 +1468,10 @@ export function GameArena() {
   // Enter matchmaking queue
   const startMatchmaking = useCallback(
     async (tcOverride?: TimeControlId, zillaIdOverride?: string, nicknameOverride?: string) => {
+      if (profile.isBanned) {
+        setBannedModalOpen(true);
+        return;
+      }
       soundEngine.unlock();
       const tc = tcOverride ?? queueTc;
       setQueueTc(tc);
@@ -1604,6 +1615,7 @@ export function GameArena() {
       profile.wins,
       profile.losses,
       profile.draws,
+      profile.isBanned,
       onlineCount,
       playerId,
       applyRemoteMove,
@@ -1673,6 +1685,10 @@ export function GameArena() {
     Boolean(opponent && !opponent.isAI);
 
   const handleOfferRematch = useCallback(async () => {
+    if (profile.isBanned) {
+      setBannedModalOpen(true);
+      return;
+    }
     const rid = roomIdRef.current;
     const pid = playerIdRef.current;
     if (!rid || !pid || !isHumanMatchRef.current) return;
@@ -1695,7 +1711,7 @@ export function GameArena() {
       setRematchState("expired");
       setRematchCountdownSec(null);
     }
-  }, [buildLiveRoomCallbacks, cancelAndResetReview, beginMatch]);
+  }, [profile.isBanned, buildLiveRoomCallbacks, cancelAndResetReview, beginMatch]);
 
   const handleCancelRematch = useCallback(() => {
     const rid = roomIdRef.current;
@@ -1812,6 +1828,10 @@ export function GameArena() {
   // Helper to accept/join a real MySQL 1v1 Friend Challenge room
   const acceptFriendChallenge = useCallback(
     async (roomCode: string, zillaIdOverride?: string, nicknameOverride?: string) => {
+      if (profile.isBanned) {
+        setBannedModalOpen(true);
+        return;
+      }
       soundEngine.unlock();
       const z = getRankedZilla(zillaIdOverride ?? profile.zillaId);
       const summary: PlayerSummary = {
@@ -1897,6 +1917,7 @@ export function GameArena() {
       profile.personalElo,
       profile.aiRating,
       profile.winStreak,
+      profile.isBanned,
       playerId,
       playerColor,
       applyRemoteMove,
@@ -2216,6 +2237,10 @@ export function GameArena() {
 
   const createAndWaitForFriend = useCallback(
     async (tc: TimeControlId) => {
+      if (profile.isBanned) {
+        setBannedModalOpen(true);
+        return;
+      }
       // Cancel previous room if switching time control
       challengeAbortRef.current?.abort();
       if (challengeRoomId && playerId) {
@@ -2333,6 +2358,10 @@ export function GameArena() {
   );
 
   const handlePlayClick = useCallback(() => {
+    if (profile.isBanned) {
+      setBannedModalOpen(true);
+      return;
+    }
     if (phase === "searching") return;
     if (selectedTc) {
       void startMatchmaking(selectedTc);
@@ -2340,7 +2369,7 @@ export function GameArena() {
       pendingLaunchRef.current = null;
       setTcPickerOpen(true);
     }
-  }, [phase, selectedTc, startMatchmaking]);
+  }, [profile.isBanned, phase, selectedTc, startMatchmaking]);
 
   const handleSelectTimeControlFromModal = useCallback(
     (tc: TimeControlId) => {
@@ -2401,7 +2430,8 @@ export function GameArena() {
         resolvedModalOpen ||
         authModalOpen ||
         challengeModalOpen ||
-        myGamesAnnouncementOpen
+        myGamesAnnouncementOpen ||
+        bannedModalOpen
       ) {
         return;
       }
@@ -2428,8 +2458,26 @@ export function GameArena() {
     authModalOpen,
     challengeModalOpen,
     myGamesAnnouncementOpen,
+    bannedModalOpen,
     clearPremoves,
   ]);
+
+  // Auto-open BannedAppealModal once per visit for banned players, and notify on unban
+  useEffect(() => {
+    if (!hydrated) return;
+    if (profile.isBanned) {
+      wasBannedRef.current = true;
+      if (!bannedAutoShownRef.current) {
+        bannedAutoShownRef.current = true;
+        setBannedModalOpen(true);
+      }
+    } else if (wasBannedRef.current) {
+      wasBannedRef.current = false;
+      bannedAutoShownRef.current = false;
+      setBannedModalOpen(false);
+      showToast("Your account has been unbanned! You can play again.");
+    }
+  }, [hydrated, profile.isBanned, showToast]);
 
   // Fetch unseen resolved feedback items once per player session
   useEffect(() => {
@@ -2754,6 +2802,22 @@ export function GameArena() {
       });
       if (!ctrl.signal.aborted && report) {
         setReviewReport(report);
+        trackAnalysisEvent({
+          origin: "ingame",
+          source: "post_game",
+          externalPlatform: "dabaru",
+          playerId,
+          playerName: profile.nickname,
+          zillaId: profile.zillaId,
+          isRegistered: Boolean(profile.isRegistered),
+          roomId: roomIdRef.current ?? null,
+          timeControl: activeTcRef.current,
+          movesCount: movesSan.length,
+          whiteAccuracy: report.white.accuracy,
+          blackAccuracy: report.black.accuracy,
+          whiteGameRating: report.white.performanceRating,
+          blackGameRating: report.black.performanceRating,
+        });
       }
     } finally {
       if (!ctrl.signal.aborted) {
@@ -2769,6 +2833,10 @@ export function GameArena() {
     lastMovesHistory,
     reviewReport,
     playerColor,
+    playerId,
+    profile.nickname,
+    profile.zillaId,
+    profile.isRegistered,
     profile.personalElo,
     opponent?.elo,
     matchImpact?.outcome,
@@ -3313,6 +3381,23 @@ export function GameArena() {
       {toast && (
         <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-[#191B1F] text-white font-semibold text-xs shadow-2xl border border-[#22C55E]/50 flex items-center gap-1.5">
           <Check className="w-3.5 h-3.5 text-[#22C55E]" /> {toast}
+        </div>
+      )}
+
+      {/* Persistent Fair Play Restriction Banner */}
+      {hydrated && profile.isBanned && !bannedModalOpen && (
+        <div className="w-full bg-[#3A1919]/95 border-b border-[#F87171]/35 px-4 py-2.5 flex items-center justify-center gap-3 flex-wrap text-xs">
+          <span className="inline-flex items-center gap-1.5 text-[#FECACA] font-semibold">
+            <AlertTriangle className="w-3.5 h-3.5 text-[#F87171] shrink-0" />
+            Account temporarily restricted under Fair Play review.
+          </span>
+          <button
+            type="button"
+            onClick={() => setBannedModalOpen(true)}
+            className="px-3 py-1 rounded-full bg-[#DC2626] hover:bg-[#EF4444] text-white text-[11px] font-bold cursor-pointer transition-colors"
+          >
+            Contact Admin / Appeal
+          </button>
         </div>
       )}
 
@@ -4895,6 +4980,21 @@ export function GameArena() {
             />
           )}
         </>
+      )}
+
+      {bannedModalOpen && (
+        <BannedAppealModal
+          open={bannedModalOpen}
+          onClose={() => setBannedModalOpen(false)}
+          nickname={profile.nickname}
+          zillaId={profile.zillaId}
+          personalElo={profile.personalElo}
+          isRegistered={Boolean(profile.isRegistered)}
+          banReason={profile.banReason}
+          bannedAt={profile.bannedAt}
+          banRef={profile.banRef}
+          onRecheckStatus={refreshState}
+        />
       )}
 
       {resolvedModalOpen && (

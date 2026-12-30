@@ -35,6 +35,7 @@ import {
   type ReviewProgress,
 } from "@/engine/gameReviewer";
 import { stockfishBridge } from "@/engine/stockfishBridge";
+import { trackAnalysisEvent } from "@/lib/analysisTelemetry";
 import { computeCapturedMaterial } from "@/lib/elo";
 import {
   reconstructGameFromMatch,
@@ -464,6 +465,23 @@ export function GameHistoryView({
       });
       if (!ctrl.signal.aborted && report) {
         setReviewReport(report);
+        trackAnalysisEvent({
+          origin: "ingame",
+          source: "history",
+          externalPlatform: "dabaru",
+          playerId: playerId ?? null,
+          playerName,
+          zillaId: playerZillaId,
+          isRegistered: true,
+          matchId: selectedMatch?.id ?? null,
+          roomId: selectedMatch?.roomId ?? null,
+          timeControl: selectedMatch?.timeControl ?? null,
+          movesCount: reconstructed.movesSan.length,
+          whiteAccuracy: report.white.accuracy,
+          blackAccuracy: report.black.accuracy,
+          whiteGameRating: report.white.performanceRating,
+          blackGameRating: report.black.performanceRating,
+        });
       }
     } finally {
       if (!ctrl.signal.aborted) {
@@ -473,7 +491,7 @@ export function GameHistoryView({
         reviewAbortRef.current = null;
       }
     }
-  }, [reconstructed, reviewReport, selectedMatch, playerElo]);
+  }, [reconstructed, reviewReport, selectedMatch, playerElo, playerId, playerName, playerZillaId]);
 
   const handleCopyPgn = useCallback(() => {
     if (!reconstructed) return;

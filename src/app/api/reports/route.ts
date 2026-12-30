@@ -177,10 +177,12 @@ export async function POST(req: NextRequest) {
       const [matchRows] = await pool.query<RowDataPacket[]>(
         matchId
           ? `SELECT id, room_id, player_id, player_name, player_zilla_id, player_color,
-                    opponent_id, opponent_name, opponent_zilla_id, is_ai, time_control, moves_san
+                    opponent_id, opponent_name, opponent_zilla_id, is_ai, time_control, moves_san,
+                    host_tab_switches, guest_tab_switches, host_blur_sec, guest_blur_sec
              FROM matches WHERE id = ? LIMIT 1`
           : `SELECT id, room_id, player_id, player_name, player_zilla_id, player_color,
-                    opponent_id, opponent_name, opponent_zilla_id, is_ai, time_control, moves_san
+                    opponent_id, opponent_name, opponent_zilla_id, is_ai, time_control, moves_san,
+                    host_tab_switches, guest_tab_switches, host_blur_sec, guest_blur_sec
              FROM matches WHERE room_id = ? LIMIT 1`,
         [matchId || resolvedRoomId]
       );
@@ -205,6 +207,12 @@ export async function POST(req: NextRequest) {
             : reportedZillaId;
           reportedColor =
             m.player_color === "w" ? "b" : m.player_color === "b" ? "w" : reportedColor;
+          if (reportedTabSwitches === null && m.guest_tab_switches !== null && m.guest_tab_switches !== undefined) {
+            reportedTabSwitches = Math.max(0, Number(m.guest_tab_switches));
+          }
+          if (reportedBlurSec === null && m.guest_blur_sec !== null && m.guest_blur_sec !== undefined) {
+            reportedBlurSec = Math.max(0, Number(m.guest_blur_sec));
+          }
         } else if (m.opponent_id && String(m.opponent_id) === reporterId) {
           reportedPlayerId = String(m.player_id);
           reportedName = String(m.player_name || reportedName).slice(0, 32);
@@ -213,6 +221,12 @@ export async function POST(req: NextRequest) {
             : reportedZillaId;
           reportedColor =
             m.player_color === "w" || m.player_color === "b" ? m.player_color : reportedColor;
+          if (reportedTabSwitches === null && m.host_tab_switches !== null && m.host_tab_switches !== undefined) {
+            reportedTabSwitches = Math.max(0, Number(m.host_tab_switches));
+          }
+          if (reportedBlurSec === null && m.host_blur_sec !== null && m.host_blur_sec !== undefined) {
+            reportedBlurSec = Math.max(0, Number(m.host_blur_sec));
+          }
         }
       }
     }

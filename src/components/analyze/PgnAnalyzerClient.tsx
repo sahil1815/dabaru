@@ -32,6 +32,11 @@ import {
   type ReviewProgress,
 } from "@/engine/gameReviewer";
 import { stockfishBridge } from "@/engine/stockfishBridge";
+import {
+  detectPgnPlatform,
+  trackAnalysisEvent,
+  type ExternalPlatform,
+} from "@/lib/analysisTelemetry";
 import { BOARD_THEMES, BOARD_THEME_IDS, useBoardTheme } from "@/lib/boardThemes";
 
 const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
@@ -60,6 +65,7 @@ interface ParsedGame {
   fenHistory: string[];
   movesSan: string[];
   lastMovesHistory: Array<MoveMeta | null>;
+  detectedPlatform: ExternalPlatform;
 }
 
 interface ChessComGameItem {
@@ -225,6 +231,7 @@ function parsePgnGame(rawPgn: string): { game?: ParsedGame; error?: string } {
       fenHistory,
       movesSan,
       lastMovesHistory,
+      detectedPlatform: detectPgnPlatform(`${headers.Site || ""} ${headers.Link || ""}`),
     },
   };
 }
@@ -337,7 +344,14 @@ export function PgnAnalyzerClient() {
   }, [stopReview]);
 
   const startReviewForGame = useCallback(
-    async (parsed: ParsedGame, playerPerspective: Color = "w") => {
+    async (
+      parsed: ParsedGame,
+      playerPerspective: Color = "w",
+      meta: { source: "chesscom" | "pgn_paste" | "sample"; externalPlatform: ExternalPlatform } = {
+        source: "pgn_paste",
+        externalPlatform: parsed.detectedPlatform,
+      }
+    ) => {
       stopReview();
       setGame(parsed);
       setOrientation(playerPerspective);
@@ -365,6 +379,17 @@ export function PgnAnalyzerClient() {
         });
         if (!ctrl.signal.aborted && report) {
           setReviewReport(report);
+          trackAnalysisEvent({
+            origin: "imported",
+            source: meta.source,
+            externalPlatform: meta.externalPlatform,
+            timeControl: parsed.timeControl || null,
+            movesCount: parsed.movesSan.length,
+            whiteAccuracy: report.white.accuracy,
+            blackAccuracy: report.black.accuracy,
+            whiteGameRating: report.white.performanceRating,
+            blackGameRating: report.black.performanceRating,
+          });
         }
       } finally {
         if (!ctrl.signal.aborted) {
@@ -385,7 +410,14 @@ export function PgnAnalyzerClient() {
       setParseError(result.error || "Invalid PGN.");
       return;
     }
-    void startReviewForGame(result.game, "w");
+    const isSample = pgnInput.trim() === SAMPLE_PGN.trim();
+    void startReviewForGame(
+      result.game,
+      "w",
+      isSample
+        ? { source: "sample", externalPlatform: "other" }
+        : { source: "pgn_paste", externalPlatform: result.game.detectedPlatform }
+    );
   }, [pgnInput, startReviewForGame]);
 
   const handleLoadSample = useCallback(() => {
@@ -504,7 +536,10 @@ export function PgnAnalyzerClient() {
       }
       const cleanUser = chessComUser.trim().toLowerCase();
       const persp: Color = item.blackName.toLowerCase() === cleanUser ? "b" : "w";
-      void startReviewForGame(result.game, persp);
+      void startReviewForGame(result.game, persp, {
+        source: "chesscom",
+        externalPlatform: "chess.com",
+      });
     },
     [chessComUser, startReviewForGame]
   );

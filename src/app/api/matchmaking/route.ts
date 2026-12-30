@@ -509,7 +509,7 @@ async function handlePost(req: NextRequest) {
             banned: true,
             error:
               ban.reason ||
-              "Fair Play Restriction: Your account is suspended from human matches.",
+              "Fair Play Restriction: Your account is suspended from Dabaru matches pending Fair Play verification.",
           },
           { status: 403 }
         );
@@ -642,7 +642,7 @@ async function handlePost(req: NextRequest) {
             banned: true,
             error:
               ban.reason ||
-              "Fair Play Restriction: Your account is suspended from human matches.",
+              "Fair Play Restriction: Your account is suspended from Dabaru matches pending Fair Play verification.",
           },
           { status: 403 }
         );
@@ -723,7 +723,7 @@ async function handlePost(req: NextRequest) {
             banned: true,
             error:
               ban.reason ||
-              "Fair Play Restriction: Your account is suspended from human matches.",
+              "Fair Play Restriction: Your account is suspended from Dabaru matches pending Fair Play verification.",
           },
           { status: 403 }
         );
@@ -1473,7 +1473,7 @@ async function handlePost(req: NextRequest) {
             banned: true,
             error:
               ban.reason ||
-              "Fair Play Restriction: Your account is suspended from human matches.",
+              "Fair Play Restriction: Your account is suspended from Dabaru matches pending Fair Play verification.",
           },
           { status: 403 }
         );

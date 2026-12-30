@@ -839,11 +839,52 @@ async function handleGet() {
       unread: Number(fbRow.unread_feedback ?? 0),
     };
 
+    const [aeRows] = await pool.query<RowDataPacket[]>(
+      `SELECT
+         COUNT(*) AS total_with_sample,
+         SUM(CASE WHEN source <> 'sample' THEN 1 ELSE 0 END) AS real_analyses,
+         SUM(CASE WHEN source <> 'sample' AND DATE(DATE_ADD(created_at, INTERVAL 6 HOUR)) = ? THEN 1 ELSE 0 END) AS analyses_today,
+         COUNT(DISTINCT CASE WHEN source <> 'sample' THEN visitor_id END) AS unique_analysts,
+         SUM(CASE WHEN origin = 'ingame' THEN 1 ELSE 0 END) AS ingame_analyses,
+         SUM(CASE WHEN source = 'post_game' THEN 1 ELSE 0 END) AS ingame_post_game,
+         SUM(CASE WHEN source = 'history' THEN 1 ELSE 0 END) AS ingame_history,
+         SUM(CASE WHEN origin = 'imported' AND source <> 'sample' THEN 1 ELSE 0 END) AS imported_analyses,
+         SUM(CASE WHEN origin = 'imported' AND source <> 'sample' AND DATE(DATE_ADD(created_at, INTERVAL 6 HOUR)) = ? THEN 1 ELSE 0 END) AS imported_today,
+         SUM(CASE WHEN origin = 'imported' AND (source = 'chesscom' OR (source = 'pgn_paste' AND external_platform = 'chess.com')) THEN 1 ELSE 0 END) AS chesscom_analyses,
+         SUM(CASE WHEN origin = 'imported' AND source = 'pgn_paste' AND COALESCE(external_platform, '') <> 'chess.com' THEN 1 ELSE 0 END) AS other_imported_analyses,
+         SUM(CASE WHEN source = 'sample' THEN 1 ELSE 0 END) AS sample_analyses
+       FROM analysis_events`,
+      [todayBst, todayBst]
+    );
+    const ae = aeRows[0] ?? {};
+    const ingameAnalyses = Number(ae.ingame_analyses ?? 0);
+    const importedAnalyses = Number(ae.imported_analyses ?? 0);
+    const importedToday = Number(ae.imported_today ?? 0);
+    const analysisSummary = {
+      totalWithSample: Number(ae.total_with_sample ?? 0),
+      realAnalyses: Number(ae.real_analyses ?? 0),
+      analysesToday: Number(ae.analyses_today ?? 0),
+      uniqueAnalysts: Number(ae.unique_analysts ?? 0),
+      ingameAnalyses,
+      ingamePostGame: Number(ae.ingame_post_game ?? 0),
+      ingameHistory: Number(ae.ingame_history ?? 0),
+      importedAnalyses,
+      importedToday,
+      chesscomAnalyses: Number(ae.chesscom_analyses ?? 0),
+      otherImportedAnalyses: Number(ae.other_imported_analyses ?? 0),
+      sampleAnalyses: Number(ae.sample_analyses ?? 0),
+      totalPlatformMatches: totalMatches,
+      combinedGamesTotal: totalMatches + importedAnalyses,
+      combinedGamesToday: matchesToday + importedToday,
+      ingameReviewRatePct: pct(ingameAnalyses, totalMatches),
+    };
+
     return NextResponse.json({
       ok: true,
       generatedAt: new Date().toISOString(),
       timezone: "Asia/Dhaka (BST, UTC+6)",
       feedbackSummary,
+      analysisSummary,
       live: {
         onlineNow: activeRows.length,
         playingNow,

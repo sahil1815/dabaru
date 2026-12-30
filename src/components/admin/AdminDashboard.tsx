@@ -21,6 +21,7 @@ import {
   LogOut,
   MapPin,
   MessageSquareText,
+  Microscope,
   RefreshCw,
   Search,
   Shield,
@@ -38,6 +39,7 @@ import {
 import { TIME_CONTROL_IDS, type TimeControlId } from "@/lib/timeControls";
 import { AdminFeedbackPanel } from "./AdminFeedbackPanel";
 import { AdminReportsPanel } from "./AdminReportsPanel";
+import { AdminAnalysisPanel } from "./AdminAnalysisPanel";
 
 interface OutcomeCounters {
   checkmate: number;
@@ -86,6 +88,24 @@ interface AdminOverview {
   feedbackSummary?: {
     total: number;
     unread: number;
+  };
+  analysisSummary?: {
+    totalWithSample: number;
+    realAnalyses: number;
+    analysesToday: number;
+    uniqueAnalysts: number;
+    ingameAnalyses: number;
+    ingamePostGame: number;
+    ingameHistory: number;
+    importedAnalyses: number;
+    importedToday: number;
+    chesscomAnalyses: number;
+    otherImportedAnalyses: number;
+    sampleAnalyses: number;
+    totalPlatformMatches: number;
+    combinedGamesTotal: number;
+    combinedGamesToday: number;
+    ingameReviewRatePct: number;
   };
   live: {
     onlineNow: number;
@@ -464,7 +484,8 @@ export function AdminDashboard() {
   const [matchesLoading, setMatchesLoading] = useState(false);
   const [matchesError, setMatchesError] = useState<string | null>(null);
 
-  const [activeTab, setActiveTab] = useState<"overview" | "users" | "matches" | "feedback" | "reports">("overview");
+  const [activeTab, setActiveTab] = useState<"overview" | "users" | "matches" | "analysis" | "feedback" | "reports">("overview");
+  const [analysisRealTotal, setAnalysisRealTotal] = useState<number | null>(null);
   const [reportCounts, setReportCounts] = useState<{ total: number; open: number }>({
     total: 0,
     open: 0,
@@ -520,6 +541,9 @@ export function AdminDashboard() {
       if (json.feedbackSummary) {
         setFeedbackCounts(json.feedbackSummary);
       }
+      if (json.analysisSummary) {
+        setAnalysisRealTotal(json.analysisSummary.realAnalyses);
+      }
     } catch {
       setOverviewError("Network error while loading admin overview.");
     } finally {
@@ -550,6 +574,10 @@ export function AdminDashboard() {
     },
     []
   );
+
+  const handleAnalysisSummaryChange = useCallback((realTotal: number) => {
+    setAnalysisRealTotal((prev) => (prev !== realTotal ? realTotal : prev));
+  }, []);
 
   useEffect(() => {
     checkSession();
@@ -951,6 +979,7 @@ export function AdminDashboard() {
               { id: "overview" as const, label: "Overview & Peak Hours", icon: Activity, unread: 0 },
               { id: "users" as const, label: `Users (${formatNumber(data?.usersSummary.totalUsers ?? 0)})`, icon: Users, unread: 0 },
               { id: "matches" as const, label: `Matches (${formatNumber(data?.matchesSummary.totalMatches ?? 0)})`, icon: Gamepad2, unread: 0 },
+              { id: "analysis" as const, label: `Analyzer (${formatNumber(analysisRealTotal ?? data?.analysisSummary?.realAnalyses ?? 0)})`, icon: Microscope, unread: 0 },
               { id: "feedback" as const, label: `Feedback (${formatNumber(feedbackCounts.total)})`, icon: MessageSquareText, unread: feedbackCounts.unread },
               { id: "reports" as const, label: `Fair Play (${formatNumber(reportCounts.total)})`, icon: ShieldAlert, unread: reportCounts.open },
             ].map((t) => (
@@ -1064,6 +1093,85 @@ export function AdminDashboard() {
         {/* OVERVIEW TAB */}
         {activeTab === "overview" && data && (
           <div className="space-y-6">
+            {/* Compact Analyzer & Combined Games Snapshot */}
+            {data.analysisSummary && (
+              <section className="rounded-xl bg-[#262421] border border-[#3A3833] p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <h2 className="font-extrabold text-sm text-white flex items-center gap-2">
+                    <Microscope className="w-4 h-4 text-[#81B64C]" />
+                    Analyzer &amp; Combined Games Snapshot
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("analysis")}
+                    className="text-xs font-bold text-[#9AE05E] hover:text-white cursor-pointer"
+                  >
+                    Open Analyzer Tab →
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+                  <div className="rounded-lg bg-[#201E1B] border border-[#F5B731]/30 p-3">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#FDE39C]">
+                      Combined Games
+                    </div>
+                    <div className="font-mono text-xl font-black text-[#F5B731] mt-0.5">
+                      {formatNumber(data.analysisSummary.combinedGamesTotal)}
+                    </div>
+                    <div className="text-[10px] text-[#9B9892]">
+                      {formatNumber(data.analysisSummary.totalPlatformMatches)} Dabaru +{" "}
+                      {formatNumber(data.analysisSummary.importedAnalyses)} imported
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-[#201E1B] border border-[#3A3833] p-3">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#BABABA]">
+                      Total Analyses
+                    </div>
+                    <div className="font-mono text-xl font-black text-[#81B64C] mt-0.5">
+                      {formatNumber(data.analysisSummary.realAnalyses)}
+                    </div>
+                    <div className="text-[10px] text-[#9B9892]">
+                      +{formatNumber(data.analysisSummary.analysesToday)} today
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-[#201E1B] border border-[#3A3833] p-3">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#BABABA]">
+                      Unique Analysts
+                    </div>
+                    <div className="font-mono text-xl font-black text-white mt-0.5">
+                      {formatNumber(data.analysisSummary.uniqueAnalysts)}
+                    </div>
+                    <div className="text-[10px] text-[#9B9892]">
+                      {data.analysisSummary.ingameReviewRatePct}% review rate
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-[#201E1B] border border-[#3A3833] p-3">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#BABABA]">
+                      In-Game Reviews
+                    </div>
+                    <div className="font-mono text-xl font-black text-white mt-0.5">
+                      {formatNumber(data.analysisSummary.ingameAnalyses)}
+                    </div>
+                    <div className="text-[10px] text-[#9B9892]">
+                      {formatNumber(data.analysisSummary.ingamePostGame)} post ·{" "}
+                      {formatNumber(data.analysisSummary.ingameHistory)} My Games
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-[#201E1B] border border-[#3A3833] p-3 col-span-2 sm:col-span-1">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#BABABA]">
+                      External Imports
+                    </div>
+                    <div className="font-mono text-xl font-black text-white mt-0.5">
+                      {formatNumber(data.analysisSummary.importedAnalyses)}
+                    </div>
+                    <div className="text-[10px] text-[#9B9892]">
+                      {formatNumber(data.analysisSummary.chesscomAnalyses)} Chess.com ·{" "}
+                      {formatNumber(data.analysisSummary.otherImportedAnalyses)} other
+                    </div>
+                  </div>
+                </div>
+              </section>
+            )}
+
             {/* SECTION 2: Dedicated Time Control Slots (1+0, 3+0, 5+0, 10+0) */}
             <section className="space-y-2.5">
               <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -2347,6 +2455,15 @@ export function AdminDashboard() {
               </div>
             </div>
           </div>
+        )}
+
+        {/* ANALYZER TAB */}
+        {activeTab === "analysis" && (
+          <AdminAnalysisPanel
+            refreshKey={feedbackRefreshKey}
+            onUnauthorized={handleFeedbackUnauthorized}
+            onSummaryChange={handleAnalysisSummaryChange}
+          />
         )}
 
         {/* FEEDBACK TAB */}

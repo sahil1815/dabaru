@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { type ResultSetHeader, type RowDataPacket } from "mysql2/promise";
 import { DISTRICT_MAP } from "@/data/districts";
-import { getSessionFromCookies } from "@/lib/auth";
+import { getSessionFromCookies, toBanAppealRef } from "@/lib/auth";
 import { ensureSchema, getPool, isDbConfigured } from "@/lib/db";
 
 export const runtime = "nodejs";
@@ -44,8 +44,21 @@ export async function GET(req: NextRequest) {
          SUM(CASE WHEN status = 'dismissed' THEN 1 ELSE 0 END) AS dismissed_cnt
        FROM player_reports`
     );
-    const [bannedRows] = await pool.query<RowDataPacket[]>(
+    const [bannedCountRows] = await pool.query<RowDataPacket[]>(
       "SELECT COUNT(*) AS cnt FROM players WHERE COALESCE(is_banned, 0) = 1"
+    );
+    const [bannedPlayerRows] = await pool.query<RowDataPacket[]>(
+      `SELECT
+         p.id, p.nickname, p.zilla_id, p.personal_elo, p.wins, p.losses, p.draws,
+         p.is_registered, p.ban_reason, p.banned_at,
+         (
+           SELECT COUNT(*) FROM player_reports pr
+           WHERE pr.reported_player_id = p.id
+         ) AS report_count
+       FROM players p
+       WHERE COALESCE(p.is_banned, 0) = 1
+       ORDER BY COALESCE(p.banned_at, p.last_seen, p.created_at) DESC
+       LIMIT 200`
     );
 
     const [rows] = await pool.query<RowDataPacket[]>(
@@ -113,7 +126,28 @@ export async function GET(req: NextRequest) {
         suspectIsRegistered: Number(r.suspect_is_registered ?? 0) === 1,
         suspectIsBanned: Number(r.suspect_is_banned ?? 0) === 1,
         suspectBanReason: r.suspect_ban_reason ? String(r.suspect_ban_reason) : null,
+        suspectBanRef: r.reported_player_id ? toBanAppealRef(String(r.reported_player_id)) : null,
         suspectReportCount: Number(r.suspect_report_count ?? 1),
+      };
+    });
+
+    const bannedPlayers = bannedPlayerRows.map((p) => {
+      const zId = p.zilla_id ? String(p.zilla_id) : null;
+      const pid = String(p.id);
+      return {
+        id: pid,
+        nickname: String(p.nickname || "Player"),
+        zillaId: zId,
+        zillaName: zId && DISTRICT_MAP[zId] ? DISTRICT_MAP[zId].name : zId || "Unknown",
+        elo: Number(p.personal_elo ?? 1200),
+        wins: Number(p.wins ?? 0),
+        losses: Number(p.losses ?? 0),
+        draws: Number(p.draws ?? 0),
+        isRegistered: Number(p.is_registered ?? 0) === 1,
+        banReason: p.ban_reason ? String(p.ban_reason) : null,
+        bannedAt: p.banned_at ? new Date(p.banned_at).toISOString() : null,
+        banRef: toBanAppealRef(pid),
+        reportCount: Number(p.report_count ?? 0),
       };
     });
 
@@ -125,9 +159,10 @@ export async function GET(req: NextRequest) {
           open: Number(countRows[0]?.open_cnt ?? 0),
           actioned: Number(countRows[0]?.actioned_cnt ?? 0),
           dismissed: Number(countRows[0]?.dismissed_cnt ?? 0),
-          bannedPlayers: Number(bannedRows[0]?.cnt ?? 0),
+          bannedPlayers: Number(bannedCountRows[0]?.cnt ?? 0),
         },
         reports,
+        bannedPlayers,
       },
       { headers: { "Cache-Control": "no-store" } }
     );
@@ -150,17 +185,86 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
     }
 
-    const body = (await req.json()) as {
+    let body: {
       id?: number;
+      playerId?: unknown;
       status?: unknown;
       adminNote?: unknown;
       banAction?: "ban" | "unban";
       banReason?: unknown;
     };
+    try {
+      const parsed: unknown = await req.json();
+      if (!parsed || typeof parsed !== "object") {
+        return NextResponse.json(
+          { ok: false, error: "Invalid JSON payload" },
+          { status: 400, headers: { "Cache-Control": "no-store" } }
+        );
+      }
+      body = parsed as typeof body;
+    } catch {
+      return NextResponse.json(
+        { ok: false, error: "Invalid JSON payload" },
+        { status: 400, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
+    const directPlayerId =
+      typeof body.playerId === "string" ? body.playerId.trim().slice(0, 64) : "";
+    if (directPlayerId && (body.banAction === "ban" || body.banAction === "unban")) {
+      if (body.banAction === "ban") {
+        const banReason =
+          (typeof body.banReason === "string" ? body.banReason.trim().slice(0, 255) : "") ||
+          "Fair Play Restriction: Suspended from Dabaru matches pending Fair Play verification.";
+        const [upd] = await pool.query<ResultSetHeader>(
+          "UPDATE players SET is_banned = 1, ban_reason = ?, banned_at = NOW() WHERE id = ?",
+          [banReason, directPlayerId]
+        );
+        if (upd.affectedRows === 0) {
+          return NextResponse.json(
+            { ok: false, error: "Player not found" },
+            { status: 404, headers: { "Cache-Control": "no-store" } }
+          );
+        }
+        await pool.query(
+          "UPDATE player_reports SET status = 'actioned', reviewed_at = NOW(), admin_note = COALESCE(?, admin_note) WHERE reported_player_id = ? AND status = 'open'",
+          [
+            typeof body.adminNote === "string" && body.adminNote.trim()
+              ? body.adminNote.trim().slice(0, 500)
+              : "Fair-play ban applied",
+            directPlayerId,
+          ]
+        );
+        globalThis.__dabaruTopPlayersCache = undefined;
+        return NextResponse.json(
+          { ok: true, banned: true },
+          { headers: { "Cache-Control": "no-store" } }
+        );
+      }
+
+      const [upd] = await pool.query<ResultSetHeader>(
+        "UPDATE players SET is_banned = 0, ban_reason = NULL, banned_at = NULL WHERE id = ?",
+        [directPlayerId]
+      );
+      if (upd.affectedRows === 0) {
+        return NextResponse.json(
+          { ok: false, error: "Player not found" },
+          { status: 404, headers: { "Cache-Control": "no-store" } }
+        );
+      }
+      globalThis.__dabaruTopPlayersCache = undefined;
+      return NextResponse.json(
+        { ok: true, banned: false },
+        { headers: { "Cache-Control": "no-store" } }
+      );
+    }
 
     const id = Number(body.id);
     if (!Number.isFinite(id) || id <= 0) {
-      return NextResponse.json({ ok: false, error: "Invalid report ID" }, { status: 400 });
+      return NextResponse.json(
+        { ok: false, error: "Invalid report ID" },
+        { status: 400, headers: { "Cache-Control": "no-store" } }
+      );
     }
 
     const [existingRows] = await pool.query<RowDataPacket[]>(
@@ -168,7 +272,10 @@ export async function PATCH(req: NextRequest) {
       [id]
     );
     if (existingRows.length === 0) {
-      return NextResponse.json({ ok: false, error: "Report not found" }, { status: 404 });
+      return NextResponse.json(
+        { ok: false, error: "Report not found" },
+        { status: 404, headers: { "Cache-Control": "no-store" } }
+      );
     }
 
     const reportedPlayerId = existingRows[0].reported_player_id
@@ -178,7 +285,7 @@ export async function PATCH(req: NextRequest) {
     if (body.banAction === "ban" && reportedPlayerId) {
       const banReason =
         (typeof body.banReason === "string" ? body.banReason.trim().slice(0, 255) : "") ||
-        "Fair Play Restriction: Suspended from human matches due to engine/fair-play violation.";
+        "Fair Play Restriction: Suspended from Dabaru matches pending Fair Play verification.";
       await pool.query(
         "UPDATE players SET is_banned = 1, ban_reason = ?, banned_at = NOW() WHERE id = ?",
         [banReason, reportedPlayerId]
@@ -193,7 +300,10 @@ export async function PATCH(req: NextRequest) {
         ]
       );
       globalThis.__dabaruTopPlayersCache = undefined;
-      return NextResponse.json({ ok: true, banned: true });
+      return NextResponse.json(
+        { ok: true, banned: true },
+        { headers: { "Cache-Control": "no-store" } }
+      );
     }
 
     if (body.banAction === "unban" && reportedPlayerId) {
@@ -202,7 +312,10 @@ export async function PATCH(req: NextRequest) {
         [reportedPlayerId]
       );
       globalThis.__dabaruTopPlayersCache = undefined;
-      return NextResponse.json({ ok: true, banned: false });
+      return NextResponse.json(
+        { ok: true, banned: false },
+        { headers: { "Cache-Control": "no-store" } }
+      );
     }
 
     const updates: string[] = [];
@@ -223,7 +336,10 @@ export async function PATCH(req: NextRequest) {
     }
 
     if (updates.length === 0) {
-      return NextResponse.json({ ok: false, error: "Nothing to update" }, { status: 400 });
+      return NextResponse.json(
+        { ok: false, error: "Nothing to update" },
+        { status: 400, headers: { "Cache-Control": "no-store" } }
+      );
     }
 
     values.push(id);
@@ -232,16 +348,22 @@ export async function PATCH(req: NextRequest) {
       values
     );
 
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
     console.error("[/api/admin/reports PATCH] error:", err);
-    return NextResponse.json({ ok: false, error: "Failed to update report" }, { status: 500 });
+    return NextResponse.json(
+      { ok: false, error: "Failed to update report" },
+      { status: 500, headers: { "Cache-Control": "no-store" } }
+    );
   }
 }
 
 export async function DELETE(req: NextRequest) {
   if (!isDbConfigured()) {
-    return NextResponse.json({ ok: false, error: "Database not configured" }, { status: 503 });
+    return NextResponse.json(
+      { ok: false, error: "Database not configured" },
+      { status: 503, headers: { "Cache-Control": "no-store" } }
+    );
   }
 
   try {
@@ -249,18 +371,27 @@ export async function DELETE(req: NextRequest) {
     const pool = getPool();
     const session = await getSessionFromCookies(pool, "admin");
     if (!session) {
-      return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json(
+        { ok: false, error: "Unauthorized" },
+        { status: 401, headers: { "Cache-Control": "no-store" } }
+      );
     }
 
     const idParam = Number(req.nextUrl.searchParams.get("id"));
     if (!Number.isFinite(idParam) || idParam <= 0) {
-      return NextResponse.json({ ok: false, error: "Invalid report ID" }, { status: 400 });
+      return NextResponse.json(
+        { ok: false, error: "Invalid report ID" },
+        { status: 400, headers: { "Cache-Control": "no-store" } }
+      );
     }
 
     await pool.query("DELETE FROM player_reports WHERE id = ?", [idParam]);
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
     console.error("[/api/admin/reports DELETE] error:", err);
-    return NextResponse.json({ ok: false, error: "Failed to delete report" }, { status: 500 });
+    return NextResponse.json(
+      { ok: false, error: "Failed to delete report" },
+      { status: 500, headers: { "Cache-Control": "no-store" } }
+    );
   }
 }
