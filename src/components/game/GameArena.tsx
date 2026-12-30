@@ -3127,7 +3127,7 @@ export function GameArena() {
   return (
     <div className="min-h-dvh flex flex-col bg-[#111215] text-[#F5F6F8]">
       {/* Slim Calm Sticky Header (Brand | 3 Desktop Tabs | Single Profile Chip + Account + Sound) */}
-      <header className="sticky top-0 z-30 bg-[#191B1F]/95 backdrop-blur border-b border-white/[0.08] h-12 sm:h-14 px-3 sm:px-6 flex items-center justify-between gap-3">
+      <header className="sticky top-0 z-30 bg-[#191B1F]/95 backdrop-blur border-b border-white/[0.08] h-12 sm:h-14 px-2.5 sm:px-6 flex items-center justify-between gap-2 sm:gap-3">
         {/* Brand (click returns to Play view) */}
         <button
           type="button"
@@ -3149,7 +3149,7 @@ export function GameArena() {
             <span className="font-display font-bold text-base sm:text-lg tracking-wide text-white">
               Dabaru
             </span>
-            <span className="font-bangla text-xs font-medium text-[#9096A2]">
+            <span className="hidden min-[400px]:inline font-bangla text-xs font-medium text-[#9096A2]">
               দাবারু
             </span>
           </div>
@@ -3195,13 +3195,13 @@ export function GameArena() {
           </Link>
         </nav>
 
-        {/* Right: Compact 3-Control Cluster */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        {/* Right: Compact 3-Control Cluster (+ mobile Feedback trigger) */}
+        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
           {/* Unified Profile / Zilla Pill */}
           <button
             type="button"
             onClick={() => setSelectorOpen(true)}
-            className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#22252B] hover:bg-[#2A2E36] border border-white/[0.08] transition-colors cursor-pointer"
+            className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 rounded-full bg-[#22252B] hover:bg-[#2A2E36] border border-white/[0.08] transition-colors cursor-pointer"
             title={
               !profile.onboarded
                 ? "Choose Your Home Zilla"
@@ -3211,7 +3211,7 @@ export function GameArena() {
             }
           >
             <span className="w-2 h-2 rounded-full bg-[#F5B731] shrink-0" />
-            <span className="text-xs font-semibold text-white max-w-[84px] sm:max-w-[110px] truncate">
+            <span className="text-xs font-semibold text-white max-w-[64px] min-[400px]:max-w-[84px] sm:max-w-[110px] truncate">
               {playerZilla.name}
             </span>
             <span className="font-mono text-[11px] font-bold text-[#F5B731]">
@@ -3235,7 +3235,7 @@ export function GameArena() {
               setAuthInitialTab(profile.isRegistered ? "login" : "signup");
               setAuthModalOpen(true);
             }}
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+            className={`flex items-center gap-1.5 p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
               profile.isRegistered
                 ? "bg-[#22C55E]/12 border-[#22C55E]/30 text-[#4ADE80] hover:bg-[#22C55E]/20"
                 : "border-transparent text-[#9096A2] hover:text-white hover:bg-white/[0.06]"
@@ -3254,6 +3254,48 @@ export function GameArena() {
               </>
             )}
           </button>
+
+          {/* Mobile Feedback Icon Trigger (hidden while in-game) */}
+          {!isPlaying && (
+            <div className="relative lg:hidden">
+              <button
+                ref={mobileFeedbackBtnRef}
+                type="button"
+                onClick={() => {
+                  setFeedbackDockCue((prev) => ({ ...prev, showHint: false }));
+                  setFeedbackSource("corner_button");
+                  setFeedbackModalOpen(true);
+                }}
+                aria-label="Send feedback"
+                title="Send feedback"
+                className={`relative p-1.5 rounded-lg text-[#4ADE80] hover:bg-[#22C55E]/12 transition-colors cursor-pointer ${
+                  feedbackDockCue.pulse ? "feedback-dock-catch bg-[#22C55E]/15" : ""
+                }`}
+              >
+                {feedbackDockCue.pulse && (
+                  <span
+                    aria-hidden="true"
+                    className="feedback-dock-ripple pointer-events-none absolute inset-0 rounded-lg border-2 border-[#22C55E]"
+                  />
+                )}
+                <MessageSquareHeart className="w-4 h-4" />
+              </button>
+              {feedbackDockCue.showHint && (
+                <button
+                  type="button"
+                  onClick={() => setFeedbackDockCue((prev) => ({ ...prev, showHint: false }))}
+                  className="absolute right-0 top-10 z-40 whitespace-nowrap px-3 py-1.5 rounded-xl bg-[#191B1F] border border-[#22C55E]/45 shadow-[0_10px_28px_rgba(0,0,0,0.65)] text-[11px] font-semibold text-white flex items-center gap-1.5 cursor-pointer move-chip-enter"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="absolute -top-[5px] right-2.5 w-2.5 h-2.5 bg-[#191B1F] border-l border-t border-[#22C55E]/45 rotate-45"
+                  />
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E] shrink-0" />
+                  <span>Feedback is always here</span>
+                </button>
+              )}
+            </div>
+          )}
 
           {/* Ghost Mute Toggle */}
           <button
@@ -3566,16 +3608,6 @@ export function GameArena() {
                           <span className="font-mono">{onlineCount}</span> online
                         </span>
                       </div>
-                      <Link
-                        href="/analyze"
-                        className="w-full py-2.5 px-3 rounded-xl bg-[#131518] hover:bg-[#1C211E] border border-white/[0.08] hover:border-[#22C55E]/40 text-xs font-semibold text-[#D1D5DB] hover:text-[#4ADE80] flex items-center justify-between gap-2 transition-colors"
-                      >
-                        <span className="inline-flex items-center gap-2 min-w-0">
-                          <Microscope className="w-3.5 h-3.5 text-[#4ADE80] shrink-0" />
-                          <span className="truncate">Free Chess.com / PGN Analyzer (SF19)</span>
-                        </span>
-                        <span className="text-[#4ADE80] shrink-0">→</span>
-                      </Link>
                     </>
                   )}
                 </div>
@@ -4659,20 +4691,6 @@ export function GameArena() {
             profile.isRegistered ? "grid-cols-5" : "grid-cols-4"
           }`}
         >
-          {feedbackDockCue.showHint && (
-            <button
-              type="button"
-              onClick={() => setFeedbackDockCue((prev) => ({ ...prev, showHint: false }))}
-              className="absolute right-2 -top-11 z-10 px-3 py-1.5 rounded-xl bg-[#191B1F] border border-[#22C55E]/45 shadow-[0_10px_28px_rgba(0,0,0,0.65)] text-[11px] font-semibold text-white flex items-center gap-1.5 cursor-pointer move-chip-enter"
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E] shrink-0" />
-              <span>Feedback is always here</span>
-              <span
-                aria-hidden="true"
-                className="absolute -bottom-[5px] right-9 w-2.5 h-2.5 bg-[#191B1F] border-r border-b border-[#22C55E]/45 rotate-45"
-              />
-            </button>
-          )}
           {[
             { id: "arena" as const, label: "Play", icon: Swords },
             ...(profile.isRegistered
@@ -4696,28 +4714,20 @@ export function GameArena() {
               </button>
             );
           })}
-          <button
-            ref={mobileFeedbackBtnRef}
-            type="button"
-            onClick={() => {
-              setFeedbackDockCue((prev) => ({ ...prev, showHint: false }));
-              setFeedbackSource("corner_button");
-              setFeedbackModalOpen(true);
-            }}
-            aria-label="Send feedback"
-            className={`relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-[#9096A2] hover:text-[#4ADE80] transition-colors cursor-pointer ${
-              feedbackDockCue.pulse ? "feedback-dock-catch text-[#4ADE80]" : ""
-            }`}
+          <Link
+            href="/analyze"
+            aria-label="Analyze PGN or Chess.com games"
+            className="relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-[#D1D5DB] hover:text-[#4ADE80] transition-colors"
           >
-            {feedbackDockCue.pulse && (
+            <span className="relative inline-flex items-center justify-center">
+              <Microscope className="w-4 h-4 text-[#4ADE80]" />
               <span
                 aria-hidden="true"
-                className="feedback-dock-ripple pointer-events-none absolute w-10 h-10 rounded-full border-2 border-[#22C55E]"
+                className="absolute -top-0.5 -right-1.5 w-1.5 h-1.5 rounded-full bg-[#22C55E]"
               />
-            )}
-            <MessageSquareHeart className="w-4 h-4 text-[#4ADE80]" />
-            <span>Feedback</span>
-          </button>
+            </span>
+            <span>Analyze</span>
+          </Link>
         </nav>
       )}
 
