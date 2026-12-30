@@ -387,12 +387,39 @@ export const ChessBoard = React.memo(function ChessBoard({
     clearAnnotations();
   }, [fen, clearAnnotations]);
 
+  // Clear cached board rect & orphaned drags on window resize, scroll, or blur
+  useEffect(() => {
+    const clearRect = () => {
+      boardRectRef.current = null;
+    };
+    const clearOnBlur = () => {
+      boardRectRef.current = null;
+      dragRef.current = null;
+      arrowDragRef.current = null;
+      hoverSquareRef.current = null;
+      setActiveDragState((prev) => (prev ? null : prev));
+      setHoverSq((prev) => (prev ? null : prev));
+      setPreviewArrow((prev) => (prev ? null : prev));
+    };
+    window.addEventListener("resize", clearRect, { passive: true });
+    window.addEventListener("scroll", clearRect, { passive: true });
+    window.addEventListener("blur", clearOnBlur);
+    return () => {
+      window.removeEventListener("resize", clearRect);
+      window.removeEventListener("scroll", clearRect);
+      window.removeEventListener("blur", clearOnBlur);
+    };
+  }, []);
+
   // Only drop an in-progress drag if the board is locked or that piece was captured/moved
   useEffect(() => {
     if (!interactive && !canPremove) {
       dragRef.current = null;
       hoverSquareRef.current = null;
       boardRectRef.current = null;
+      setActiveDragState((prev) => (prev ? null : prev));
+      setHoverSq((prev) => (prev ? null : prev));
+      setSelectedState((prev) => (prev ? null : prev));
       return;
     }
     const d = dragRef.current;
@@ -403,6 +430,8 @@ export const ChessBoard = React.memo(function ChessBoard({
       dragRef.current = null;
       hoverSquareRef.current = null;
       boardRectRef.current = null;
+      setActiveDragState((prev) => (prev ? null : prev));
+      setHoverSq((prev) => (prev ? null : prev));
     }
   }, [fen, interactive, canPremove, displayBoard, playerColor]);
 
@@ -549,11 +578,17 @@ export const ChessBoard = React.memo(function ChessBoard({
 
   const handlePointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
+      // Always measure fresh board bounds on pointerdown (mobile address-bar / layout shifts)
+      const freshRect = containerRef.current?.getBoundingClientRect() ?? null;
+      boardRectRef.current = freshRect;
+
       // Desktop right-click: draw calculation arrows or highlight squares (Option A)
       if (e.button === 2 && !promotion) {
-        boardRectRef.current = containerRef.current?.getBoundingClientRect() ?? null;
         const sq = clientToSquare(e.clientX, e.clientY);
-        if (!sq) return;
+        if (!sq) {
+          boardRectRef.current = null;
+          return;
+        }
         e.preventDefault();
         try {
           (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
@@ -570,16 +605,25 @@ export const ChessBoard = React.memo(function ChessBoard({
         return;
       }
 
-      if (e.button !== 0) return;
+      if (e.button !== 0) {
+        boardRectRef.current = null;
+        return;
+      }
 
       // Any left-click on the board clears drawn arrows & square highlights
       if (userArrows.length > 0 || Object.keys(highlightedSquares).length > 0) {
         clearAnnotations();
       }
 
-      if ((!interactive && !canPremove) || promotion) return;
+      if ((!interactive && !canPremove) || promotion) {
+        boardRectRef.current = null;
+        return;
+      }
       const sq = clientToSquare(e.clientX, e.clientY);
-      if (!sq) return;
+      if (!sq) {
+        boardRectRef.current = null;
+        return;
+      }
 
       const { rankIdx, fileIdx } = squareToIndices(sq);
       const piece = board[rankIdx][fileIdx];
@@ -588,6 +632,7 @@ export const ChessBoard = React.memo(function ChessBoard({
         // If user clicks a legal destination for currently selected piece
         if (selectedSquare && legalTargetMap.has(sq)) {
           e.preventDefault();
+          boardRectRef.current = null;
           attemptMove(selectedSquare, sq);
           return;
         }
@@ -600,8 +645,6 @@ export const ChessBoard = React.memo(function ChessBoard({
           } catch {
             // ignore stale/synthetic mobile pointer
           }
-          const rect = containerRef.current?.getBoundingClientRect() ?? null;
-          boardRectRef.current = rect;
           setSelectedSquare(sq, piece);
           dragRef.current = {
             from: sq,
@@ -613,9 +656,10 @@ export const ChessBoard = React.memo(function ChessBoard({
             lastY: e.clientY,
             active: false,
             pointerId: e.pointerId,
-            piecePx: (rect?.width ?? 400) / 8,
+            piecePx: (freshRect?.width ?? 400) / 8,
           };
         } else {
+          boardRectRef.current = null;
           setSelectedSquare(null);
         }
         return;
@@ -623,6 +667,7 @@ export const ChessBoard = React.memo(function ChessBoard({
 
       // Opponent's turn: Chess.com-style Multi-Premove selection / drag / cancel
       if (selectedSquare && premoveTargets.has(sq)) {
+        boardRectRef.current = null;
         onEnqueuePremove?.({ from: selectedSquare, to: sq });
         setSelectedSquare(null);
         return;
@@ -636,8 +681,6 @@ export const ChessBoard = React.memo(function ChessBoard({
         } catch {
           // ignore stale/synthetic mobile pointer
         }
-        const rect = containerRef.current?.getBoundingClientRect() ?? null;
-        boardRectRef.current = rect;
         setSelectedSquare(sq, virtualPiece);
         dragRef.current = {
           from: sq,
@@ -649,9 +692,10 @@ export const ChessBoard = React.memo(function ChessBoard({
           lastY: e.clientY,
           active: false,
           pointerId: e.pointerId,
-          piecePx: (rect?.width ?? 400) / 8,
+          piecePx: (freshRect?.width ?? 400) / 8,
         };
       } else {
+        boardRectRef.current = null;
         setSelectedSquare(null);
         onClearPremoves?.();
       }

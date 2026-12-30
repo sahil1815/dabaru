@@ -842,29 +842,45 @@ export function GameArena() {
     setAiThinking(true);
 
     const aiRemainingMs = chess.turn() === "w" ? whiteMsRef.current : blackMsRef.current;
-    const result = await engineController.chooseMove({
-      fen: chess.fen(),
-      historySan: chess.history(),
-      targetElo: opp.elo,
-      aiRemainingMs,
-      timeControl: activeTcRef.current,
-      pace: aiPaceRef.current,
-      signal: ctrl.signal,
-    });
+    let result: Awaited<ReturnType<typeof engineController.chooseMove>> = null;
+    try {
+      result = await engineController.chooseMove({
+        fen: chess.fen(),
+        historySan: chess.history(),
+        targetElo: opp.elo,
+        aiRemainingMs,
+        timeControl: activeTcRef.current,
+        pace: aiPaceRef.current,
+        signal: ctrl.signal,
+      });
+    } catch {
+      result = null;
+    } finally {
+      if (!ctrl.signal.aborted) {
+        setAiThinking(false);
+      }
+    }
 
-    if (ctrl.signal.aborted || gameOverLockedRef.current) return;
-    setAiThinking(false);
-    if (!result) return;
-
-    setEngineBadge(result.engineUsed === "stockfish" ? "Stockfish 19" : "Dabaru AI");
+    if (ctrl.signal.aborted || gameOverLockedRef.current || chess.isGameOver()) return;
+    if (result) {
+      setEngineBadge(result.engineUsed === "stockfish" ? "Stockfish 19" : "Dabaru AI");
+    }
 
     try {
-      const move = chess.move({
-        from: result.from,
-        to: result.to,
-        promotion: (result.promotion as Exclude<PieceSymbol, "k" | "p">) ?? "q",
-      });
-      if (!move) return;
+      let move = result
+        ? chess.move({
+            from: result.from,
+            to: result.to,
+            promotion: (result.promotion as Exclude<PieceSymbol, "k" | "p">) ?? "q",
+          })
+        : null;
+      if (!move) {
+        const legal = chess.moves({ verbose: true });
+        if (legal.length === 0) return;
+        move = chess.move(legal[0]);
+        if (!move) return;
+        setEngineBadge("Dabaru AI");
+      }
 
       const nextFen = chess.fen();
       const sanList = chess.history();
@@ -940,7 +956,34 @@ export function GameArena() {
       // Fire any queued premove immediately after AI replies
       executeQueuedPremoveRef.current();
     } catch {
-      // ignore invalid stale move
+      // Final safety net: never strand an AI match silently on the bot's turn
+      try {
+        if (!ctrl.signal.aborted && !gameOverLockedRef.current && !chess.isGameOver() && chess.turn() !== myColor) {
+          const legal = chess.moves({ verbose: true });
+          if (legal.length > 0) {
+            const fallbackMove = chess.move(legal[0]);
+            if (fallbackMove) {
+              const nextFen = chess.fen();
+              const sanList = chess.history();
+              movesCountRef.current = sanList.length;
+              turnStartedMonoRef.current = getMonoNow();
+              setFenHistory((prev) => [...prev, nextFen]);
+              setMovesSan(sanList);
+              setLastMovesHistory((prev) => [
+                ...prev,
+                { from: fallbackMove.from, to: fallbackMove.to, san: fallbackMove.san, captured: Boolean(fallbackMove.captured) },
+              ]);
+              setMoveSeq((s) => s + 1);
+              setViewPly(sanList.length);
+              if (chess.isCheckmate()) void finishGameRef.current("loss", "Checkmate");
+              else if (chess.isDraw()) void finishGameRef.current("draw", "Draw");
+              else executeQueuedPremoveRef.current();
+            }
+          }
+        }
+      } catch {
+        // ignore
+      }
     }
   }, []);
 
@@ -1185,6 +1228,28 @@ export function GameArena() {
     aiFirstMoveRoomRef.current = roomId;
     requestAIMove();
   }, [phase, opponent, playerColor, movesSan.length, roomId, requestAIMove]);
+
+  // AI turn recovery watchdog: if the engine ever stalls for 10s on the bot's turn, abort & retry cleanly
+  useEffect(() => {
+    if (phase !== "playing" || !opponent?.isAI || !roomId) return;
+    if (chessRef.current.turn() === playerColor) return;
+    const expectedPly = movesSan.length;
+    const timer = window.setTimeout(() => {
+      if (
+        gameOverLockedRef.current ||
+        phaseRef.current !== "playing" ||
+        roomIdRef.current !== roomId ||
+        movesCountRef.current !== expectedPly ||
+        chessRef.current.isGameOver() ||
+        chessRef.current.turn() === playerColorRef.current
+      ) {
+        return;
+      }
+      aiAbortRef.current?.abort();
+      void requestAIMove();
+    }, 10_000);
+    return () => window.clearTimeout(timer);
+  }, [phase, opponent, roomId, playerColor, movesSan.length, requestAIMove]);
 
   // 15s Move-1 / Move-2 auto-abort countdown (prevents abandoned rooms from hanging forever)
   useEffect(() => {
@@ -3563,6 +3628,7 @@ export function GameArena() {
                 )}
                 <div className={showReviewMode ? "relative flex-1 min-w-0" : "relative w-full"}>
                   <ChessBoard
+                    key={roomId || "idle"}
                     fen={displayFen}
                     orientation={orientation}
                     playerColor={playerColor}

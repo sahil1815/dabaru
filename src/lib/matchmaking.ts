@@ -372,6 +372,11 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
           this.activeRoomId === roomId &&
           !this.endedNotified
         ) {
+          // Drop any half-open socket immediately when returning to the tab
+          if (this.activePollAbort) {
+            this.activePollAbort.abort();
+            this.activePollAbort = null;
+          }
           scheduleNext(30);
         }
       };
@@ -384,6 +389,7 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
       const waitingOnOpponent = !this.isMyTurn;
       const ctrl = new AbortController();
       this.activePollAbort = ctrl;
+      const pollTimeout = window.setTimeout(() => ctrl.abort(), 7_500);
       let nextDelayOverride: number | undefined;
       try {
         const sinceMove = this.callbacks.getLocalPly
@@ -531,12 +537,13 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
         }
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") {
-          nextDelayOverride = 40;
+          nextDelayOverride = 120;
         } else {
           // ignore transient poll error with backoff so we never spin-loop
           nextDelayOverride = 400;
         }
       } finally {
+        window.clearTimeout(pollTimeout);
         if (this.activePollAbort === ctrl) {
           this.activePollAbort = null;
         }
@@ -1227,11 +1234,14 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
       this.retryTimers.set(plyKey, timer);
     };
 
+    const moveCtrl = new AbortController();
+    const moveTimer = window.setTimeout(() => moveCtrl.abort(), 6_000);
     try {
       const res = await fetch("/api/matchmaking", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         keepalive: Boolean(move.endGame),
+        signal: moveCtrl.signal,
         body: JSON.stringify({
           action: "move",
           roomId: move.roomId,
@@ -1393,6 +1403,8 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
       }
     } catch {
       scheduleRetry();
+    } finally {
+      window.clearTimeout(moveTimer);
     }
   }
 

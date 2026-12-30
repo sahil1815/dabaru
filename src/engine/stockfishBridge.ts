@@ -265,6 +265,37 @@ class StockfishBridge {
     return this.initPromise;
   }
 
+  private handleWorkerCrash(worker: Worker): void {
+    if (this.worker !== worker) return;
+    this.searchEpoch += 1;
+    this.cancelIdleTimer();
+    if (this.pendingTimeout !== null) {
+      window.clearTimeout(this.pendingTimeout);
+      this.pendingTimeout = null;
+    }
+    this.activeSearch = false;
+    this.pendingStops = 0;
+    this.resetCachedOptions();
+    const readyList = this.readyResolvers.splice(0);
+    for (const fn of readyList) fn();
+    const prevMove = this.pendingResolve;
+    const prevAnalysis = this.pendingAnalysisResolve;
+    this.pendingResolve = null;
+    this.pendingAnalysisResolve = null;
+    this.pvCandidates.clear();
+    try {
+      worker.terminate();
+    } catch {
+      // ignore terminate error
+    }
+    this.worker = null;
+    this.ready = false;
+    this.initPromise = null;
+    this.retryAfterMs = Date.now() + 2_000;
+    prevMove?.(null);
+    prevAnalysis?.(null);
+  }
+
   private async boot(): Promise<boolean> {
     if (typeof window === "undefined" || typeof Worker === "undefined") {
       this.failed = true;
@@ -302,6 +333,8 @@ class StockfishBridge {
             settled = true;
             window.clearTimeout(timer);
             resolve(false);
+          } else {
+            this.handleWorkerCrash(worker);
           }
         };
 
@@ -310,6 +343,8 @@ class StockfishBridge {
             settled = true;
             window.clearTimeout(timer);
             resolve(false);
+          } else {
+            this.handleWorkerCrash(worker);
           }
         };
 
