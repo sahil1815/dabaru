@@ -177,6 +177,9 @@ async function runSchemaBootstrap(): Promise<void> {
           LIMIT 1) AS r_recorded_type,
          (SELECT fen FROM live_rooms LIMIT 1) AS r_fen_chk,
          (SELECT merged_into_room_id FROM live_rooms LIMIT 1) AS r_merged_chk,
+         (SELECT rematch_offered_by FROM live_rooms LIMIT 1) AS r_rem_off_chk,
+         (SELECT rematch_declined_by FROM live_rooms LIMIT 1) AS r_rem_dec_chk,
+         (SELECT rematch_room_id FROM live_rooms LIMIT 1) AS r_rem_room_chk,
          (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'players' AND COLUMN_NAME = 'total_games') AS p_tg_chk`
     );
@@ -331,6 +334,9 @@ async function runSchemaBootstrap(): Promise<void> {
       recorded TINYINT UNSIGNED NOT NULL DEFAULT 0,
       fen VARCHAR(128) NULL,
       merged_into_room_id VARCHAR(32) NULL,
+      rematch_offered_by VARCHAR(64) NULL,
+      rematch_declined_by VARCHAR(64) NULL,
+      rematch_room_id VARCHAR(32) NULL,
       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       INDEX idx_rooms_queue (status, mode, time_control, updated_at)
@@ -436,6 +442,9 @@ async function runSchemaBootstrap(): Promise<void> {
   await ensureColumn(pool, "live_rooms", "end_reason", "VARCHAR(48) NULL");
   await ensureColumn(pool, "live_rooms", "fen", "VARCHAR(128) NULL");
   await ensureColumn(pool, "live_rooms", "merged_into_room_id", "VARCHAR(32) NULL");
+  await ensureColumn(pool, "live_rooms", "rematch_offered_by", "VARCHAR(64) NULL");
+  await ensureColumn(pool, "live_rooms", "rematch_declined_by", "VARCHAR(64) NULL");
+  await ensureColumn(pool, "live_rooms", "rematch_room_id", "VARCHAR(32) NULL");
   await ensureColumn(pool, "live_rooms", "recorded", "TINYINT UNSIGNED NOT NULL DEFAULT 0");
   const [recordedColRows] = await pool.query<RowDataPacket[]>(
     `SELECT COLUMN_TYPE FROM INFORMATION_SCHEMA.COLUMNS

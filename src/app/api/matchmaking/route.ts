@@ -61,8 +61,34 @@ interface RoomRow extends RowDataPacket {
   recorded: number;
   fen: string | null;
   merged_into_room_id: string | null;
+  rematch_offered_by: string | null;
+  rematch_declined_by: string | null;
+  rematch_room_id: string | null;
   created_at?: Date | string;
   wait_sec?: number;
+}
+
+function buildRematchMatchResponse(room: RoomRow, forPlayerId: string) {
+  const isHost = room.host_id === forPlayerId;
+  const oppZillaId = isHost ? (room.guest_zilla_id || "dhaka") : room.host_zilla_id;
+  const oppDistrict = getDistrictById(oppZillaId);
+  return {
+    roomId: room.room_id,
+    playerColor: (isHost ? room.host_color : room.host_color === "w" ? "b" : "w") as "w" | "b",
+    timeControl: normalizeTimeControl(room.time_control),
+    mode: room.mode,
+    opponent: {
+      id: toPublicPlayerId(isHost ? (room.guest_id || "") : room.host_id),
+      nickname: isHost ? (room.guest_name || "Rival") : room.host_name,
+      zillaId: oppDistrict.id,
+      zillaName: oppDistrict.name,
+      zillaBnName: oppDistrict.bnName,
+      zillaCode: oppDistrict.code,
+      elo: Number(isHost ? (room.guest_elo || 1200) : room.host_elo),
+      streak: 0,
+      isAI: false,
+    },
+  };
 }
 
 const REACTION_CHIP_BY_ID = new Map(REACTION_CHIPS.map((c) => [c.id, c]));
@@ -1433,6 +1459,189 @@ async function handlePost(req: NextRequest) {
       }
     }
 
+    if (action === "rematch_offer") {
+      const roomId = String(body.roomId || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 32);
+      const playerId = await resolveEffectivePlayerId(pool, String(body.playerId || ""));
+      if (!roomId || !playerId) {
+        return NextResponse.json({ ok: false, error: "Missing roomId or playerId" }, { status: 400 });
+      }
+      const ban = await getBanStatus(pool, playerId);
+      if (ban.banned) {
+        return NextResponse.json(
+          {
+            ok: false,
+            banned: true,
+            error:
+              ban.reason ||
+              "Fair Play Restriction: Your account is suspended from human matches.",
+          },
+          { status: 403 }
+        );
+      }
+
+      const conn = await pool.getConnection();
+      try {
+        await conn.beginTransaction();
+        const [rows] = await conn.query<RoomRow[]>(
+          "SELECT * FROM live_rooms WHERE room_id = ? LIMIT 1 FOR UPDATE",
+          [roomId]
+        );
+        if (rows.length === 0) {
+          await conn.commit();
+          return NextResponse.json({ ok: true, status: "unavailable" });
+        }
+        const room = rows[0];
+        const isHost = room.host_id === playerId;
+        const isGuest = room.guest_id === playerId;
+        if (!isHost && !isGuest) {
+          await conn.commit();
+          return NextResponse.json({ ok: false, error: "Not a room participant" }, { status: 403 });
+        }
+        if (!room.guest_id || room.status !== "ended") {
+          await conn.commit();
+          return NextResponse.json({ ok: true, status: "unavailable" });
+        }
+        if (room.rematch_room_id) {
+          const [existingNew] = await conn.query<RoomRow[]>(
+            "SELECT * FROM live_rooms WHERE room_id = ? LIMIT 1",
+            [room.rematch_room_id]
+          );
+          await conn.commit();
+          if (existingNew.length > 0) {
+            return NextResponse.json({
+              ok: true,
+              status: "accepted",
+              ...buildRematchMatchResponse(existingNew[0], playerId),
+            });
+          }
+          return NextResponse.json({ ok: true, status: "unavailable" });
+        }
+        if (room.rematch_declined_by) {
+          await conn.commit();
+          return NextResponse.json({ ok: true, status: "declined" });
+        }
+        if (room.rematch_offered_by && room.rematch_offered_by !== playerId) {
+          const [eloRows] = await conn.query<RowDataPacket[]>(
+            "SELECT id, personal_elo FROM players WHERE id IN (?, ?)",
+            [room.host_id, room.guest_id]
+          );
+          const eloById = new Map<string, number>();
+          for (const r of eloRows) {
+            eloById.set(String(r.id), clampPlayerElo(Number(r.personal_elo) || 1200));
+          }
+          const nextHostElo = eloById.get(room.host_id) ?? clampPlayerElo(Number(room.host_elo) || 1200);
+          const nextGuestElo = eloById.get(room.guest_id) ?? clampPlayerElo(Number(room.guest_elo) || 1200);
+          const newRoomId = makeRoomId(8);
+          const nextHostColor = room.host_color === "w" ? "b" : "w";
+          const tc = normalizeTimeControl(room.time_control);
+          const initMs = getTimeControlInitialMs(tc);
+          const startNow = Date.now();
+
+          await conn.query(
+            `INSERT INTO live_rooms
+             (room_id, status, mode, time_control, host_id, host_name, host_zilla_id, host_elo, host_color,
+              guest_id, guest_name, guest_zilla_id, guest_elo, moves_json, reactions_json, white_ms, black_ms,
+              host_seen_ms, guest_seen_ms, recorded)
+             VALUES (?, 'playing', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', '[]', ?, ?, ?, ?, 0)`,
+            [
+              newRoomId,
+              room.mode,
+              tc,
+              room.host_id,
+              room.host_name,
+              room.host_zilla_id,
+              nextHostElo,
+              nextHostColor,
+              room.guest_id,
+              room.guest_name,
+              room.guest_zilla_id,
+              nextGuestElo,
+              initMs,
+              initMs,
+              startNow,
+              startNow,
+            ]
+          );
+          await conn.query(
+            "UPDATE live_rooms SET rematch_room_id = ? WHERE room_id = ?",
+            [newRoomId, roomId]
+          );
+          await conn.commit();
+          notifyRoomChange(roomId);
+
+          const newRoomRow = {
+            ...room,
+            room_id: newRoomId,
+            status: "playing" as const,
+            host_elo: nextHostElo,
+            guest_elo: nextGuestElo,
+            host_color: nextHostColor,
+            white_ms: initMs,
+            black_ms: initMs,
+            host_seen_ms: startNow,
+            guest_seen_ms: startNow,
+            rematch_offered_by: null,
+            rematch_declined_by: null,
+            rematch_room_id: null,
+          } as RoomRow;
+          return NextResponse.json({
+            ok: true,
+            status: "accepted",
+            ...buildRematchMatchResponse(newRoomRow, playerId),
+          });
+        }
+
+        await conn.query(
+          "UPDATE live_rooms SET rematch_offered_by = ? WHERE room_id = ?",
+          [playerId, roomId]
+        );
+        await conn.commit();
+        notifyRoomChange(roomId);
+        return NextResponse.json({ ok: true, status: "offered" });
+      } catch (err) {
+        await conn.rollback();
+        throw err;
+      } finally {
+        conn.release();
+      }
+    }
+
+    if (action === "rematch_cancel") {
+      const roomId = String(body.roomId || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 32);
+      const playerId = await resolveEffectivePlayerId(pool, String(body.playerId || ""));
+      if (!roomId || !playerId) return NextResponse.json({ ok: true });
+      const [rows] = await pool.query<RoomRow[]>(
+        "SELECT host_id, guest_id FROM live_rooms WHERE room_id = ? LIMIT 1",
+        [roomId]
+      );
+      if (rows.length > 0 && (rows[0].host_id === playerId || rows[0].guest_id === playerId)) {
+        await pool.query(
+          "UPDATE live_rooms SET rematch_offered_by = NULL WHERE room_id = ? AND rematch_offered_by = ? AND rematch_room_id IS NULL",
+          [roomId, playerId]
+        );
+        notifyRoomChange(roomId);
+      }
+      return NextResponse.json({ ok: true });
+    }
+
+    if (action === "rematch_decline") {
+      const roomId = String(body.roomId || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 32);
+      const playerId = await resolveEffectivePlayerId(pool, String(body.playerId || ""));
+      if (!roomId || !playerId) return NextResponse.json({ ok: true });
+      const [rows] = await pool.query<RoomRow[]>(
+        "SELECT host_id, guest_id FROM live_rooms WHERE room_id = ? LIMIT 1",
+        [roomId]
+      );
+      if (rows.length > 0 && (rows[0].host_id === playerId || rows[0].guest_id === playerId)) {
+        await pool.query(
+          "UPDATE live_rooms SET rematch_declined_by = ? WHERE room_id = ? AND status = 'ended' AND rematch_room_id IS NULL",
+          [playerId, roomId]
+        );
+        notifyRoomChange(roomId);
+      }
+      return NextResponse.json({ ok: true });
+    }
+
     return NextResponse.json({ ok: false, error: "Unknown action" }, { status: 400 });
   } catch (err) {
     console.error("[/api/matchmaking POST] error:", err);
@@ -1458,6 +1667,7 @@ async function handleGet(req: NextRequest) {
     const sinceMove = Math.max(0, Number(req.nextUrl.searchParams.get("sinceMove") || 0));
     const sinceReactionTs = Math.max(0, Number(req.nextUrl.searchParams.get("sinceReactionTs") || 0));
     const wantWait = req.nextUrl.searchParams.get("wait") === "1";
+    const wantRematch = req.nextUrl.searchParams.get("rematch") === "1";
     const isBackground = req.nextUrl.searchParams.get("bg") === "1";
 
     if (!roomId) return NextResponse.json({ ok: false, error: "Missing roomId" }, { status: 400 });
@@ -1489,9 +1699,47 @@ async function handleGet(req: NextRequest) {
     }
 
     if (rows.length === 0) {
-      return NextResponse.json({ ok: true, status: "ended" });
+      return NextResponse.json(
+        wantRematch ? { ok: true, rematchState: "unavailable" } : { ok: true, status: "ended" }
+      );
     }
     let room = rows[0];
+
+    if (wantRematch) {
+      const isParticipant = room.host_id === playerId || room.guest_id === playerId;
+      if (!isParticipant) {
+        return NextResponse.json({ ok: false, error: "Not a room participant" }, { status: 403 });
+      }
+      if (room.rematch_room_id) {
+        const [newRows] = await pool.query<RoomRow[]>(
+          "SELECT * FROM live_rooms WHERE room_id = ? LIMIT 1",
+          [room.rematch_room_id]
+        );
+        if (newRows.length > 0) {
+          return NextResponse.json({
+            ok: true,
+            rematchState: "accepted",
+            ...buildRematchMatchResponse(newRows[0], playerId),
+          });
+        }
+        return NextResponse.json({ ok: true, rematchState: "unavailable" });
+      }
+      if (room.rematch_declined_by) {
+        return NextResponse.json({
+          ok: true,
+          rematchState: "declined",
+          declinedByMe: room.rematch_declined_by === playerId,
+        });
+      }
+      if (room.rematch_offered_by) {
+        return NextResponse.json({
+          ok: true,
+          rematchState:
+            room.rematch_offered_by === playerId ? "offered_by_me" : "offered_by_opponent",
+        });
+      }
+      return NextResponse.json({ ok: true, rematchState: "idle" });
+    }
 
     // Follow transparent queue-merge redirect for the host of a merged waiting room
     if (room.merged_into_room_id && room.host_id === playerId) {

@@ -23,6 +23,15 @@ export interface PlayerSummary {
 
 export type MatchMode = "ai" | "queue" | "friend";
 
+export type RematchState =
+  | "idle"
+  | "offering"
+  | "offered_by_me"
+  | "offered_by_opponent"
+  | "accepted"
+  | "declined"
+  | "expired";
+
 export interface MatchFoundPayload {
   roomId: string;
   playerColor: Color;
@@ -195,6 +204,24 @@ export interface MatchmakingProvider {
   playAiNow(): boolean;
   notifyPageLeave(roomId: string): void;
   cancelRoom(roomId: string, playerId: string): void;
+  offerRematch(
+    roomId: string,
+    playerId: string,
+    callbacks?: MatchmakingCallbacks
+  ): Promise<{
+    status: "offered" | "accepted" | "declined" | "unavailable";
+    match?: MatchFoundPayload;
+  }>;
+  pollRematchStatus(
+    roomId: string,
+    playerId: string,
+    callbacks?: MatchmakingCallbacks
+  ): Promise<{
+    status: "idle" | "offered_by_me" | "offered_by_opponent" | "accepted" | "declined" | "unavailable";
+    match?: MatchFoundPayload;
+  }>;
+  cancelRematch(roomId: string, playerId: string): void;
+  declineRematch(roomId: string, playerId: string): void;
   cleanup(): void;
 }
 
@@ -1589,6 +1616,131 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "cancel", roomId, playerId }),
+      keepalive: true,
+    }).catch(() => {});
+  }
+
+  public async offerRematch(
+    roomId: string,
+    playerId: string,
+    callbacks: MatchmakingCallbacks = {}
+  ): Promise<{
+    status: "offered" | "accepted" | "declined" | "unavailable";
+    match?: MatchFoundPayload;
+  }> {
+    if (!roomId || !playerId || roomId.startsWith("ai-") || roomId.startsWith("friend-")) {
+      return { status: "unavailable" };
+    }
+    try {
+      const res = await fetch("/api/matchmaking", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "rematch_offer", roomId, playerId }),
+      });
+      if (!res.ok) return { status: "unavailable" };
+      const data = (await res.json()) as {
+        ok?: boolean;
+        status?: "offered" | "accepted" | "declined" | "unavailable";
+        roomId?: string;
+        playerColor?: Color;
+        timeControl?: TimeControlId;
+        mode?: "queue" | "friend";
+        opponent?: PlayerSummary;
+      };
+      if (!data.ok) return { status: "unavailable" };
+      if (data.status === "accepted" && data.roomId && data.opponent && data.timeControl) {
+        this.callbacks = callbacks;
+        this.startRoomPolling(data.roomId, playerId);
+        return {
+          status: "accepted",
+          match: {
+            roomId: data.roomId,
+            playerColor: data.playerColor ?? "w",
+            timeControl: data.timeControl,
+            opponent: { ...data.opponent, isAI: false },
+            isHuman: true,
+            matchMode: data.mode ?? "queue",
+          },
+        };
+      }
+      if (data.status === "declined") return { status: "declined" };
+      if (data.status === "offered") return { status: "offered" };
+      return { status: "unavailable" };
+    } catch {
+      return { status: "unavailable" };
+    }
+  }
+
+  public async pollRematchStatus(
+    roomId: string,
+    playerId: string,
+    callbacks: MatchmakingCallbacks = {}
+  ): Promise<{
+    status: "idle" | "offered_by_me" | "offered_by_opponent" | "accepted" | "declined" | "unavailable";
+    match?: MatchFoundPayload;
+  }> {
+    if (!roomId || !playerId || roomId.startsWith("ai-") || roomId.startsWith("friend-")) {
+      return { status: "unavailable" };
+    }
+    try {
+      const res = await fetch(
+        `/api/matchmaking?roomId=${encodeURIComponent(roomId)}&playerId=${encodeURIComponent(playerId)}&rematch=1`,
+        { cache: "no-store" }
+      );
+      if (!res.ok) return { status: "unavailable" };
+      const data = (await res.json()) as {
+        ok?: boolean;
+        rematchState?:
+          | "idle"
+          | "offered_by_me"
+          | "offered_by_opponent"
+          | "accepted"
+          | "declined"
+          | "unavailable";
+        roomId?: string;
+        playerColor?: Color;
+        timeControl?: TimeControlId;
+        mode?: "queue" | "friend";
+        opponent?: PlayerSummary;
+      };
+      if (!data.ok || !data.rematchState) return { status: "unavailable" };
+      if (data.rematchState === "accepted" && data.roomId && data.opponent && data.timeControl) {
+        this.callbacks = callbacks;
+        this.startRoomPolling(data.roomId, playerId);
+        return {
+          status: "accepted",
+          match: {
+            roomId: data.roomId,
+            playerColor: data.playerColor ?? "w",
+            timeControl: data.timeControl,
+            opponent: { ...data.opponent, isAI: false },
+            isHuman: true,
+            matchMode: data.mode ?? "queue",
+          },
+        };
+      }
+      return { status: data.rematchState };
+    } catch {
+      return { status: "unavailable" };
+    }
+  }
+
+  public cancelRematch(roomId: string, playerId: string): void {
+    if (!roomId || !playerId || roomId.startsWith("ai-") || roomId.startsWith("friend-")) return;
+    fetch("/api/matchmaking", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "rematch_cancel", roomId, playerId }),
+      keepalive: true,
+    }).catch(() => {});
+  }
+
+  public declineRematch(roomId: string, playerId: string): void {
+    if (!roomId || !playerId || roomId.startsWith("ai-") || roomId.startsWith("friend-")) return;
+    fetch("/api/matchmaking", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "rematch_decline", roomId, playerId }),
       keepalive: true,
     }).catch(() => {});
   }

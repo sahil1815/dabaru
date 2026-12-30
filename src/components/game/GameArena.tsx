@@ -9,10 +9,12 @@ import {
   Gauge,
   History,
   Link2,
+  Loader2,
   Mail,
   Map as MapIcon,
   MessageSquareHeart,
   Microscope,
+  RotateCcw,
   RotateCw,
   Share2,
   Swords,
@@ -98,8 +100,10 @@ import {
   readHumansOnlyPreference,
   writeHumansOnlyPreference,
   type FriendRoomPreview,
+  type MatchmakingCallbacks,
   type MatchMode,
   type PlayerSummary,
+  type RematchState,
 } from "@/lib/matchmaking";
 import { soundEngine } from "@/lib/soundEngine";
 
@@ -227,6 +231,12 @@ export function GameArena() {
       : null;
   const [isHumanMatch, setIsHumanMatch] = useState(false);
   const [activeTc, setActiveTc] = useState<TimeControlId>("1+0");
+  const [rematchState, setRematchState] = useState<RematchState>("idle");
+  const [rematchCountdownSec, setRematchCountdownSec] = useState<number | null>(null);
+  const rematchStateRef = useRef<RematchState>("idle");
+  useEffect(() => {
+    rematchStateRef.current = rematchState;
+  }, [rematchState]);
 
   // Chess state (single source of truth in chessRef)
   const chessRef = useRef<Chess>(new Chess());
@@ -649,6 +659,8 @@ export function GameArena() {
       setAbortCountdownSec(null);
       setOpponentDisconnectSec(null);
       setInactivityWarning(null);
+      setRematchState("idle");
+      setRematchCountdownSec(null);
       oppZeroSinceRef.current = null;
       verifyingFlagRef.current = false;
       nextFlagRetryAtRef.current = 0;
@@ -701,6 +713,8 @@ export function GameArena() {
       setAbortCountdownSec(null);
       setOpponentDisconnectSec(null);
       setInactivityWarning(null);
+      setRematchState("idle");
+      setRematchCountdownSec(null);
       oppZeroSinceRef.current = null;
       verifyingFlagRef.current = false;
       nextFlagRetryAtRef.current = 0;
@@ -1076,6 +1090,9 @@ export function GameArena() {
       setConfirmResign(false);
       setOpponentDisconnectSec(null);
       setInactivityWarning(null);
+      setRematchState("idle");
+      setRematchCountdownSec(null);
+      rematchStateRef.current = "idle";
       setReportModalOpen(false);
       setReportedRoomId(null);
       matchTabSwitchesRef.current = 0;
@@ -1448,6 +1465,24 @@ export function GameArena() {
       setQueueTc(tc);
       updateProfile({ preferredTimeControl: tc });
 
+      const prevRid = roomIdRef.current;
+      if (
+        prevRid &&
+        isHumanMatchRef.current &&
+        phaseRef.current === "ended" &&
+        (rematchStateRef.current === "offered_by_me" || rematchStateRef.current === "offering")
+      ) {
+        matchmakingProvider.cancelRematch(prevRid, playerId);
+      } else if (
+        prevRid &&
+        isHumanMatchRef.current &&
+        phaseRef.current === "ended" &&
+        rematchStateRef.current === "offered_by_opponent"
+      ) {
+        matchmakingProvider.declineRematch(prevRid, playerId);
+      }
+      setRematchState("idle");
+      setRematchCountdownSec(null);
       queueAbortRef.current?.abort();
       if (queueTimerRef.current) window.clearInterval(queueTimerRef.current);
 
@@ -1576,6 +1611,181 @@ export function GameArena() {
       beginMatch,
     ]
   );
+
+  const buildLiveRoomCallbacks = useCallback(
+    (extra?: Pick<MatchmakingCallbacks, "onStatus">): MatchmakingCallbacks => ({
+      ...(extra ?? {}),
+      onRemoteMove: (m) => {
+        if (roomIdRef.current !== m.roomId) return;
+        applyRemoteMoveRef.current(m.from, m.to, m.promotion, m.clockRemainingMs, m.index);
+      },
+      onRemoteReaction: (chip, incomingRoomId) => {
+        if (roomIdRef.current !== incomingRoomId) return;
+        showOpponentReactionRef.current(chip);
+      },
+      onRemoteResign: (incomingRoomId) => {
+        if (roomIdRef.current !== incomingRoomId || gameOverLockedRef.current) return;
+        void finishGameRef.current("win", "Opponent Resigned", { skipEndRoom: true });
+      },
+      onRemoteEnd: (info) => {
+        if (roomIdRef.current !== info.roomId || gameOverLockedRef.current) return;
+        const lower = (info.reason || "").toLowerCase();
+        if (info.winnerColor === "a" || !info.winnerColor || lower.includes("abort")) {
+          abortGameRef.current(info.reason || "Game Aborted", false);
+          return;
+        }
+        const out: MatchOutcome =
+          info.winnerColor === "d"
+            ? "draw"
+            : info.winnerColor === playerColorRef.current
+              ? "win"
+              : "loss";
+        const displayReason =
+          out === "loss" && info.reason === "Opponent Abandoned"
+            ? "Abandoned"
+            : info.reason;
+        void finishGameRef.current(out, displayReason, { skipEndRoom: true });
+      },
+      getLocalPly: (rid) =>
+        roomIdRef.current === rid ? chessRef.current.history().length : 0,
+      onClockSync: (info) => syncClocksFromServerRef.current(info),
+      onRoomStatus: (status) => {
+        if (roomIdRef.current !== status.roomId || gameOverLockedRef.current) return;
+        setOpponentDisconnectSec(status.opponentDisconnectRemSec);
+        if (status.inactivityRemSec !== null && status.inactivityColor !== null) {
+          setInactivityWarning({
+            sec: status.inactivityRemSec,
+            isMe: status.inactivityColor === playerColorRef.current,
+          });
+        } else {
+          setInactivityWarning(null);
+        }
+      },
+    }),
+    []
+  );
+
+  const canRematchNow =
+    phase === "ended" &&
+    isHumanMatch &&
+    Boolean(roomId && !roomId.startsWith("ai-") && !roomId.startsWith("friend-")) &&
+    Boolean(opponent && !opponent.isAI);
+
+  const handleOfferRematch = useCallback(async () => {
+    const rid = roomIdRef.current;
+    const pid = playerIdRef.current;
+    if (!rid || !pid || !isHumanMatchRef.current) return;
+    if (rematchStateRef.current === "offering" || rematchStateRef.current === "accepted") return;
+    setRematchState("offering");
+    const res = await matchmakingProvider.offerRematch(rid, pid, buildLiveRoomCallbacks());
+    if (roomIdRef.current !== rid || phaseRef.current !== "ended") return;
+    if (res.status === "accepted" && res.match) {
+      setRematchState("accepted");
+      setRematchCountdownSec(null);
+      cancelAndResetReview();
+      beginMatch(res.match);
+    } else if (res.status === "offered") {
+      setRematchState("offered_by_me");
+      setRematchCountdownSec(30);
+    } else if (res.status === "declined") {
+      setRematchState("declined");
+      setRematchCountdownSec(null);
+    } else {
+      setRematchState("expired");
+      setRematchCountdownSec(null);
+    }
+  }, [buildLiveRoomCallbacks, cancelAndResetReview, beginMatch]);
+
+  const handleCancelRematch = useCallback(() => {
+    const rid = roomIdRef.current;
+    const pid = playerIdRef.current;
+    if (rid && pid) matchmakingProvider.cancelRematch(rid, pid);
+    setRematchState("idle");
+    setRematchCountdownSec(null);
+  }, []);
+
+  const handleDeclineRematch = useCallback(() => {
+    const rid = roomIdRef.current;
+    const pid = playerIdRef.current;
+    if (rid && pid) matchmakingProvider.declineRematch(rid, pid);
+    setRematchState("declined");
+    setRematchCountdownSec(null);
+  }, []);
+
+  const cleanupRematchOnExit = useCallback(() => {
+    const rid = roomIdRef.current;
+    const pid = playerIdRef.current;
+    if (!rid || !pid || !isHumanMatchRef.current) return;
+    if (rematchStateRef.current === "offered_by_me" || rematchStateRef.current === "offering") {
+      matchmakingProvider.cancelRematch(rid, pid);
+    } else if (rematchStateRef.current === "offered_by_opponent") {
+      matchmakingProvider.declineRematch(rid, pid);
+    }
+    setRematchState("idle");
+    setRematchCountdownSec(null);
+  }, []);
+
+  // Poll rematch status after a human 1v1 game finishes so incoming offers appear instantly
+  useEffect(() => {
+    if (!canRematchNow || !roomId || !playerId) return;
+    if (rematchState === "accepted" || rematchState === "declined" || rematchState === "expired") {
+      return;
+    }
+    let cancelled = false;
+    const pollStartedAt = Date.now();
+    const timer = window.setInterval(() => {
+      if (cancelled) return;
+      if (Date.now() - pollStartedAt > 60_000) {
+        window.clearInterval(timer);
+        return;
+      }
+      void (async () => {
+        const res = await matchmakingProvider.pollRematchStatus(
+          roomId,
+          playerId,
+          buildLiveRoomCallbacks()
+        );
+        if (cancelled || roomIdRef.current !== roomId || phaseRef.current !== "ended") return;
+        if (res.status === "accepted" && res.match) {
+          setRematchState("accepted");
+          setRematchCountdownSec(null);
+          cancelAndResetReview();
+          beginMatch(res.match);
+        } else if (res.status === "offered_by_opponent") {
+          setRematchState((prev) => (prev === "offered_by_opponent" ? prev : "offered_by_opponent"));
+        } else if (res.status === "declined") {
+          setRematchState("declined");
+          setRematchCountdownSec(null);
+        } else if (res.status === "idle" && rematchStateRef.current === "offered_by_opponent") {
+          setRematchState("idle");
+        }
+      })();
+    }, 1500);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [canRematchNow, roomId, playerId, rematchState, buildLiveRoomCallbacks, cancelAndResetReview, beginMatch]);
+
+  // 30-second countdown while waiting for opponent to accept our rematch offer
+  useEffect(() => {
+    if (rematchState !== "offered_by_me" || !canRematchNow) return;
+    const deadline = Date.now() + 30_000;
+    setRematchCountdownSec(30);
+    const id = window.setInterval(() => {
+      const rem = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      setRematchCountdownSec(rem);
+      if (rem <= 0) {
+        window.clearInterval(id);
+        const rid = roomIdRef.current;
+        const pid = playerIdRef.current;
+        if (rid && pid) matchmakingProvider.cancelRematch(rid, pid);
+        setRematchState("expired");
+        setRematchCountdownSec(null);
+      }
+    }, 500);
+    return () => window.clearInterval(id);
+  }, [rematchState, canRematchNow]);
 
   const cancelMatchmaking = useCallback(() => {
     queueAbortRef.current?.abort();
@@ -3584,7 +3794,34 @@ export function GameArena() {
 
               {phase === "ended" && (
                 showReviewMode ? (
-                  <GameReviewPanel
+                  <>
+                    {canRematchNow && opponent && rematchState === "offered_by_opponent" && (
+                      <div className="rounded-xl bg-[#22C55E]/12 border border-[#22C55E]/40 p-2.5 space-y-2">
+                        <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#DCFCE7]">
+                          <span className="truncate">{opponent.nickname} wants a Rematch!</span>
+                          <span className="shrink-0 text-[10px] font-mono text-[#86EFAC]">
+                            You: {playerColor === "w" ? "Black" : "White"}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void handleOfferRematch()}
+                            className="btn-chess-primary flex-1 py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" /> Accept
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleDeclineRematch}
+                            className="btn-chess-secondary px-3 py-2 rounded-lg text-xs font-semibold text-[#9096A2] cursor-pointer"
+                          >
+                            Decline
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                    <GameReviewPanel
                     loading={reviewLoading}
                     progress={reviewProgress}
                     report={reviewReport}
@@ -3606,6 +3843,7 @@ export function GameArena() {
                     onOpenShareCard={matchImpact ? () => setShareOpen(true) : undefined}
                     compact
                   />
+                  </>
                 ) : (
                   <div className="flex flex-col gap-2">
                     {!matchImpact && (
@@ -3633,27 +3871,87 @@ export function GameArena() {
                         </span>
                       </button>
                     )}
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => startMatchmaking(activeTc)}
-                        className="btn-chess-primary flex-1 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <Swords className="w-4 h-4" /> Play Next Rival
-                      </button>
-                      {matchImpact && (
+                    <div className="flex flex-col gap-2">
+                      {canRematchNow && opponent && rematchState === "offered_by_opponent" && (
+                        <div className="rounded-xl bg-[#22C55E]/12 border border-[#22C55E]/40 p-2.5 space-y-2">
+                          <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#DCFCE7]">
+                            <span className="truncate">{opponent.nickname} wants a Rematch!</span>
+                            <span className="shrink-0 text-[10px] font-mono text-[#86EFAC]">
+                              You: {playerColor === "w" ? "Black" : "White"}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => void handleOfferRematch()}
+                              className="btn-chess-primary flex-1 py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" /> Accept
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleDeclineRematch}
+                              className="btn-chess-secondary px-3 py-2 rounded-lg text-xs font-semibold text-[#9096A2] cursor-pointer"
+                            >
+                              Decline
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                      <div className="flex items-center gap-2">
+                        {canRematchNow && rematchState === "idle" ? (
+                          <button
+                            type="button"
+                            onClick={() => void handleOfferRematch()}
+                            className="btn-chess-primary flex-1 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" /> Rematch
+                          </button>
+                        ) : canRematchNow &&
+                          (rematchState === "offering" || rematchState === "offered_by_me") ? (
+                          <button
+                            type="button"
+                            onClick={handleCancelRematch}
+                            className="flex-1 py-2.5 px-3 rounded-xl bg-[#F5B731]/12 border border-[#F5B731]/35 text-[#FDE68A] text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                          >
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            <span>
+                              Waiting{typeof rematchCountdownSec === "number" ? ` ${rematchCountdownSec}s` : "..."} · Cancel
+                            </span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => startMatchmaking(activeTc)}
+                            className="btn-chess-primary flex-1 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                          >
+                            <Swords className="w-4 h-4" /> Play Next Rival
+                          </button>
+                        )}
+                        {matchImpact && (
+                          <button
+                            type="button"
+                            onClick={() => setShareOpen(true)}
+                            className="btn-chess-secondary px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                          >
+                            <Share2 className="w-3.5 h-3.5 text-[#F5B731]" /> Share
+                          </button>
+                        )}
+                      </div>
+                      {canRematchNow && rematchState === "idle" && (
                         <button
                           type="button"
-                          onClick={() => setShareOpen(true)}
-                          className="btn-chess-secondary px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                          onClick={() => startMatchmaking(activeTc)}
+                          className="btn-chess-secondary w-full py-2 rounded-xl text-xs font-semibold text-white flex items-center justify-center gap-1.5 cursor-pointer"
                         >
-                          <Share2 className="w-3.5 h-3.5 text-[#F5B731]" /> Share
+                          <Swords className="w-3.5 h-3.5 text-[#4ADE80]" /> Play Next Rival
                         </button>
                       )}
                     </div>
                     <button
                       type="button"
                       onClick={() => {
+                        cleanupRematchOnExit();
                         cancelAndResetReview();
                         setSelectedTc(null);
                         setPhase("idle");
@@ -3928,6 +4226,32 @@ export function GameArena() {
                 /* ACTIVE MATCH / POST-GAME PANEL */
                 showReviewMode ? (
                   <div className="flex flex-col gap-3">
+                    {canRematchNow && opponent && rematchState === "offered_by_opponent" && (
+                      <div className="rounded-xl bg-[#22C55E]/12 border border-[#22C55E]/40 p-3 space-y-2">
+                        <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#DCFCE7]">
+                          <span className="truncate">{opponent.nickname} wants a Rematch!</span>
+                          <span className="shrink-0 text-[10px] font-mono text-[#86EFAC]">
+                            You: {playerColor === "w" ? "Black" : "White"}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void handleOfferRematch()}
+                            className="btn-chess-primary flex-1 py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" /> Accept Rematch
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleDeclineRematch}
+                            className="btn-chess-secondary px-3 py-2 rounded-lg text-xs font-semibold text-[#9096A2] cursor-pointer"
+                          >
+                            Decline
+                          </button>
+                        </div>
+                      </div>
+                    )}
                     <GameReviewPanel
                       loading={reviewLoading}
                       progress={reviewProgress}
@@ -4082,10 +4406,77 @@ export function GameArena() {
                           <div className="text-[11px] text-[#9096A2]">No ELO change</div>
                         </div>
                       )}
+                      {canRematchNow && opponent && rematchState === "offered_by_opponent" && (
+                        <div className="rounded-xl bg-[#22C55E]/12 border border-[#22C55E]/40 p-3 space-y-2">
+                          <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#DCFCE7]">
+                            <span className="truncate">{opponent.nickname} wants a Rematch!</span>
+                            <span className="shrink-0 text-[10px] font-mono text-[#86EFAC]">
+                              You: {playerColor === "w" ? "Black" : "White"}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => void handleOfferRematch()}
+                              className="btn-chess-primary flex-1 py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" /> Accept Rematch
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleDeclineRematch}
+                              className="btn-chess-secondary px-3 py-2 rounded-lg text-xs font-semibold text-[#9096A2] cursor-pointer"
+                            >
+                              Decline
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                      {canRematchNow && rematchState === "idle" && (
+                        <button
+                          type="button"
+                          onClick={() => void handleOfferRematch()}
+                          className="btn-chess-primary w-full py-3 rounded-xl text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <RotateCcw className="w-4 h-4" /> Rematch
+                        </button>
+                      )}
+                      {canRematchNow &&
+                        (rematchState === "offering" || rematchState === "offered_by_me") && (
+                          <div className="rounded-xl bg-[#F5B731]/10 border border-[#F5B731]/35 px-3 py-2.5 flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-2 text-xs font-semibold text-[#FDE68A] min-w-0">
+                              <Loader2 className="w-3.5 h-3.5 text-[#F5B731] animate-spin shrink-0" />
+                              <span className="truncate">Waiting for rival...</span>
+                              {typeof rematchCountdownSec === "number" && (
+                                <span className="font-mono text-[11px] font-bold text-[#F5B731] tabular-nums shrink-0">
+                                  {rematchCountdownSec}s
+                                </span>
+                              )}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={handleCancelRematch}
+                              className="shrink-0 px-2.5 py-1 rounded-md bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-[11px] font-semibold text-[#E5E7EB] cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        )}
+                      {canRematchNow && (rematchState === "declined" || rematchState === "expired") && (
+                        <div className="rounded-lg bg-[#131518] border border-white/[0.08] px-3 py-1.5 text-center text-[11px] font-medium text-[#9096A2]">
+                          {rematchState === "declined"
+                            ? `${opponent?.nickname ?? "Opponent"} declined the rematch`
+                            : "Rematch request expired"}
+                        </div>
+                      )}
                       <button
                         type="button"
                         onClick={() => startMatchmaking(activeTc)}
-                        className="btn-chess-primary w-full py-3 rounded-xl text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                        className={`${
+                          canRematchNow && rematchState === "idle"
+                            ? "btn-chess-secondary text-white"
+                            : "btn-chess-primary"
+                        } w-full py-3 rounded-xl text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer`}
                       >
                         <Swords className="w-4 h-4" /> Play Next Rival
                       </button>
@@ -4118,6 +4509,7 @@ export function GameArena() {
                       <button
                         type="button"
                         onClick={() => {
+                          cleanupRematchOnExit();
                           cancelAndResetReview();
                           setSelectedTc(null);
                           setPhase("idle");
@@ -4430,6 +4822,13 @@ export function GameArena() {
                 setPostGameOpen(false);
                 setReportModalOpen(true);
               }}
+              canRematch={canRematchNow}
+              rematchState={rematchState}
+              rematchCountdownSec={rematchCountdownSec}
+              nextPlayerColor={playerColor === "w" ? "b" : "w"}
+              onOfferRematch={() => void handleOfferRematch()}
+              onCancelRematch={handleCancelRematch}
+              onDeclineRematch={handleDeclineRematch}
             />
           )}
           {shareOpen && (

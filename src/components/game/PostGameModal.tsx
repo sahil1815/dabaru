@@ -12,12 +12,15 @@ import {
   Flag,
   Flame,
   Link2,
+  Loader2,
   Microscope,
+  RotateCcw,
   Share2,
   Swords,
   X,
 } from "lucide-react";
 import { type MatchImpact, type RankedZilla } from "@/lib/leaderboardStore";
+import { type RematchState } from "@/lib/matchmaking";
 
 interface PostGameModalProps {
   open: boolean;
@@ -43,6 +46,13 @@ interface PostGameModalProps {
   canReportOpponent?: boolean;
   alreadyReported?: boolean;
   onOpenReport?: () => void;
+  canRematch?: boolean;
+  rematchState?: RematchState;
+  rematchCountdownSec?: number | null;
+  nextPlayerColor?: "w" | "b";
+  onOfferRematch?: () => void;
+  onCancelRematch?: () => void;
+  onDeclineRematch?: () => void;
 }
 
 const CONFETTI_PIECES = [
@@ -127,6 +137,13 @@ export function PostGameModal({
   canReportOpponent = false,
   alreadyReported = false,
   onOpenReport,
+  canRematch = false,
+  rematchState = "idle",
+  rematchCountdownSec = null,
+  nextPlayerColor,
+  onOfferRematch,
+  onCancelRematch,
+  onDeclineRematch,
 }: PostGameModalProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
 
@@ -363,16 +380,123 @@ export function PostGameModal({
             </div>
           )}
 
-          {/* Primary CTA: 1-Click Play Next Rival */}
-          <button
-            type="button"
-            autoFocus
-            onClick={onPlayNext}
-            className="btn-chess-primary w-full py-3 rounded-xl font-bold text-sm flex items-center justify-center gap-2 cursor-pointer mt-1"
-          >
-            <Swords className="w-4 h-4" />
-            Play Next Rival
-          </button>
+          {/* Primary CTA: 1-Click Rematch (for human 1v1) + Play Next Rival */}
+          {canRematch && rematchState === "offered_by_opponent" ? (
+            <div className="mt-1 space-y-2">
+              <div className="rounded-xl bg-[#22C55E]/12 border border-[#22C55E]/40 p-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-2 text-xs font-bold text-[#DCFCE7] min-w-0">
+                    <span className="relative flex h-2 w-2 shrink-0">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#22C55E] opacity-75" />
+                      <span className="relative inline-flex rounded-full h-2 w-2 bg-[#22C55E]" />
+                    </span>
+                    <span className="truncate">{opponentName} wants a Rematch!</span>
+                  </span>
+                  {nextPlayerColor && (
+                    <span className="shrink-0 text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-black/30 text-[#86EFAC] border border-[#22C55E]/30">
+                      You: {nextPlayerColor === "w" ? "White" : "Black"}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    autoFocus
+                    onClick={onOfferRematch}
+                    className="btn-chess-primary flex-1 py-2.5 rounded-lg font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Accept Rematch
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onDeclineRematch}
+                    className="btn-chess-secondary shrink-0 px-3.5 py-2.5 rounded-lg font-semibold text-xs text-[#9096A2] hover:text-white cursor-pointer"
+                  >
+                    Decline
+                  </button>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onPlayNext}
+                className="btn-chess-secondary w-full py-2.5 rounded-xl font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Swords className="w-3.5 h-3.5 text-[#4ADE80]" />
+                Play Next Rival
+              </button>
+            </div>
+          ) : canRematch && (rematchState === "offering" || rematchState === "offered_by_me") ? (
+            <div className="mt-1 space-y-2">
+              <div className="rounded-xl bg-[#F5B731]/10 border border-[#F5B731]/35 px-3 py-2.5 flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-2 text-xs font-semibold text-[#FDE68A] min-w-0">
+                  <Loader2 className="w-3.5 h-3.5 text-[#F5B731] animate-spin shrink-0" />
+                  <span className="truncate">
+                    Waiting for {opponentName}...
+                  </span>
+                  {typeof rematchCountdownSec === "number" && (
+                    <span className="font-mono text-[11px] font-bold text-[#F5B731] tabular-nums shrink-0">
+                      {rematchCountdownSec}s
+                    </span>
+                  )}
+                </span>
+                <button
+                  type="button"
+                  onClick={onCancelRematch}
+                  className="shrink-0 px-2.5 py-1 rounded-md bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-[11px] font-semibold text-[#E5E7EB] cursor-pointer transition-colors"
+                >
+                  Cancel
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={onPlayNext}
+                className="btn-chess-secondary w-full py-2.5 rounded-xl font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Swords className="w-3.5 h-3.5 text-[#4ADE80]" />
+                Play Next Rival
+              </button>
+            </div>
+          ) : canRematch && rematchState === "idle" ? (
+            <div className="grid grid-cols-2 gap-2 mt-1">
+              <button
+                type="button"
+                autoFocus
+                onClick={onOfferRematch}
+                className="btn-chess-primary py-3 rounded-xl font-bold text-sm flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <RotateCcw className="w-4 h-4" />
+                Rematch
+              </button>
+              <button
+                type="button"
+                onClick={onPlayNext}
+                className="btn-chess-secondary py-3 rounded-xl font-bold text-sm text-white flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Swords className="w-4 h-4 text-[#4ADE80]" />
+                Next Rival
+              </button>
+            </div>
+          ) : (
+            <div className="mt-1 space-y-2">
+              {canRematch && (rematchState === "declined" || rematchState === "expired") && (
+                <div className="rounded-lg bg-[#131518] border border-white/[0.08] px-3 py-1.5 text-center text-[11px] font-medium text-[#9096A2]">
+                  {rematchState === "declined"
+                    ? `${opponentName} declined the rematch`
+                    : "Rematch request expired"}
+                </div>
+              )}
+              <button
+                type="button"
+                autoFocus
+                onClick={onPlayNext}
+                className="btn-chess-primary w-full py-3 rounded-xl font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Swords className="w-4 h-4" />
+                Play Next Rival
+              </button>
+            </div>
+          )}
 
           {/* Game Review CTA */}
           {canReviewGame && onStartGameReview && (
