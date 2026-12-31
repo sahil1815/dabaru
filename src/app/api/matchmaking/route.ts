@@ -126,7 +126,7 @@ const DISCONNECT_WARN_MS = 10_000;
 const DISCONNECT_AUTORESIGN_MS = 30_000;
 const DISCONNECT_OFFTURN_WARN_MS = 60_000;
 const DISCONNECT_OFFTURN_AUTORESIGN_MS = 90_000;
-const LEAVE_FASTFORWARD_MS = 15_000;
+const LEAVE_FASTFORWARD_MS = 10_000;
 const PRESENCE_WRITE_THROTTLE_MS = 4_000;
 const AFK_WARN_WINDOW_MS = 30_000;
 const FORCED_MOVE_AFK_LIMIT_MS = 35_000;
@@ -1737,7 +1737,107 @@ async function handleGet(req: NextRequest) {
     const sinceReactionTs = Math.max(0, Number(req.nextUrl.searchParams.get("sinceReactionTs") || 0));
     const wantWait = req.nextUrl.searchParams.get("wait") === "1";
     const wantRematch = req.nextUrl.searchParams.get("rematch") === "1";
+    const wantActive = req.nextUrl.searchParams.get("active") === "1";
     const isBackground = req.nextUrl.searchParams.get("bg") === "1";
+
+    // Auto-reconnect lookup: return player's latest live human match if still active
+    if (wantActive) {
+      if (!playerId) {
+        return NextResponse.json({ ok: true, activeRoom: null });
+      }
+      const [activeRows] = await pool.query<RoomRow[]>(
+        `SELECT *
+         FROM live_rooms
+         WHERE status = 'playing'
+           AND (host_id = ? OR guest_id = ?)
+           AND updated_at >= (NOW() - INTERVAL 15 MINUTE)
+         ORDER BY updated_at DESC
+         LIMIT 1`,
+        [playerId, playerId]
+      );
+      if (activeRows.length === 0) {
+        return NextResponse.json({ ok: true, activeRoom: null });
+      }
+      const active = activeRows[0];
+      const isHostActive = active.host_id === playerId;
+      if (
+        (isHostActive && (!active.guest_id || !active.guest_zilla_id)) ||
+        (!isHostActive && (!active.host_id || !active.host_zilla_id))
+      ) {
+        return NextResponse.json({ ok: true, activeRoom: null });
+      }
+      const activeMoves = parseJsonArray<StoredMove>(active.moves_json);
+      const serverNowActive = Date.now();
+      if (
+        activeMoves.length < 2 &&
+        serverNowActive - new Date(active.updated_at).getTime() >= 25_000
+      ) {
+        return NextResponse.json({ ok: true, activeRoom: null });
+      }
+
+      const mySeenCol = isHostActive ? "host_seen_ms" : "guest_seen_ms";
+      await pool.query(
+        `UPDATE live_rooms
+         SET ${mySeenCol} = ?
+         WHERE room_id = ? AND status = 'playing'`,
+        [serverNowActive, active.room_id]
+      );
+      notifyRoomChange(active.room_id);
+
+      let whiteMs = Math.max(0, Number(active.white_ms));
+      let blackMs = Math.max(0, Number(active.black_ms));
+      const lastMoveTsActive =
+        activeMoves.length > 0 && typeof activeMoves[activeMoves.length - 1]?.ts === "number"
+          ? activeMoves[activeMoves.length - 1].ts!
+          : null;
+      if (activeMoves.length >= 1 && lastMoveTsActive !== null) {
+        const elapsed = Math.max(0, serverNowActive - lastMoveTsActive);
+        const turnColor: "w" | "b" = activeMoves.length % 2 === 0 ? "w" : "b";
+        if (turnColor === "w") whiteMs = Math.max(0, whiteMs - elapsed);
+        else blackMs = Math.max(0, blackMs - elapsed);
+      }
+
+      const oppId = isHostActive ? active.guest_id! : active.host_id;
+      const oppName = isHostActive ? active.guest_name || "Rival" : active.host_name;
+      const oppZillaId = isHostActive ? active.guest_zilla_id! : active.host_zilla_id;
+      const oppElo = Number(isHostActive ? active.guest_elo || 1200 : active.host_elo || 1200);
+      const oppDistrict = getDistrictById(oppZillaId);
+
+      return NextResponse.json({
+        ok: true,
+        activeRoom: {
+          roomId: active.room_id,
+          playerColor: isHostActive
+            ? active.host_color
+            : active.host_color === "w"
+              ? "b"
+              : "w",
+          timeControl: normalizeTimeControl(active.time_control),
+          matchMode: active.mode === "friend" ? "friend" : "queue",
+          opponent: {
+            id: toPublicPlayerId(oppId),
+            nickname: oppName,
+            zillaId: oppDistrict.id,
+            zillaName: oppDistrict.name,
+            zillaBnName: oppDistrict.bnName,
+            zillaCode: oppDistrict.code,
+            elo: oppElo,
+            streak: 0,
+            isAI: false,
+          },
+          moves: activeMoves.map((m, idx) => ({
+            index: typeof m.index === "number" ? m.index : idx,
+            from: m.from,
+            to: m.to,
+            promotion: m.promotion,
+          })),
+          whiteMs,
+          blackMs,
+          lastMoveTs: lastMoveTsActive,
+          serverNow: serverNowActive,
+        },
+      });
+    }
 
     if (!roomId) return NextResponse.json({ ok: false, error: "Missing roomId" }, { status: 400 });
 

@@ -105,6 +105,7 @@ import {
   MatchmakingUnavailableError,
   readHumansOnlyPreference,
   writeHumansOnlyPreference,
+  type ActiveRoomSnapshot,
   type FriendRoomPreview,
   type MatchmakingCallbacks,
   type MatchMode,
@@ -208,6 +209,7 @@ export function GameArena() {
   const [bannedModalOpen, setBannedModalOpen] = useState(false);
   const bannedAutoShownRef = useRef(false);
   const wasBannedRef = useRef(false);
+  const reconnectCheckedForPlayerRef = useRef<string | null>(null);
   const [copiedChallenge, setCopiedChallenge] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -1753,6 +1755,169 @@ export function GameArena() {
     }),
     []
   );
+
+  // Restore an active human 1v1 match seamlessly after a page refresh or brief net drop
+  const rejoinMatch = useCallback(
+    (snapshot: ActiveRoomSnapshot) => {
+      cancelAndResetReview();
+      const chess = new Chess();
+      const rebuiltFens: string[] = [START_FEN];
+      const rebuiltSans: string[] = [];
+      const rebuiltMoves: Array<MoveMeta | null> = [null];
+
+      for (const mv of snapshot.moves) {
+        try {
+          const applied = chess.move({
+            from: mv.from as Square,
+            to: mv.to as Square,
+            promotion: mv.promotion
+              ? (mv.promotion as Exclude<PieceSymbol, "k" | "p">)
+              : undefined,
+          });
+          if (!applied) break;
+          rebuiltFens.push(chess.fen());
+          rebuiltSans.push(applied.san);
+          rebuiltMoves.push({
+            from: applied.from,
+            to: applied.to,
+            san: applied.san,
+            captured: Boolean(applied.captured),
+          });
+        } catch {
+          break;
+        }
+      }
+
+      chessRef.current = chess;
+      gameOverLockedRef.current = false;
+      awaitingTerminalAckRef.current = false;
+      setAwaitingTerminalAck(false);
+      aiAbortRef.current?.abort();
+      aiFirstMoveRoomRef.current = null;
+      oppZeroSinceRef.current = null;
+      verifyingFlagRef.current = false;
+      nextFlagRetryAtRef.current = 0;
+      lowTimeSecRef.current = 99;
+      if (confirmResignTimerRef.current) {
+        window.clearTimeout(confirmResignTimerRef.current);
+        confirmResignTimerRef.current = null;
+      }
+      if (premoveTimerRef.current !== null) {
+        window.clearTimeout(premoveTimerRef.current);
+        premoveTimerRef.current = null;
+      }
+      setConfirmResign(false);
+      setOpponentDisconnectSec(null);
+      setInactivityWarning(null);
+      setRematchState("idle");
+      setRematchCountdownSec(null);
+      rematchStateRef.current = "idle";
+      setReportModalOpen(false);
+      setReportedRoomId(null);
+      matchTabSwitchesRef.current = 0;
+      matchBlurMsRef.current = 0;
+      blurStartedAtRef.current = null;
+      lastBlurCountAtRef.current = 0;
+      updatePremoves([]);
+      engineController.releaseIdle();
+
+      const nextWhiteMs = Math.max(0, snapshot.whiteMs);
+      const nextBlackMs = Math.max(0, snapshot.blackMs);
+      roomIdRef.current = snapshot.roomId;
+      playerColorRef.current = snapshot.playerColor;
+      opponentRef.current = snapshot.opponent;
+      isHumanMatchRef.current = true;
+      activeMatchModeRef.current = snapshot.matchMode;
+      activeTcRef.current = snapshot.timeControl;
+      movesCountRef.current = rebuiltSans.length;
+      phaseRef.current = "playing";
+      whiteMsRef.current = nextWhiteMs;
+      blackMsRef.current = nextBlackMs;
+      lastWhiteBucketRef.current = getClockDisplayBucket(nextWhiteMs);
+      lastBlackBucketRef.current = getClockDisplayBucket(nextBlackMs);
+      lastTickRef.current = getMonoNow();
+      turnStartedMonoRef.current = getMonoNow();
+
+      matchmakingProvider.setPollingState(
+        snapshot.timeControl === "1+0" || snapshot.timeControl === "2+1",
+        chess.turn() === snapshot.playerColor
+      );
+
+      setSelectorOpen(false);
+      setTcPickerOpen(false);
+      setFeedbackModalOpen(false);
+      setMyGamesAnnouncementOpen(false);
+      setPostGameOpen(false);
+      setShareOpen(false);
+
+      setRoomId(snapshot.roomId);
+      setPlayerColor(snapshot.playerColor);
+      setOrientation(snapshot.playerColor);
+      setActiveTc(snapshot.timeControl);
+      setOpponent(snapshot.opponent);
+      setIsHumanMatch(true);
+      setFenHistory(rebuiltFens);
+      setMovesSan(rebuiltSans);
+      setLastMovesHistory(rebuiltMoves);
+      setMoveSeq(rebuiltSans.length);
+      setKingBadges(null);
+      setViewPly(rebuiltSans.length);
+      viewPlyRef.current = rebuiltSans.length;
+      emitClocks();
+      setMatchImpact(null);
+      setEndReason("");
+      setAiThinking(false);
+      setAbortCountdownSec(rebuiltSans.length < 2 ? 15 : null);
+      setPlayerReaction(null);
+      setOpponentReaction(null);
+      setDesktopView("play");
+      setMobileTab("arena");
+      setPhase("playing");
+
+      showToast("Reconnected to your live match!");
+    },
+    [cancelAndResetReview, updatePremoves, showToast]
+  );
+
+  useEffect(() => {
+    if (
+      !hydrated ||
+      !dbConnected ||
+      !playerId ||
+      phase !== "idle" ||
+      pendingChallenge ||
+      profile.isBanned
+    ) {
+      return;
+    }
+    if (reconnectCheckedForPlayerRef.current === playerId) return;
+    reconnectCheckedForPlayerRef.current = playerId;
+
+    let cancelled = false;
+    void matchmakingProvider
+      .resumeActiveRoom(playerId, buildLiveRoomCallbacks())
+      .then((activeRoom) => {
+        if (!activeRoom) return;
+        if (cancelled || phaseRef.current !== "idle") {
+          return;
+        }
+        rejoinMatch(activeRoom);
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    hydrated,
+    dbConnected,
+    playerId,
+    phase,
+    pendingChallenge,
+    profile.isBanned,
+    buildLiveRoomCallbacks,
+    rejoinMatch,
+  ]);
 
   const canRematchNow =
     phase === "ended" &&

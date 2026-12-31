@@ -46,6 +46,19 @@ export interface MatchFoundPayload {
   matchMode: MatchMode;
 }
 
+export interface ActiveRoomSnapshot {
+  roomId: string;
+  playerColor: Color;
+  timeControl: TimeControlId;
+  matchMode: "queue" | "friend";
+  opponent: PlayerSummary;
+  moves: Array<{ index?: number; from: string; to: string; promotion?: string }>;
+  whiteMs: number;
+  blackMs: number;
+  lastMoveTs: number | null;
+  serverNow: number;
+}
+
 export interface RemoteMovePayload {
   roomId: string;
   index?: number;
@@ -227,6 +240,10 @@ export interface MatchmakingProvider {
   }>;
   cancelRematch(roomId: string, playerId: string): void;
   declineRematch(roomId: string, playerId: string): void;
+  resumeActiveRoom(
+    playerId: string,
+    callbacks?: MatchmakingCallbacks
+  ): Promise<ActiveRoomSnapshot | null>;
   cleanup(): void;
 }
 
@@ -329,7 +346,7 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
     }
   }
 
-  private startRoomPolling(roomId: string, playerId: string) {
+  private startRoomPolling(roomId: string, playerId: string, initialSeenMoves = 0) {
     this.stopPolling();
     this.pendingMoves.clear();
     const epoch = this.pollEpoch;
@@ -337,7 +354,7 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
     this.activePlayerId = playerId;
     this.fastPolling = false;
     this.isMyTurn = false;
-    this.seenMoves = 0;
+    this.seenMoves = Math.max(0, initialSeenMoves);
     this.seenReactionTs = Date.now() - 1500;
     this.endedNotified = false;
 
@@ -1782,6 +1799,41 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
       body: JSON.stringify({ action: "rematch_decline", roomId, playerId }),
       keepalive: true,
     }).catch(() => {});
+  }
+
+  public async resumeActiveRoom(
+    playerId: string,
+    callbacks: MatchmakingCallbacks = {}
+  ): Promise<ActiveRoomSnapshot | null> {
+    if (!playerId) return null;
+    try {
+      const res = await fetch(
+        `/api/matchmaking?active=1&playerId=${encodeURIComponent(playerId)}`,
+        { cache: "no-store" }
+      );
+      if (!res.ok) return null;
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        activeRoom?: ActiveRoomSnapshot | null;
+      } | null;
+      if (!data?.ok || !data.activeRoom || !data.activeRoom.roomId || !data.activeRoom.opponent) {
+        return null;
+      }
+      const room = data.activeRoom;
+      const normalizedMoves = Array.isArray(room.moves) ? room.moves : [];
+      const snapshot: ActiveRoomSnapshot = {
+        ...room,
+        timeControl: normalizeTimeControl(room.timeControl),
+        matchMode: room.matchMode === "friend" ? "friend" : "queue",
+        opponent: { ...room.opponent, isAI: false },
+        moves: normalizedMoves,
+      };
+      this.callbacks = callbacks;
+      this.startRoomPolling(snapshot.roomId, playerId, normalizedMoves.length);
+      return snapshot;
+    } catch {
+      return null;
+    }
   }
 
   public cleanup(): void {
