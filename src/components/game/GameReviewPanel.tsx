@@ -95,8 +95,8 @@ function AdvantageGraph({
   };
 
   return (
-    <div className="rounded-xl bg-[#131518] border border-white/[0.08] p-2 overflow-hidden">
-      <div className="flex items-center justify-between text-[10px] font-semibold text-[#6B7280] mb-1 px-0.5">
+    <div className="rounded-xl bg-[#092019] border border-white/[0.08] p-2 overflow-hidden">
+      <div className="flex items-center justify-between text-[11px] font-semibold text-[#8DAA9B] mb-1 px-0.5">
         <span>Advantage Graph</span>
         <span className="font-mono">Tap to jump</span>
       </div>
@@ -122,7 +122,7 @@ function AdvantageGraph({
         {areaPath && <path d={areaPath} fill="rgba(245, 246, 248, 0.88)" />}
         {/* Crisp emerald edge */}
         {linePath && (
-          <path d={linePath} fill="none" stroke="#22C55E" strokeWidth="1.8" />
+          <path d={linePath} fill="none" stroke="#35B57C" strokeWidth="1.8" />
         )}
         {/* Current move cursor */}
         <line
@@ -130,7 +130,7 @@ function AdvantageGraph({
           y1="0"
           x2={cursorX}
           y2={height}
-          stroke="#F5B731"
+          stroke="#F9B233"
           strokeWidth="2.5"
         />
       </svg>
@@ -158,22 +158,22 @@ export function GameReviewPanel({
   // Loading state
   if (loading) {
     return (
-      <div className={`rounded-2xl bg-[#191B1F] border border-white/[0.08] ${compact ? "p-3.5" : "p-4"} flex flex-col gap-3`}>
+      <div className={`rounded-2xl bg-[#123A31] border border-white/[0.08] ${compact ? "p-3.5" : "p-4"} flex flex-col gap-3`}>
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-lg bg-[#22C55E]/15 border border-[#22C55E]/35 flex items-center justify-center">
-              <Microscope className="w-4 h-4 text-[#4ADE80] animate-pulse" />
+            <div className="w-7 h-7 rounded-lg bg-[#35B57C]/15 border border-[#35B57C]/35 flex items-center justify-center">
+              <Microscope className="w-4 h-4 text-[#7BE0AE] animate-pulse" />
             </div>
             <div>
               <h3 className="text-sm font-bold text-white leading-tight">Game Review</h3>
-              <div className="text-[10px] font-mono text-[#4ADE80]">Stockfish 19 · Local</div>
+              <div className="text-[11px] font-mono text-[#7BE0AE]">Stockfish 19 · Local</div>
             </div>
           </div>
           <button
             type="button"
             onClick={onCloseReview}
             aria-label="Cancel game review"
-            className="p-1.5 rounded-lg text-[#9096A2] hover:text-white hover:bg-white/[0.06] cursor-pointer"
+            className="p-1.5 rounded-lg text-[#A9C2B4] hover:text-white hover:bg-white/[0.06] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -181,14 +181,14 @@ export function GameReviewPanel({
 
         <div className="space-y-1.5">
           <div className="flex items-center justify-between text-xs">
-            <span className="text-[#D1D5DB] font-medium">
+            <span className="text-[#E3E9D8] font-medium">
               Analyzing move {progress.completed} of {progress.total}...
             </span>
-            <span className="font-mono font-bold text-[#4ADE80]">{pct}%</span>
+            <span className="font-mono font-bold text-[#7BE0AE]">{pct}%</span>
           </div>
-          <div className="h-2 w-full rounded-full bg-[#131518] overflow-hidden border border-white/[0.06]">
+          <div className="h-2 w-full rounded-full bg-[#092019] overflow-hidden border border-white/[0.06]">
             <div
-              className="h-full bg-[#22C55E] transition-[width] duration-150 ease-out rounded-full"
+              className="h-full bg-[#35B57C] transition-[width] duration-150 ease-out rounded-full"
               style={{ width: `${Math.max(4, pct)}%` }}
             />
           </div>
@@ -207,7 +207,7 @@ export function GameReviewPanel({
         <button
           type="button"
           onClick={onCloseReview}
-          className="btn-chess-secondary w-full py-2 rounded-xl text-xs font-semibold text-[#9096A2] cursor-pointer"
+          className="btn-chess-secondary w-full py-2 rounded-xl text-xs font-semibold text-[#A9C2B4] cursor-pointer"
         >
           Cancel Review
         </button>
@@ -254,13 +254,13 @@ export function GameReviewPanel({
     : "Start";
 
   return (
-    <div className={`flex flex-col ${compact ? "gap-2.5 rounded-2xl bg-[#191B1F] border border-white/[0.08] p-3.5" : "gap-3"}`}>
+    <div className={`flex flex-col ${compact ? "gap-2.5 rounded-2xl bg-[#123A31] border border-white/[0.08] p-3.5" : "gap-3"}`}>
       {/* Header */}
       <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/[0.08]">
         <div className="flex items-center gap-2 min-w-0">
-          <Microscope className="w-4 h-4 text-[#4ADE80] shrink-0" />
+          <Microscope className="w-4 h-4 text-[#7BE0AE] shrink-0" />
           <h3 className="text-sm font-bold text-white truncate">Game Review</h3>
-          <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#22C55E]/15 text-[#4ADE80] border border-[#22C55E]/30 shrink-0">
+          <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-[#35B57C]/15 text-[#7BE0AE] border border-[#35B57C]/30 shrink-0">
             {report.engineUsed === "stockfish" ? "SF19" : "Lite"}
           </span>
         </div>
@@ -268,7 +268,7 @@ export function GameReviewPanel({
           type="button"
           onClick={onCloseReview}
           aria-label="Close game review"
-          className="p-1 rounded-lg text-[#9096A2] hover:text-white hover:bg-white/[0.06] cursor-pointer"
+          className="p-1 rounded-lg text-[#A9C2B4] hover:text-white hover:bg-white/[0.06] cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
@@ -277,24 +277,24 @@ export function GameReviewPanel({
       {/* Head-to-Head Accuracy & Game Rating Cards */}
       <div className="grid grid-cols-2 gap-2">
         <div
-          className={`rounded-xl bg-[#131518] border p-2.5 text-center ${
-            youLead ? "border-[#22C55E]/45 ring-1 ring-[#22C55E]/20" : "border-white/[0.08]"
+          className={`rounded-xl bg-[#092019] border p-2.5 text-center ${
+            youLead ? "border-[#35B57C]/45 ring-1 ring-[#35B57C]/20" : "border-white/[0.08]"
           }`}
         >
-          <div className="text-[10px] font-bold uppercase tracking-wider text-[#9096A2] truncate">
+          <div className="text-[11px] font-bold text-[#A9C2B4] truncate">
             {playerName}
           </div>
           <div className="font-mono text-xl sm:text-2xl font-black text-white tabular-nums mt-0.5">
             {yourSummary.accuracy.toFixed(1)}%
           </div>
-          <div className="text-[10px] text-[#4ADE80] font-semibold">Accuracy</div>
+          <div className="text-[11px] text-[#7BE0AE] font-semibold">Accuracy</div>
           <div className="mt-2 pt-2 border-t border-white/[0.06] flex items-center justify-between gap-1.5 px-1">
-            <span className="text-[10px] font-semibold text-[#9096A2]">Game Rating</span>
+            <span className="text-[11px] font-semibold text-[#A9C2B4]">Game Rating</span>
             <span
               className={`font-mono text-xs font-extrabold tabular-nums px-1.5 py-0.5 rounded-md border ${
                 youLeadRating
-                  ? "bg-[#F5B731]/14 text-[#FCD34D] border-[#F5B731]/30"
-                  : "bg-[#22252B] text-[#E5E7EB] border-white/[0.08]"
+                  ? "bg-[#F9B233]/14 text-[#FCD34D] border-[#F9B233]/30"
+                  : "bg-[#1B4A3F] text-[#E3E9D8] border-white/[0.08]"
               }`}
             >
               {yourSummary.performanceRating}
@@ -303,24 +303,24 @@ export function GameReviewPanel({
         </div>
 
         <div
-          className={`rounded-xl bg-[#131518] border p-2.5 text-center ${
-            !youLead ? "border-[#22C55E]/45 ring-1 ring-[#22C55E]/20" : "border-white/[0.08]"
+          className={`rounded-xl bg-[#092019] border p-2.5 text-center ${
+            !youLead ? "border-[#35B57C]/45 ring-1 ring-[#35B57C]/20" : "border-white/[0.08]"
           }`}
         >
-          <div className="text-[10px] font-bold uppercase tracking-wider text-[#9096A2] truncate">
+          <div className="text-[11px] font-bold text-[#A9C2B4] truncate">
             {opponentName}
           </div>
-          <div className="font-mono text-xl sm:text-2xl font-black text-[#D1D5DB] tabular-nums mt-0.5">
+          <div className="font-mono text-xl sm:text-2xl font-black text-[#E3E9D8] tabular-nums mt-0.5">
             {oppSummary.accuracy.toFixed(1)}%
           </div>
-          <div className="text-[10px] text-[#9096A2] font-semibold">Accuracy</div>
+          <div className="text-[11px] text-[#A9C2B4] font-semibold">Accuracy</div>
           <div className="mt-2 pt-2 border-t border-white/[0.06] flex items-center justify-between gap-1.5 px-1">
-            <span className="text-[10px] font-semibold text-[#9096A2]">Game Rating</span>
+            <span className="text-[11px] font-semibold text-[#A9C2B4]">Game Rating</span>
             <span
               className={`font-mono text-xs font-extrabold tabular-nums px-1.5 py-0.5 rounded-md border ${
                 !youLeadRating
-                  ? "bg-[#F5B731]/14 text-[#FCD34D] border-[#F5B731]/30"
-                  : "bg-[#22252B] text-[#E5E7EB] border-white/[0.08]"
+                  ? "bg-[#F9B233]/14 text-[#FCD34D] border-[#F9B233]/30"
+                  : "bg-[#1B4A3F] text-[#E3E9D8] border-white/[0.08]"
               }`}
             >
               {oppSummary.performanceRating}
@@ -340,14 +340,14 @@ export function GameReviewPanel({
 
       {/* Live Coach Commentary Card */}
       <div
-        className="rounded-xl bg-[#131518] border p-3 space-y-2"
+        className="rounded-xl bg-[#092019] border p-3 space-y-2"
         style={{ borderColor: currentMeta ? currentMeta.border : "rgba(255,255,255,0.08)" }}
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             {currentMeta ? (
               <span
-                className="inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black shrink-0"
+                className="inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-black shrink-0"
                 style={{
                   backgroundColor: currentMeta.color,
                   color: currentMeta.badgeTextColor,
@@ -361,7 +361,7 @@ export function GameReviewPanel({
                 <span>{currentMeta.label}</span>
               </span>
             ) : (
-              <span className="text-[10px] font-bold uppercase tracking-wider text-[#9096A2]">
+              <span className="text-[11px] font-bold text-[#A9C2B4]">
                 Start Position
               </span>
             )}
@@ -369,12 +369,12 @@ export function GameReviewPanel({
               {moveNumberLabel}
             </span>
           </div>
-          <span className="font-mono text-xs font-bold text-[#F5F6F8] bg-[#22252B] px-1.5 py-0.5 rounded shrink-0">
+          <span className="font-mono text-xs font-bold text-[#FBF3DF] bg-[#1B4A3F] px-1.5 py-0.5 rounded shrink-0">
             {formatEvalLabel(currentEval.whiteCp, currentEval.whiteMate)}
           </span>
         </div>
 
-        <p className="text-xs text-[#D1D5DB] leading-snug min-h-[40px]">
+        <p className="text-xs text-[#E3E9D8] leading-snug min-h-[40px]">
           {currentMove
             ? currentMove.comment
             : "Step through the game or tap any point on the graph to review every move."}
@@ -385,7 +385,7 @@ export function GameReviewPanel({
             type="button"
             disabled={viewPly <= 0}
             onClick={() => onSelectPly(Math.max(0, viewPly - 1))}
-            className="btn-chess-secondary py-1.5 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1 disabled:opacity-35 cursor-pointer"
+            className="btn-chess-secondary py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1 disabled:opacity-35 cursor-pointer"
           >
             <ChevronLeft className="w-3.5 h-3.5" /> Prev
           </button>
@@ -393,7 +393,7 @@ export function GameReviewPanel({
             type="button"
             disabled={viewPly >= totalPlies}
             onClick={() => onSelectPly(Math.min(totalPlies, viewPly + 1))}
-            className="btn-chess-secondary py-1.5 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1 disabled:opacity-35 cursor-pointer"
+            className="btn-chess-secondary py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1 disabled:opacity-35 cursor-pointer"
           >
             Next <ChevronRight className="w-3.5 h-3.5" />
           </button>
@@ -401,7 +401,7 @@ export function GameReviewPanel({
             type="button"
             disabled={!hasKeyMoves}
             onClick={jumpToNextKey}
-            className="py-1.5 rounded-lg bg-[#22C55E]/15 hover:bg-[#22C55E]/25 border border-[#22C55E]/35 text-[#4ADE80] text-[11px] font-bold flex items-center justify-center gap-1 disabled:opacity-35 cursor-pointer transition-colors"
+            className="py-1.5 rounded-lg bg-[#35B57C]/15 hover:bg-[#35B57C]/25 border border-[#35B57C]/35 text-[#7BE0AE] text-xs font-bold flex items-center justify-center gap-1 disabled:opacity-35 cursor-pointer transition-colors"
             title="Jump to next Brilliant, Great, Mistake, or Blunder"
           >
             <SkipForward className="w-3 h-3" /> Key
@@ -410,8 +410,8 @@ export function GameReviewPanel({
       </div>
 
       {/* Classification Breakdown Table (Interactive) */}
-      <div className="rounded-xl bg-[#131518] border border-white/[0.08] overflow-hidden">
-        <div className="grid grid-cols-[1fr_auto_1fr] items-center px-3 py-1.5 bg-[#111215] border-b border-white/[0.06] text-[10px] font-bold uppercase tracking-wider text-[#6B7280]">
+      <div className="rounded-xl bg-[#092019] border border-white/[0.08] overflow-hidden">
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center px-3 py-1.5 bg-[#0C2A24] border-b border-white/[0.06] text-[11px] font-bold text-[#8DAA9B]">
           <span className="text-left">You</span>
           <span className="text-center">Move Type</span>
           <span className="text-right">Opp</span>
@@ -436,7 +436,7 @@ export function GameReviewPanel({
                     className={`font-mono font-bold tabular-nums px-1.5 py-0.5 rounded transition-colors ${
                       youCount > 0
                         ? "hover:bg-white/[0.08] cursor-pointer"
-                        : "opacity-30 cursor-default text-[#6B7280]"
+                        : "opacity-30 cursor-default text-[#8DAA9B]"
                     }`}
                     style={youCount > 0 ? { color: meta.textColor } : undefined}
                   >
@@ -446,7 +446,7 @@ export function GameReviewPanel({
 
                 <div className="flex items-center gap-1.5 px-2 min-w-[108px] justify-center">
                   <span
-                    className="inline-flex items-center justify-center w-4 h-4 rounded-full text-[9px] font-black leading-none shrink-0"
+                    className="inline-flex items-center justify-center w-4 h-4 rounded-full text-[11px] font-black leading-none shrink-0"
                     style={{
                       backgroundColor: meta.color,
                       color: meta.badgeTextColor,
@@ -458,7 +458,7 @@ export function GameReviewPanel({
                       meta.shortSymbol
                     )}
                   </span>
-                  <span className="font-semibold text-[#D1D5DB] text-[11px]">{meta.label}</span>
+                  <span className="font-semibold text-[#E3E9D8] text-xs">{meta.label}</span>
                 </div>
 
                 <div className="flex justify-end">
@@ -469,7 +469,7 @@ export function GameReviewPanel({
                     className={`font-mono font-bold tabular-nums px-1.5 py-0.5 rounded transition-colors ${
                       oppCount > 0
                         ? "hover:bg-white/[0.08] cursor-pointer"
-                        : "opacity-30 cursor-default text-[#6B7280]"
+                        : "opacity-30 cursor-default text-[#8DAA9B]"
                     }`}
                     style={oppCount > 0 ? { color: meta.textColor } : undefined}
                   >
@@ -497,7 +497,7 @@ export function GameReviewPanel({
             onClick={onOpenShareCard}
             className="btn-chess-secondary px-3.5 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
           >
-            <Share2 className="w-3.5 h-3.5 text-[#F5B731]" /> Share
+            <Share2 className="w-3.5 h-3.5 text-[#F9B233]" /> Share
           </button>
         )}
       </div>

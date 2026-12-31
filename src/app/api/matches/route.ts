@@ -1,8 +1,7 @@
-import { Chess } from "chess.js";
 import { NextRequest, NextResponse } from "next/server";
 import { type RowDataPacket } from "mysql2/promise";
 import { DISTRICTS, DISTRICT_MAP } from "@/data/districts";
-import { AI_OPPONENT_ZILLA_ID } from "@/data/rivals";
+import { AI_OPPONENT_ZILLA_ID, isAiBotName } from "@/data/rivals";
 import {
   checkUsernameAvailability,
   generateUniqueUsername,
@@ -19,12 +18,14 @@ import {
   MIN_AI_RATING,
   type MatchOutcome,
 } from "@/lib/elo";
+import { RATED_PAIR_LIMIT_PER_DAY, replayCoordinateMoves, verifyAiResult } from "@/lib/fairPlay";
 import { checkRateLimit, getClientIpHash, rateLimitResponse } from "@/lib/rateLimit";
-import { normalizeTimeControl } from "@/lib/timeControls";
+import { getTimeControlInitialMs, normalizeTimeControl } from "@/lib/timeControls";
 import {
   ensureSchema,
   getDhakaDateString,
   getPool,
+  getTotalMatches,
   isDbConfigured,
   type DbDistrictRow,
   type DbPlayerRow,
@@ -38,81 +39,6 @@ function computeOppZillaDelta(p1Outcome: MatchOutcome, p1ZillaDelta: number): nu
   if (p1Outcome === "win") return -Math.max(4, Math.round(p1ZillaDelta * 0.65));
   if (p1Outcome === "loss") return Math.max(5, Math.round(Math.abs(p1ZillaDelta) * 0.8));
   return -p1ZillaDelta;
-}
-
-function validateAiClaimedResult(
-  outcome: MatchOutcome,
-  reason: string,
-  movesCount: number,
-  playerColor: "w" | "b" | null,
-  movesSan: string | null
-): { valid: boolean; error?: string } {
-  if (movesCount < 4 && outcome === "win") {
-    return { valid: false, error: "Invalid AI match outcome." };
-  }
-
-  const lower = reason.toLowerCase();
-  const isBoardTerminalClaim =
-    lower.includes("checkmate") ||
-    lower.includes("stalemate") ||
-    lower.includes("draw") ||
-    lower.includes("repetition") ||
-    lower.includes("insufficient");
-
-  if (!movesSan || !isBoardTerminalClaim) {
-    return { valid: true };
-  }
-
-  const tokens = movesSan
-    .split(/\s+/)
-    .map((t) => t.trim())
-    .filter(Boolean);
-  if (tokens.length === 0) {
-    return { valid: false, error: "Invalid AI match move history." };
-  }
-
-  const chess = new Chess();
-  for (const san of tokens) {
-    try {
-      const moved = chess.move(san);
-      if (!moved) {
-        return { valid: false, error: "Invalid AI match move history." };
-      }
-    } catch {
-      return { valid: false, error: "Invalid AI match move history." };
-    }
-  }
-
-  if (lower.includes("checkmate")) {
-    if (!chess.isCheckmate() || outcome === "draw") {
-      return { valid: false, error: "Claimed checkmate does not match move history." };
-    }
-    const winningColor: "w" | "b" = chess.turn() === "w" ? "b" : "w";
-    if (playerColor) {
-      const expectedOutcome: MatchOutcome = playerColor === winningColor ? "win" : "loss";
-      if (outcome !== expectedOutcome) {
-        return { valid: false, error: "Claimed outcome does not match checkmate result." };
-      }
-    }
-  } else if (lower.includes("stalemate")) {
-    if (!chess.isStalemate() || outcome !== "draw") {
-      return { valid: false, error: "Claimed stalemate does not match move history." };
-    }
-  } else if (lower.includes("repetition")) {
-    if (!chess.isThreefoldRepetition() || outcome !== "draw") {
-      return { valid: false, error: "Claimed repetition draw does not match move history." };
-    }
-  } else if (lower.includes("insufficient")) {
-    if (!chess.isInsufficientMaterial() || outcome !== "draw") {
-      return { valid: false, error: "Claimed insufficient-material draw does not match move history." };
-    }
-  } else if (lower.includes("draw")) {
-    if (!chess.isDraw() || outcome !== "draw") {
-      return { valid: false, error: "Claimed draw does not match move history." };
-    }
-  }
-
-  return { valid: true };
 }
 
 function computeRanks(rows: DbDistrictRow[]) {
@@ -182,22 +108,28 @@ async function handlePost(req: NextRequest) {
   const playerName =
     (typeof body.playerName === "string" ? body.playerName.trim().slice(0, 22) : "") ||
     `${DISTRICT_MAP[playerZillaId].name}Player`;
-  const opponentName =
-    (typeof body.opponentName === "string" ? body.opponentName.trim().slice(0, 22) : "") ||
-    (isAI ? "AI Bot" : "Rival");
+  // Names reach the public ticker: only accept known bot names here; human names come from the room
+  const claimedOpponentName = typeof body.opponentName === "string" ? body.opponentName.trim() : "";
+  let opponentName = isAI
+    ? isAiBotName(claimedOpponentName) ? claimedOpponentName : "AI Bot"
+    : "Rival";
   const reason = (typeof body.reason === "string" ? body.reason.trim().slice(0, 48) : "") || "Finished";
-  const movesCount = Math.max(0, Math.min(500, Math.round(Number(body.movesCount) || 0)));
-  const finalFen = (typeof body.finalFen === "string" ? body.finalFen.trim().slice(0, 128) : "") || "";
+  let movesCount = Math.max(0, Math.min(500, Math.round(Number(body.movesCount) || 0)));
+  let finalFen = (typeof body.finalFen === "string" ? body.finalFen.trim().slice(0, 128) : "") || "";
   const playerColor: "w" | "b" | null =
     body.playerColor === "w" || body.playerColor === "b" ? body.playerColor : null;
-  const movesSan =
+  let movesSan =
     typeof body.movesSan === "string" ? body.movesSan.trim().slice(0, 8000) || null : null;
 
+  let isAiTimeoutWin = false;
   if (isAI) {
-    const aiCheck = validateAiClaimedResult(outcome, reason, movesCount, playerColor, movesSan);
+    const aiCheck = verifyAiResult(outcome, reason, playerColor, movesSan);
     if (!aiCheck.valid) {
-      return NextResponse.json({ ok: false, error: aiCheck.error || "Invalid AI match." }, { status: 400 });
+      return NextResponse.json({ ok: false, error: aiCheck.error }, { status: 400 });
     }
+    movesCount = aiCheck.movesCount;
+    finalFen = aiCheck.finalFen;
+    isAiTimeoutWin = aiCheck.isTimeoutWin;
   } else if (!rawRoomId || rawRoomId.startsWith("AI-") || rawRoomId.startsWith("FRIEND-")) {
     return NextResponse.json(
       { ok: false, error: "Missing roomId for human match." },
@@ -310,6 +242,40 @@ async function handlePost(req: NextRequest) {
         { status: 403 }
       );
     }
+    if (isAI) {
+      // The same finished game must not count twice (network retry or a replayed request)
+      const [dupRows] = await conn.query<RowDataPacket[]>(
+        `SELECT id FROM matches
+         WHERE player_id = ? AND is_ai = 1 AND moves_san = ?
+           AND created_at >= (NOW() - INTERVAL ? SECOND)
+         LIMIT 1`,
+        [effectivePlayerId, movesSan ?? "", movesCount >= 20 ? 86_400 : 120]
+      );
+      if (dupRows.length > 0) {
+        await conn.rollback();
+        return NextResponse.json(
+          { ok: false, error: "This match was already recorded." },
+          { status: 409 }
+        );
+      }
+      // Beating the bot on time means its whole clock really ran down since the previous game
+      if (isAiTimeoutWin) {
+        const [lastRows] = await conn.query<RowDataPacket[]>(
+          `SELECT TIMESTAMPDIFF(SECOND, MAX(created_at), NOW()) AS since_sec
+           FROM matches WHERE player_id = ?`,
+          [effectivePlayerId]
+        );
+        const sinceSec = lastRows[0]?.since_sec;
+        const minSec = (getTimeControlInitialMs(tc) / 1000) * 0.7;
+        if (sinceSec !== null && sinceSec !== undefined && Number(sinceSec) < minSec) {
+          await conn.rollback();
+          return NextResponse.json(
+            { ok: false, error: "Match finished faster than its clock allows." },
+            { status: 400 }
+          );
+        }
+      }
+    }
     const effectivePlayerName = String(player.nickname || insertNick);
     // Authoritative locked Zilla from DB — NEVER let match payload override an existing player's district
     const lockedPlayerZillaId = DISTRICT_MAP[player.zilla_id] ? player.zilla_id : playerZillaId;
@@ -328,6 +294,8 @@ async function handlePost(req: NextRequest) {
     let authoritativeOpponentZillaId = opponentZillaId;
     let authoritativeOpponentElo = opponentElo;
     let authoritativeOpponentId: string | null = null;
+    let recordedTc = tc;
+    let isUnrated = false;
     let playerTabSwitches: number | null = null;
     let oppTabSwitches: number | null = null;
     let playerBlurSec: number | null = null;
@@ -343,9 +311,9 @@ async function handlePost(req: NextRequest) {
             : "queue";
     if (!isAI && rawRoomId && !rawRoomId.startsWith("AI-") && !rawRoomId.startsWith("FRIEND-")) {
       const [roomRows] = await conn.query<RowDataPacket[]>(
-        `SELECT status, winner_color, end_reason, moves_json, mode, recorded,
-                host_id, host_zilla_id, host_elo, host_color,
-                guest_id, guest_zilla_id, guest_elo,
+        `SELECT status, winner_color, end_reason, moves_json, mode, recorded, time_control,
+                host_id, host_name, host_zilla_id, host_elo, host_color,
+                guest_id, guest_name, guest_zilla_id, guest_elo,
                 host_tab_switches, guest_tab_switches, host_blur_ms, guest_blur_ms
          FROM live_rooms WHERE room_id = ? LIMIT 1 FOR UPDATE`,
         [rawRoomId]
@@ -403,6 +371,12 @@ async function handlePost(req: NextRequest) {
           const parsedMoves: unknown = JSON.parse(room.moves_json);
           if (Array.isArray(parsedMoves)) {
             effectiveMovesCount = Math.max(0, Math.min(500, parsedMoves.length));
+            // Store the moves the server accepted, so fair-play reviews never rely on client data
+            const replay = replayCoordinateMoves(parsedMoves);
+            if (replay) {
+              movesSan = replay.movesSan || null;
+              finalFen = replay.fen;
+            }
           }
         } catch {
           // keep client movesCount fallback if malformed
@@ -415,6 +389,26 @@ async function handlePost(req: NextRequest) {
       authoritativeOpponentId = isHost
         ? (room.guest_id ? String(room.guest_id) : null)
         : String(room.host_id);
+      opponentName = String((isHost ? room.guest_name : room.host_name) || "Rival").slice(0, 22);
+      recordedTc = normalizeTimeControl(room.time_control);
+
+      // Two people trading wins all day should not move ratings: extra games are saved as unrated
+      const pairMode = authoritativeMatchMode === "friend" ? "friend" : "queue";
+      const [pairRows] = await conn.query<RowDataPacket[]>(
+        `SELECT COUNT(*) AS cnt FROM matches
+         WHERE match_mode = ? AND room_id <> ?
+           AND created_at >= (NOW() - INTERVAL 1 DAY)
+           AND ((player_id = ? AND opponent_id = ?) OR (player_id = ? AND opponent_id = ?))`,
+        [
+          pairMode,
+          rawRoomId,
+          effectivePlayerId,
+          authoritativeOpponentId,
+          authoritativeOpponentId,
+          effectivePlayerId,
+        ]
+      );
+      isUnrated = Number(pairRows[0]?.cnt ?? 0) >= RATED_PAIR_LIMIT_PER_DAY[pairMode];
 
       const roomOppZilla = isHost
         ? String(room.guest_zilla_id || "")
@@ -451,7 +445,9 @@ async function handlePost(req: NextRequest) {
     const pZilla = dRows.find((d) => d.id === lockedPlayerZillaId) ?? dRows[0];
     // AI opponents NEVER represent any district
     const oZilla = isAI ? null : (dRows.find((d) => d.id === authoritativeOpponentZillaId) ?? dRows[1]);
-    const isSameZillaMatch = !isAI && Boolean(oZilla) && oZilla!.id === pZilla.id;
+    // Same-Zilla and unrated games leave the district table untouched
+    const isSameZillaMatch =
+      !isAI && (isUnrated || (Boolean(oZilla) && oZilla!.id === pZilla.id));
 
     const oldRank = beforeRanks.get(pZilla.id) ?? 1;
     const prevStreak = Number(player.win_streak);
@@ -469,7 +465,7 @@ async function handlePost(req: NextRequest) {
         ? currentAiRating
         : computeNextAiRating(currentAiRating, authoritativeOutcome);
 
-    const nextStreak = alreadyRecordedForPlayer
+    const nextStreak = alreadyRecordedForPlayer || isUnrated
       ? prevStreak
       : authoritativeOutcome === "win"
         ? prevStreak + 1
@@ -478,7 +474,7 @@ async function handlePost(req: NextRequest) {
       ? prevBestStreak
       : Math.max(prevBestStreak, nextStreak);
 
-    const personalDelta = alreadyRecordedForPlayer
+    const personalDelta = alreadyRecordedForPlayer || isUnrated
       ? 0
       : calculatePersonalEloDeltaForMatch(
           prevPersonalElo,
@@ -667,7 +663,7 @@ async function handlePost(req: NextRequest) {
           effectiveOpponentElo,
           isAI,
           authoritativeMatchMode,
-          tc,
+          recordedTc,
           authoritativeOutcome,
           authoritativeReason,
           personalDelta,
@@ -698,7 +694,7 @@ async function handlePost(req: NextRequest) {
       let tickerText: string;
       let tickerType = "match";
       if (isSameZillaMatch) {
-        tickerText = `🤝 Friendly ${pZilla.name} duel: ${effectivePlayerName} vs ${opponentName} in ${tc}!`;
+        tickerText = `🤝 Friendly ${pZilla.name} duel: ${effectivePlayerName} vs ${opponentName} in ${recordedTc}!`;
       } else if (overtakenName) {
         tickerText = `🚨 ${pZilla.name} just passed ${overtakenName} for #${newRank} after ${effectivePlayerName}'s win!`;
         tickerType = "overtake";
@@ -707,17 +703,17 @@ async function handlePost(req: NextRequest) {
         tickerType = "streak";
       } else if (authoritativeOutcome === "win") {
         tickerText = oZilla
-          ? `⚔️ ${effectivePlayerName} (${pZilla.name}) defeated ${opponentName} (${oZilla.name}) in ${tc} (+${zillaDelta} ELO)!`
-          : `⚔️ ${effectivePlayerName} (${pZilla.name}) defeated ${opponentName} (AI) in ${tc} (+${zillaDelta} ELO)!`;
+          ? `⚔️ ${effectivePlayerName} (${pZilla.name}) defeated ${opponentName} (${oZilla.name}) in ${recordedTc} (+${zillaDelta} ELO)!`
+          : `⚔️ ${effectivePlayerName} (${pZilla.name}) defeated ${opponentName} (AI) in ${recordedTc} (+${zillaDelta} ELO)!`;
       } else if (authoritativeOutcome === "loss") {
         tickerText = oZilla
-          ? `💥 ${opponentName} (${oZilla.name}) beat ${effectivePlayerName} (${pZilla.name}) in ${tc}!`
-          : `💥 ${opponentName} (AI) beat ${effectivePlayerName} (${pZilla.name}) in ${tc} (${zillaDelta} ELO)!`;
+          ? `💥 ${opponentName} (${oZilla.name}) beat ${effectivePlayerName} (${pZilla.name}) in ${recordedTc}!`
+          : `💥 ${opponentName} (AI) beat ${effectivePlayerName} (${pZilla.name}) in ${recordedTc} (${zillaDelta} ELO)!`;
         tickerType = "upset";
       } else {
         tickerText = oZilla
-          ? `🤝 ${pZilla.name} and ${oZilla.name} fought to a draw in ${tc}!`
-          : `🤝 ${effectivePlayerName} (${pZilla.name}) drew against ${opponentName} (AI) in ${tc}!`;
+          ? `🤝 ${pZilla.name} and ${oZilla.name} fought to a draw in ${recordedTc}!`
+          : `🤝 ${effectivePlayerName} (${pZilla.name}) drew against ${opponentName} (AI) in ${recordedTc}!`;
       }
 
       await conn.query("INSERT INTO ticker_events (text, type) VALUES (?, ?)", [
@@ -787,7 +783,7 @@ async function handlePost(req: NextRequest) {
     const [tickerRows] = await conn.query<DbTickerRow[]>(
       "SELECT id, text, type, created_at FROM ticker_events ORDER BY id DESC LIMIT 18"
     );
-    const [mcRows] = await conn.query<RowDataPacket[]>("SELECT COUNT(*) AS cnt FROM matches");
+    const totalMatches = await getTotalMatches(conn);
 
     const res = NextResponse.json({
       ok: true,
@@ -805,6 +801,7 @@ async function handlePost(req: NextRequest) {
         opponentZillaId: oZilla ? oZilla.id : null,
         opponentZillaDelta: oZilla ? oppZillaDelta : 0,
         overtakenName,
+        unrated: isUnrated,
       },
       profile: {
         nickname: effectivePlayerName,
@@ -835,7 +832,7 @@ async function handlePost(req: NextRequest) {
         type: t.type,
         timestamp: new Date(t.created_at).getTime(),
       })),
-      totalMatches: Number(mcRows[0]?.cnt ?? 0),
+      totalMatches,
     });
     if (
       Number(player.is_registered ?? 0) === 0 &&

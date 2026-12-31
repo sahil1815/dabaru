@@ -4,6 +4,7 @@ import {
   clearGuestSessionCookie,
   createAuthSession,
   DUMMY_SCRYPT_HASH,
+  hashToken,
   mapPlayerRowToProfile,
   MAX_PASSWORD_LENGTH,
   setSessionCookie,
@@ -61,6 +62,20 @@ async function handlePost(req: NextRequest) {
       return rateLimitResponse(
         rl.retryAfterSec,
         "Too many sign-in attempts. Please wait a few minutes and try again."
+      );
+    }
+
+    // Second limit per account, so rotating IP addresses cannot be used to guess one password
+    const accountRl = await checkRateLimit(pool, {
+      scope: "auth_login_account",
+      key: hashToken(identifier),
+      limit: 30,
+      windowSec: 900,
+    });
+    if (!accountRl.allowed) {
+      return rateLimitResponse(
+        accountRl.retryAfterSec,
+        "Too many sign-in attempts for this account. Please wait a few minutes and try again."
       );
     }
 

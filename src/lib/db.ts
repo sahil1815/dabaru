@@ -1,4 +1,4 @@
-import mysql, { type Pool, type RowDataPacket } from "mysql2/promise";
+import mysql, { type Pool, type PoolConnection, type RowDataPacket } from "mysql2/promise";
 import { DISTRICTS } from "@/data/districts";
 
 declare global {
@@ -700,6 +700,17 @@ async function runSchemaBootstrap(): Promise<void> {
       [values]
     );
   }
+}
+
+let cachedMatchCount: { at: number; value: number } | null = null;
+
+/** Site-wide match total. Counting the whole table is slow on small hosting, so refresh once a minute. */
+export async function getTotalMatches(db: Pool | PoolConnection): Promise<number> {
+  if (!cachedMatchCount || Date.now() - cachedMatchCount.at > 60_000) {
+    const [rows] = await db.query<RowDataPacket[]>("SELECT COUNT(*) AS cnt FROM matches");
+    cachedMatchCount = { at: Date.now(), value: Number(rows[0]?.cnt ?? 0) };
+  }
+  return cachedMatchCount.value;
 }
 
 export interface DbDistrictRow extends RowDataPacket {

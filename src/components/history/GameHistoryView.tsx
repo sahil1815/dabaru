@@ -125,10 +125,10 @@ function ReplayPlayerBar({
     <div className="flex items-center justify-between gap-2.5 py-2 px-1">
       <div className="flex items-center gap-2 min-w-0">
         <div
-          className={`shrink-0 w-9 h-9 rounded-lg flex items-center justify-center font-extrabold text-[11px] tracking-tight border ${
+          className={`shrink-0 w-9 h-9 rounded-lg flex items-center justify-center font-extrabold text-xs tracking-tight border ${
             isAI
-              ? "bg-[#22252B] border-[#22C55E]/30 text-[#22C55E]"
-              : "bg-[#22252B] border-white/[0.1] text-[#E5E7EB]"
+              ? "bg-[#1B4A3F] border-[#35B57C]/30 text-[#35B57C]"
+              : "bg-[#1B4A3F] border-white/[0.1] text-[#E3E9D8]"
           }`}
         >
           {isAI ? <Bot className="w-4 h-4" /> : zillaCode}
@@ -139,11 +139,11 @@ function ReplayPlayerBar({
               {nickname}
             </span>
             {elo !== null && (
-              <span className="font-mono text-xs text-[#9096A2] shrink-0">({elo})</span>
+              <span className="font-mono text-xs text-[#A9C2B4] shrink-0">({elo})</span>
             )}
           </div>
           <div className="flex items-center gap-1.5 h-[18px] overflow-hidden mt-0.5">
-            <span className="text-[10.5px] font-medium text-[#9096A2] truncate">
+            <span className="text-[11px] font-medium text-[#A9C2B4] truncate">
               {isAI ? "AI Opponent" : zillaName}
             </span>
             {capturedPieces.length > 0 && (
@@ -156,7 +156,7 @@ function ReplayPlayerBar({
               </div>
             )}
             {materialAdvantage > 0 && (
-              <span className="font-mono text-[10px] font-bold text-[#D1D5DB] bg-[#22252B] px-1 rounded leading-tight">
+              <span className="font-mono text-[11px] font-bold text-[#E3E9D8] bg-[#1B4A3F] px-1 rounded leading-tight">
                 +{materialAdvantage}
               </span>
             )}
@@ -165,7 +165,7 @@ function ReplayPlayerBar({
       </div>
 
       <span
-        className={`shrink-0 inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-[10px] font-bold uppercase tracking-wider ${
+        className={`shrink-0 inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-[11px] font-bold ${
           pieceColor === "w"
             ? "bg-[#EEEED2]/12 border-[#EEEED2]/30 text-[#EEEED2]"
             : "bg-white/[0.05] border-white/[0.14] text-[#CBD5E1]"
@@ -174,7 +174,7 @@ function ReplayPlayerBar({
         <span
           className={`w-2.5 h-2.5 rounded-full border ${
             pieceColor === "w"
-              ? "bg-[#EEEED2] border-[#111215]/40"
+              ? "bg-[#EEEED2] border-[#0C2A24]/40"
               : "bg-[#1A1C20] border-white/40"
           }`}
         />
@@ -606,20 +606,20 @@ export function GameHistoryView({
 
     const verdictMeta =
       selectedMatch.outcome === "win"
-        ? { label: "WON", cls: "bg-[#22C55E]/16 border-[#22C55E]/40 text-[#4ADE80]" }
+        ? { label: "WON", cls: "bg-[#35B57C]/16 border-[#35B57C]/40 text-[#7BE0AE]" }
         : selectedMatch.outcome === "loss"
-          ? { label: "LOST", cls: "bg-[#EF4444]/16 border-[#EF4444]/40 text-[#FCA5A5]" }
-          : { label: "DRAW", cls: "bg-[#F5B731]/16 border-[#F5B731]/40 text-[#F5D07A]" };
+          ? { label: "LOST", cls: "bg-[#E8503A]/16 border-[#E8503A]/40 text-[#FCA5A5]" }
+          : { label: "DRAW", cls: "bg-[#F9B233]/16 border-[#F9B233]/40 text-[#F5D07A]" };
 
     return (
       <div className="w-full max-w-[1140px] mx-auto px-3 sm:px-6 space-y-4 pb-6">
         {/* Top Replay Header */}
-        <div className="flex items-center justify-between gap-2 rounded-2xl bg-[#191B1F] border border-white/[0.08] px-3 py-2.5 sm:px-4">
+        <div className="flex items-center justify-between gap-2 rounded-2xl bg-[#123A31] border border-white/[0.08] px-3 py-2.5 sm:px-4">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
               onClick={backToArchive}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#22252B] hover:bg-[#2C3039] border border-white/[0.08] text-xs font-semibold text-white cursor-pointer transition-colors shrink-0"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#1B4A3F] hover:bg-[#2C3039] border border-white/[0.08] text-xs font-semibold text-white cursor-pointer transition-colors shrink-0"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span className="sm:hidden">Back</span>
@@ -627,21 +627,21 @@ export function GameHistoryView({
             </button>
             <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
               <span
-                className={`px-2 py-0.5 rounded-md border text-[10px] font-black tracking-wider shrink-0 ${verdictMeta.cls}`}
+                className={`px-2 py-0.5 rounded-md border text-[11px] font-black tracking-wider shrink-0 ${verdictMeta.cls}`}
               >
                 {verdictMeta.label}
               </span>
-              <span className="text-xs font-semibold text-[#D1D5DB] truncate">
+              <span className="text-xs font-semibold text-[#E3E9D8] truncate">
                 {formatShortReason(selectedMatch.reason)} · {selectedMatch.timeControl}
               </span>
               {selectedMatch.personalDelta !== null && (
                 <span
-                  className={`hidden sm:inline font-mono text-[11px] font-bold shrink-0 ${
+                  className={`hidden sm:inline font-mono text-xs font-bold shrink-0 ${
                     selectedMatch.personalDelta > 0
-                      ? "text-[#4ADE80]"
+                      ? "text-[#7BE0AE]"
                       : selectedMatch.personalDelta < 0
                         ? "text-[#FCA5A5]"
-                        : "text-[#9096A2]"
+                        : "text-[#A9C2B4]"
                   }`}
                 >
                   {selectedMatch.personalDelta >= 0 ? "+" : ""}
@@ -655,7 +655,7 @@ export function GameHistoryView({
             <button
               type="button"
               onClick={() => setOrientation((prev) => (prev === "w" ? "b" : "w"))}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#22252B] hover:bg-[#2C3039] border border-white/[0.08] text-xs font-semibold text-[#D1D5DB] hover:text-white cursor-pointer transition-colors"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#1B4A3F] hover:bg-[#2C3039] border border-white/[0.08] text-xs font-semibold text-[#E3E9D8] hover:text-white cursor-pointer transition-colors"
               title="Flip board"
             >
               <RotateCw className="w-3.5 h-3.5" />
@@ -664,13 +664,13 @@ export function GameHistoryView({
             <button
               type="button"
               onClick={handleCopyPgn}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#22252B] hover:bg-[#2C3039] border border-white/[0.08] text-xs font-semibold text-[#D1D5DB] hover:text-white cursor-pointer transition-colors"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#1B4A3F] hover:bg-[#2C3039] border border-white/[0.08] text-xs font-semibold text-[#E3E9D8] hover:text-white cursor-pointer transition-colors"
               title="Copy PGN"
             >
               {copiedPgn ? (
                 <>
-                  <Check className="w-3.5 h-3.5 text-[#4ADE80]" />
-                  <span className="text-[#4ADE80]">Copied</span>
+                  <Check className="w-3.5 h-3.5 text-[#7BE0AE]" />
+                  <span className="text-[#7BE0AE]">Copied</span>
                 </>
               ) : (
                 <>
@@ -686,8 +686,8 @@ export function GameHistoryView({
                 onClick={() => setReportModalOpen(true)}
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${
                   reportedMatchIds[selectedMatch.id]
-                    ? "bg-[#22C55E]/12 border-[#22C55E]/30 text-[#4ADE80] cursor-default"
-                    : "bg-[#22252B] hover:bg-[#2E2022] border-white/[0.08] hover:border-[#EF4444]/40 text-[#9096A2] hover:text-[#FCA5A5] cursor-pointer"
+                    ? "bg-[#35B57C]/12 border-[#35B57C]/30 text-[#7BE0AE] cursor-default"
+                    : "bg-[#1B4A3F] hover:bg-[#2E2022] border-white/[0.08] hover:border-[#E8503A]/40 text-[#A9C2B4] hover:text-[#FCA5A5] cursor-pointer"
                 }`}
                 title="Report opponent"
               >
@@ -743,7 +743,7 @@ export function GameHistoryView({
 
             {/* Playback Controls Bar */}
             {reconstructed.hasFullReplay && (
-              <div className="mt-1 rounded-xl bg-[#191B1F] border border-white/[0.08] px-2 py-1.5 flex items-center justify-between gap-2">
+              <div className="mt-1 rounded-xl bg-[#123A31] border border-white/[0.08] px-2 py-1.5 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
@@ -753,7 +753,7 @@ export function GameHistoryView({
                     }}
                     disabled={viewPly === 0}
                     aria-label="First move"
-                    className="p-2 rounded-lg text-[#D1D5DB] hover:text-white hover:bg-white/[0.08] disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed transition-colors"
+                    className="p-2 rounded-lg text-[#E3E9D8] hover:text-white hover:bg-white/[0.08] disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed transition-colors"
                   >
                     <ChevronFirst className="w-4 h-4" />
                   </button>
@@ -765,7 +765,7 @@ export function GameHistoryView({
                     }}
                     disabled={viewPly === 0}
                     aria-label="Previous move"
-                    className="p-2 rounded-lg text-[#D1D5DB] hover:text-white hover:bg-white/[0.08] disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed transition-colors"
+                    className="p-2 rounded-lg text-[#E3E9D8] hover:text-white hover:bg-white/[0.08] disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed transition-colors"
                   >
                     <ChevronLeft className="w-4 h-4" />
                   </button>
@@ -780,7 +780,7 @@ export function GameHistoryView({
                       }
                     }}
                     aria-label={autoPlaying ? "Pause replay" : "Auto-play replay"}
-                    className="px-3 py-1.5 rounded-lg bg-[#22C55E]/16 hover:bg-[#22C55E]/25 border border-[#22C55E]/35 text-[#4ADE80] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                    className="px-3 py-1.5 rounded-lg bg-[#35B57C]/16 hover:bg-[#35B57C]/25 border border-[#35B57C]/35 text-[#7BE0AE] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                   >
                     {autoPlaying ? (
                       <>
@@ -802,7 +802,7 @@ export function GameHistoryView({
                     }}
                     disabled={viewPly >= totalPlies}
                     aria-label="Next move"
-                    className="p-2 rounded-lg text-[#D1D5DB] hover:text-white hover:bg-white/[0.08] disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed transition-colors"
+                    className="p-2 rounded-lg text-[#E3E9D8] hover:text-white hover:bg-white/[0.08] disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed transition-colors"
                   >
                     <ChevronRight className="w-4 h-4" />
                   </button>
@@ -814,12 +814,12 @@ export function GameHistoryView({
                     }}
                     disabled={viewPly >= totalPlies}
                     aria-label="Last move"
-                    className="p-2 rounded-lg text-[#D1D5DB] hover:text-white hover:bg-white/[0.08] disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed transition-colors"
+                    className="p-2 rounded-lg text-[#E3E9D8] hover:text-white hover:bg-white/[0.08] disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed transition-colors"
                   >
                     <ChevronLast className="w-4 h-4" />
                   </button>
                 </div>
-                <span className="font-mono text-[11px] font-semibold text-[#9096A2] pr-1.5 tabular-nums">
+                <span className="font-mono text-xs font-semibold text-[#A9C2B4] pr-1.5 tabular-nums">
                   {viewPly} / {totalPlies}
                 </span>
               </div>
@@ -830,7 +830,7 @@ export function GameHistoryView({
           <div className="flex flex-col gap-3">
             {reconstructed.hasFullReplay ? (
               reviewActive ? (
-                <div className="rounded-2xl bg-[#191B1F] border border-white/[0.08] p-4 flex flex-col gap-3">
+                <div className="rounded-2xl bg-[#123A31] border border-white/[0.08] p-4 flex flex-col gap-3">
                   <GameReviewPanel
                     loading={reviewLoading}
                     progress={reviewProgress}
@@ -860,10 +860,10 @@ export function GameHistoryView({
               ) : (
                 <>
                   {reconstructed.movesSan.length >= 4 && (
-                    <div className="rounded-2xl bg-gradient-to-br from-[#13291E] via-[#17211E] to-[#191B1F] border border-[#22C55E]/35 p-4 space-y-3 shadow-[0_12px_36px_rgba(0,0,0,0.35)]">
+                    <div className="rounded-2xl bg-gradient-to-br from-[#13291E] via-[#17211E] to-[#123A31] border border-[#35B57C]/35 p-4 space-y-3 shadow-[0_12px_36px_rgba(0,0,0,0.35)]">
                       <div className="flex items-start gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-[#22C55E]/15 border border-[#22C55E]/40 flex items-center justify-center shrink-0">
-                          <Microscope className="w-5 h-5 text-[#4ADE80]" />
+                        <div className="w-10 h-10 rounded-xl bg-[#35B57C]/15 border border-[#35B57C]/40 flex items-center justify-center shrink-0">
+                          <Microscope className="w-5 h-5 text-[#7BE0AE]" />
                         </div>
                         <div className="min-w-0">
                           <h3 className="font-display text-base font-bold text-white leading-tight">
@@ -877,7 +877,7 @@ export function GameHistoryView({
                       <button
                         type="button"
                         onClick={() => void handleStartAnalysis()}
-                        className="w-full py-2.5 px-4 rounded-xl font-bold text-sm text-[#041D11] bg-gradient-to-r from-[#4ADE80] via-[#34D399] to-[#22C55E] hover:brightness-110 active:scale-[0.99] transition-all flex items-center justify-center gap-2 cursor-pointer"
+                        className="w-full py-2.5 px-4 rounded-xl font-bold text-sm text-[#041D11] bg-gradient-to-r from-[#7BE0AE] via-[#34D399] to-[#35B57C] hover:brightness-110 active:scale-[0.99] transition-all flex items-center justify-center gap-2 cursor-pointer"
                       >
                         <Microscope className="w-4 h-4" />
                         <span>Analyse with Stockfish 19</span>
@@ -885,12 +885,12 @@ export function GameHistoryView({
                     </div>
                   )}
 
-                  <div className="rounded-2xl bg-[#191B1F] border border-white/[0.08] p-4 space-y-2.5">
+                  <div className="rounded-2xl bg-[#123A31] border border-white/[0.08] p-4 space-y-2.5">
                     <div className="flex items-center justify-between px-0.5">
-                      <h3 className="text-xs font-bold uppercase tracking-wider text-[#9096A2]">
+                      <h3 className="text-xs font-bold text-[#A9C2B4]">
                         Move List
                       </h3>
-                      <span className="font-mono text-[11px] text-[#6B7280]">
+                      <span className="font-mono text-xs text-[#8DAA9B]">
                         {Math.ceil(totalPlies / 2)} moves
                       </span>
                     </div>
@@ -906,14 +906,14 @@ export function GameHistoryView({
                 </>
               )
             ) : (
-              <div className="rounded-2xl bg-[#191B1F] border border-white/[0.08] p-5 space-y-3">
+              <div className="rounded-2xl bg-[#123A31] border border-white/[0.08] p-5 space-y-3">
                 <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-[#F5B731]/12 border border-[#F5B731]/30 flex items-center justify-center text-[#F5B731] shrink-0">
+                  <div className="w-9 h-9 rounded-xl bg-[#F9B233]/12 border border-[#F9B233]/30 flex items-center justify-center text-[#F9B233] shrink-0">
                     <History className="w-4.5 h-4.5" />
                   </div>
                   <div>
                     <h3 className="text-sm font-bold text-white">Legacy Match Snapshot</h3>
-                    <p className="text-[11px] text-[#9096A2]">Final position preserved</p>
+                    <p className="text-xs text-[#A9C2B4]">Final position preserved</p>
                   </div>
                 </div>
                 <p className="text-xs text-[#A1A8B6] leading-relaxed">
@@ -960,16 +960,16 @@ export function GameHistoryView({
   return (
     <div className="w-full max-w-[920px] mx-auto px-3 sm:px-6 space-y-4 pb-6">
       {/* Header Card */}
-      <div className="rounded-2xl bg-[#191B1F] border border-white/[0.08] p-4 sm:p-5 flex items-center justify-between gap-3">
+      <div className="rounded-2xl bg-[#123A31] border border-white/[0.08] p-4 sm:p-5 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-11 h-11 rounded-xl bg-[#22C55E]/14 border border-[#22C55E]/35 flex items-center justify-center text-[#4ADE80] shrink-0">
+          <div className="w-11 h-11 rounded-xl bg-[#35B57C]/14 border border-[#35B57C]/35 flex items-center justify-center text-[#7BE0AE] shrink-0">
             <History className="w-5 h-5" />
           </div>
           <div className="min-w-0">
             <h2 className="font-display text-lg sm:text-xl font-bold tracking-tight text-white leading-tight">
               My Games
             </h2>
-            <p className="text-xs text-[#9096A2] mt-0.5 leading-snug">
+            <p className="text-xs text-[#A9C2B4] mt-0.5 leading-snug">
               Watch & analyse your past matches with Stockfish 19
             </p>
           </div>
@@ -981,7 +981,7 @@ export function GameHistoryView({
             onClick={() => void fetchHistory({ offset: 0, append: false })}
             disabled={loading}
             aria-label="Refresh match history"
-            className="p-2 rounded-xl bg-[#22252B] hover:bg-[#2C3039] border border-white/[0.08] text-[#9096A2] hover:text-white transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+            className="p-2 rounded-xl bg-[#1B4A3F] hover:bg-[#2C3039] border border-white/[0.08] text-[#A9C2B4] hover:text-white transition-colors cursor-pointer disabled:opacity-50 shrink-0"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
           </button>
@@ -990,42 +990,42 @@ export function GameHistoryView({
 
       {/* Career Summary Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-        <div className="rounded-xl bg-[#191B1F] border border-white/[0.08] px-3.5 py-3">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-[#9096A2]">
+        <div className="rounded-xl bg-[#123A31] border border-white/[0.08] px-3.5 py-3">
+          <div className="text-[11px] font-bold text-[#A9C2B4]">
             Saved Matches
           </div>
           <div className="font-mono text-xl font-black text-white mt-0.5 tabular-nums">
             {summary.total}
           </div>
         </div>
-        <div className="rounded-xl bg-[#191B1F] border border-white/[0.08] px-3.5 py-3">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-[#9096A2]">
+        <div className="rounded-xl bg-[#123A31] border border-white/[0.08] px-3.5 py-3">
+          <div className="text-[11px] font-bold text-[#A9C2B4]">
             Win Rate
           </div>
-          <div className="font-mono text-xl font-black text-[#4ADE80] mt-0.5 tabular-nums">
+          <div className="font-mono text-xl font-black text-[#7BE0AE] mt-0.5 tabular-nums">
             {winRate}%
           </div>
         </div>
-        <div className="rounded-xl bg-[#191B1F] border border-white/[0.08] px-3.5 py-3">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-[#9096A2]">
+        <div className="rounded-xl bg-[#123A31] border border-white/[0.08] px-3.5 py-3">
+          <div className="text-[11px] font-bold text-[#A9C2B4]">
             W · L · D
           </div>
           <div className="font-mono text-base sm:text-lg font-black mt-1 tabular-nums flex items-center gap-1">
-            <span className="text-[#4ADE80]">{summary.wins}</span>
+            <span className="text-[#7BE0AE]">{summary.wins}</span>
             <span className="text-[#4B5563]">·</span>
             <span className="text-[#FCA5A5]">{summary.losses}</span>
             <span className="text-[#4B5563]">·</span>
             <span className="text-[#F5D07A]">{summary.draws}</span>
           </div>
         </div>
-        <div className="rounded-xl bg-[#191B1F] border border-white/[0.08] px-3.5 py-3">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-[#9096A2]">
+        <div className="rounded-xl bg-[#123A31] border border-white/[0.08] px-3.5 py-3">
+          <div className="text-[11px] font-bold text-[#A9C2B4]">
             Human / AI
           </div>
           <div className="font-mono text-base sm:text-lg font-black text-white mt-1 tabular-nums">
             {summary.humanGames}{" "}
             <span className="text-[#4B5563] text-sm">/</span>{" "}
-            <span className="text-[#9096A2]">{summary.aiGames}</span>
+            <span className="text-[#A9C2B4]">{summary.aiGames}</span>
           </div>
         </div>
       </div>
@@ -1049,8 +1049,8 @@ export function GameHistoryView({
                 onClick={() => setOutcomeFilter(f.id)}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
                   active
-                    ? "bg-[#22C55E]/15 border-[#22C55E]/40 text-[#4ADE80]"
-                    : "bg-[#191B1F] border-white/[0.08] text-[#9096A2] hover:text-white hover:bg-[#22252B]"
+                    ? "bg-[#35B57C]/15 border-[#35B57C]/40 text-[#7BE0AE]"
+                    : "bg-[#123A31] border-white/[0.08] text-[#A9C2B4] hover:text-white hover:bg-[#1B4A3F]"
                 }`}
               >
                 {f.label}
@@ -1059,7 +1059,7 @@ export function GameHistoryView({
           })}
         </div>
 
-        <div className="inline-flex rounded-lg bg-[#191B1F] border border-white/[0.08] p-0.5">
+        <div className="inline-flex rounded-lg bg-[#123A31] border border-white/[0.08] p-0.5">
           {(
             [
               { id: "all", label: "All" },
@@ -1073,10 +1073,10 @@ export function GameHistoryView({
                 key={m.id}
                 type="button"
                 onClick={() => setModeFilter(m.id)}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
                   active
-                    ? "bg-[#22252B] text-white shadow-sm"
-                    : "text-[#9096A2] hover:text-white"
+                    ? "bg-[#1B4A3F] text-white shadow-sm"
+                    : "text-[#A9C2B4] hover:text-white"
                 }`}
               >
                 {m.label}
@@ -1088,7 +1088,7 @@ export function GameHistoryView({
 
       {/* Match List */}
       {error ? (
-        <div className="rounded-2xl bg-[#191B1F] border border-[#EF4444]/35 p-6 text-center space-y-2">
+        <div className="rounded-2xl bg-[#123A31] border border-[#E8503A]/35 p-6 text-center space-y-2">
           <p className="text-sm font-semibold text-[#FCA5A5]">{error}</p>
           <button
             type="button"
@@ -1103,20 +1103,20 @@ export function GameHistoryView({
           {[0, 1, 2, 3].map((i) => (
             <div
               key={i}
-              className="h-[74px] rounded-xl bg-[#191B1F] border border-white/[0.06] animate-pulse"
+              className="h-[74px] rounded-xl bg-[#123A31] border border-white/[0.06] animate-pulse"
             />
           ))}
         </div>
       ) : visibleMatches.length === 0 ? (
-        <div className="rounded-2xl bg-[#191B1F] border border-white/[0.08] px-5 py-10 text-center space-y-3">
-          <div className="w-12 h-12 rounded-2xl bg-[#22C55E]/12 border border-[#22C55E]/25 flex items-center justify-center text-[#4ADE80] mx-auto">
+        <div className="rounded-2xl bg-[#123A31] border border-white/[0.08] px-5 py-10 text-center space-y-3">
+          <div className="w-12 h-12 rounded-2xl bg-[#35B57C]/12 border border-[#35B57C]/25 flex items-center justify-center text-[#7BE0AE] mx-auto">
             <Swords className="w-5 h-5" />
           </div>
           <div>
             <h3 className="text-base font-bold text-white">
               {summary.total === 0 ? "No saved games yet" : "No matches match this filter"}
             </h3>
-            <p className="text-xs text-[#9096A2] mt-1 max-w-[300px] mx-auto">
+            <p className="text-xs text-[#A9C2B4] mt-1 max-w-[300px] mx-auto">
               {summary.total === 0
                 ? "Play your next game and it will appear here automatically with full replay and Stockfish 19 analysis."
                 : "Try switching the result or opponent filter above."}
@@ -1141,26 +1141,26 @@ export function GameHistoryView({
             const verdict =
               m.outcome === "win"
                 ? {
-                    bar: "bg-[#22C55E]",
-                    badge: "bg-[#22C55E]/15 border-[#22C55E]/35 text-[#4ADE80]",
+                    bar: "bg-[#35B57C]",
+                    badge: "bg-[#35B57C]/15 border-[#35B57C]/35 text-[#7BE0AE]",
                     label: "WIN",
                   }
                 : m.outcome === "loss"
                   ? {
-                      bar: "bg-[#EF4444]",
-                      badge: "bg-[#EF4444]/15 border-[#EF4444]/35 text-[#FCA5A5]",
+                      bar: "bg-[#E8503A]",
+                      badge: "bg-[#E8503A]/15 border-[#E8503A]/35 text-[#FCA5A5]",
                       label: "LOSS",
                     }
                   : {
-                      bar: "bg-[#F5B731]",
-                      badge: "bg-[#F5B731]/15 border-[#F5B731]/35 text-[#F5D07A]",
+                      bar: "bg-[#F9B233]",
+                      badge: "bg-[#F9B233]/15 border-[#F9B233]/35 text-[#F5D07A]",
                       label: "DRAW",
                     };
 
             return (
               <div
                 key={m.id}
-                className="group relative rounded-xl bg-[#191B1F] hover:bg-[#1E2127] border border-white/[0.08] hover:border-white/[0.16] transition-all overflow-hidden flex items-stretch"
+                className="group relative rounded-xl bg-[#123A31] hover:bg-[#123A31] border border-white/[0.08] hover:border-white/[0.16] transition-all overflow-hidden flex items-stretch"
               >
                 {/* Left outcome stripe */}
                 <div className={`w-1 shrink-0 ${verdict.bar}`} />
@@ -1169,7 +1169,7 @@ export function GameHistoryView({
                   <div className="flex items-center gap-2.5 min-w-0">
                     {/* Result pill */}
                     <span
-                      className={`w-[46px] text-center py-1 rounded-md border font-mono text-[10px] font-black tracking-wider shrink-0 ${verdict.badge}`}
+                      className={`w-[46px] text-center py-1 rounded-md border font-mono text-[11px] font-black tracking-wider shrink-0 ${verdict.badge}`}
                     >
                       {verdict.label}
                     </span>
@@ -1180,7 +1180,7 @@ export function GameHistoryView({
                         <span
                           className={`w-2.5 h-2.5 rounded-full border shrink-0 ${
                             m.playerColor === "w"
-                              ? "bg-[#EEEED2] border-[#111215]/40"
+                              ? "bg-[#EEEED2] border-[#0C2A24]/40"
                               : "bg-[#1A1C20] border-white/45"
                           }`}
                           title={m.playerColor === "w" ? "Played as White" : "Played as Black"}
@@ -1188,23 +1188,23 @@ export function GameHistoryView({
                         <span className="font-bold text-sm text-white truncate max-w-[140px] sm:max-w-[200px]">
                           {m.opponentName}
                         </span>
-                        <span className="font-mono text-[11px] text-[#9096A2] shrink-0">
+                        <span className="font-mono text-xs text-[#A9C2B4] shrink-0">
                           ({m.opponentElo})
                         </span>
                         {isOppAI ? (
-                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#22C55E]/12 border border-[#22C55E]/25 text-[#4ADE80] text-[9.5px] font-bold shrink-0">
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#35B57C]/12 border border-[#35B57C]/25 text-[#7BE0AE] text-[9.5px] font-bold shrink-0">
                             <Bot className="w-2.5 h-2.5" />
                             AI
                           </span>
                         ) : (
-                          <span className="px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/[0.08] text-[#D1D5DB] text-[9.5px] font-semibold shrink-0">
+                          <span className="px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/[0.08] text-[#E3E9D8] text-[9.5px] font-semibold shrink-0">
                             {oZilla?.name}
                           </span>
                         )}
                       </div>
 
-                      <div className="mt-1 flex items-center gap-1.5 text-[11px] text-[#8B93A3] flex-wrap">
-                        <span className="font-mono font-semibold text-[#D1D5DB]">
+                      <div className="mt-1 flex items-center gap-1.5 text-xs text-[#8B93A3] flex-wrap">
+                        <span className="font-mono font-semibold text-[#E3E9D8]">
                           {m.timeControl}
                         </span>
                         <span>·</span>
@@ -1225,10 +1225,10 @@ export function GameHistoryView({
                       <span
                         className={`font-mono text-xs font-bold tabular-nums px-2 py-0.5 rounded ${
                           m.personalDelta > 0
-                            ? "bg-[#22C55E]/12 text-[#4ADE80]"
+                            ? "bg-[#35B57C]/12 text-[#7BE0AE]"
                             : m.personalDelta < 0
-                              ? "bg-[#EF4444]/12 text-[#FCA5A5]"
-                              : "bg-white/[0.05] text-[#9096A2]"
+                              ? "bg-[#E8503A]/12 text-[#FCA5A5]"
+                              : "bg-white/[0.05] text-[#A9C2B4]"
                         }`}
                       >
                         {m.personalDelta >= 0 ? "+" : ""}
@@ -1243,8 +1243,8 @@ export function GameHistoryView({
                       onClick={() => openMatch(m)}
                       className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer shrink-0 ${
                         m.hasReplay
-                          ? "bg-[#22C55E]/14 hover:bg-[#22C55E]/24 border-[#22C55E]/35 text-[#4ADE80]"
-                          : "bg-[#22252B] hover:bg-[#2C3039] border-white/[0.1] text-[#D1D5DB]"
+                          ? "bg-[#35B57C]/14 hover:bg-[#35B57C]/24 border-[#35B57C]/35 text-[#7BE0AE]"
+                          : "bg-[#1B4A3F] hover:bg-[#2C3039] border-white/[0.1] text-[#E3E9D8]"
                       }`}
                     >
                       {m.hasReplay ? (

@@ -206,7 +206,7 @@ export function BannedAppealModal({
           type="button"
           onClick={onClose}
           aria-label="Close restriction notice"
-          className="absolute top-3.5 right-3.5 z-10 p-1.5 rounded-lg text-[#94A0AD] hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer"
+          className="absolute top-3.5 right-3.5 z-10 p-1.5 rounded-lg text-[#A9C2B4] hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer"
         >
           <X className="w-4.5 h-4.5" />
         </button>
@@ -217,7 +217,7 @@ export function BannedAppealModal({
             <ShieldAlert className="w-7 h-7 text-[#FCA5A5]" />
           </div>
 
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#3A1919] border border-[#F87171]/40 text-[#FCA5A5] text-[10px] font-bold uppercase tracking-[0.12em]">
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#3A1919] border border-[#F87171]/40 text-[#FCA5A5] text-[11px] font-bold">
             <span>Fair Play Restriction</span>
           </div>
 
@@ -232,7 +232,7 @@ export function BannedAppealModal({
             Your account is currently suspended from playing Dabaru matches due to a Fair Play review.
             If you believe this is a mistake, message our admin directly to verify and get unbanned.
           </p>
-          <p className="font-bangla text-[11.5px] text-[#FCD34D]/90 leading-relaxed max-w-[380px] mx-auto">
+          <p className="font-bangla text-xs text-[#FCD34D]/90 leading-relaxed max-w-[380px] mx-auto">
             ভুলবশত ব্যান হয়ে থাকলে যাচাইয়ের জন্য নিচে WhatsApp বা Messenger-এ অ্যাডমিনের সাথে যোগাযোগ করুন।
           </p>
         </div>
@@ -245,12 +245,12 @@ export function BannedAppealModal({
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-sm font-bold text-white truncate">{nickname}</span>
-                  <span className="px-1.5 py-0.5 rounded bg-white/[0.07] border border-white/10 text-[10px] font-semibold text-[#C8D0DA]">
+                  <span className="px-1.5 py-0.5 rounded bg-white/[0.07] border border-white/10 text-[11px] font-semibold text-[#C8D0DA]">
                     {isRegistered ? "Account" : "Guest"}
                   </span>
                 </div>
-                <div className="text-[11px] text-[#94A0AD] mt-0.5">
-                  <span className="text-[#F5B731] font-semibold">{district.name}</span>
+                <div className="text-xs text-[#A9C2B4] mt-0.5">
+                  <span className="text-[#F9B233] font-semibold">{district.name}</span>
                   {" · "}
                   <span className="font-mono">{personalElo} ELO</span>
                   {formattedDate ? ` · ${formattedDate} BST` : ""}
@@ -260,7 +260,7 @@ export function BannedAppealModal({
               <button
                 type="button"
                 onClick={() => void copyAppeal("copy")}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#1D222B] hover:bg-[#252C37] border border-white/10 text-[10.5px] font-mono font-bold text-[#FCD34D] cursor-pointer transition-colors shrink-0"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#1D222B] hover:bg-[#252C37] border border-white/10 text-[11px] font-mono font-bold text-[#FCD34D] cursor-pointer transition-colors shrink-0"
                 title="Copy full appeal message"
               >
                 {copied ? (
@@ -276,7 +276,7 @@ export function BannedAppealModal({
             </div>
 
             {banReason && (
-              <div className="rounded-lg bg-[#2A1818]/70 border border-[#F87171]/25 px-3 py-2 text-[11.5px] text-[#FECACA] leading-snug">
+              <div className="rounded-lg bg-[#2A1818]/70 border border-[#F87171]/25 px-3 py-2 text-xs text-[#FECACA] leading-snug">
                 <span className="font-bold text-[#FCA5A5]">Reason: </span>
                 {banReason}
               </div>
@@ -310,13 +310,13 @@ export function BannedAppealModal({
           </div>
 
           {messengerCopied && (
-            <div className="rounded-lg bg-[#163226] border border-[#5EE89A]/35 px-3 py-2 text-[11px] text-[#86EFAC] text-center font-medium">
+            <div className="rounded-lg bg-[#163226] border border-[#5EE89A]/35 px-3 py-2 text-xs text-[#86EFAC] text-center font-medium">
               Appeal details copied! Paste them in the Messenger chat so the admin can verify you quickly.
             </div>
           )}
 
           {/* Verification Guide */}
-          <div className="rounded-xl bg-white/[0.03] border border-white/[0.08] px-3.5 py-2.5 text-[11px] text-[#9AA6B4] leading-relaxed space-y-1">
+          <div className="rounded-xl bg-white/[0.03] border border-white/[0.08] px-3.5 py-2.5 text-xs text-[#9AA6B4] leading-relaxed space-y-1">
             <div className="font-bold text-[#E2E8F0]">How to get unbanned quickly:</div>
             <p>
               Include your Appeal Ref (<span className="font-mono text-[#FCD34D]">{safeRef}</span>).
@@ -327,7 +327,7 @@ export function BannedAppealModal({
 
           {/* Recheck Status Feedback */}
           {stillBannedMsg && (
-            <div className="text-[11px] text-[#FCA5A5] text-center">{stillBannedMsg}</div>
+            <div className="text-xs text-[#FCA5A5] text-center">{stillBannedMsg}</div>
           )}
 
           {/* Footer Buttons */}

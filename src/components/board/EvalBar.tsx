@@ -39,20 +39,20 @@ export function EvalBar({
     >
       {/* White advantage fill */}
       <div
-        className={`absolute inset-x-0 bg-[#F5F6F8] transition-[height] duration-300 ease-out ${
+        className={`absolute inset-x-0 bg-[#FBF3DF] transition-[height] duration-300 ease-out ${
           whiteAtBottom ? "bottom-0" : "top-0"
         }`}
         style={{ height: `${whiteHeightPct}%` }}
       />
 
       {/* Midpoint hairline */}
-      <div className="absolute inset-x-0 top-1/2 -translate-y-px h-[1.5px] bg-[#22C55E]/40 pointer-events-none" />
+      <div className="absolute inset-x-0 top-1/2 -translate-y-px h-[1.5px] bg-[#35B57C]/40 pointer-events-none" />
 
       {/* Score label pinned inside the winning side's end */}
       <span
         className={`absolute inset-x-0 text-center font-mono text-[8.5px] sm:text-[9.5px] font-bold leading-none tabular-nums px-[1px] pointer-events-none ${
           labelAtBottom ? "bottom-1.5" : "top-1.5"
-        } ${whiteAdvantage ? "text-[#111215]" : "text-[#F5F6F8]"}`}
+        } ${whiteAdvantage ? "text-[#0C2A24]" : "text-[#FBF3DF]"}`}
       >
         {label}
       </span>

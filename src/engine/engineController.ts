@@ -12,14 +12,34 @@ function getBeginnerMoveProbability(targetElo: number): number {
   return 0;
 }
 
+const PIECE_WORTH: Record<string, number> = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
+
+/** True when the move leaves the moved rook or queen where it can simply be taken for profit. */
+function hangsMajorPiece(chess: Chess, m: Move): boolean {
+  const piece = m.promotion ?? m.piece;
+  if (piece !== "q" && piece !== "r") return false;
+  if (m.captured && PIECE_WORTH[m.captured] >= PIECE_WORTH[piece]) return false;
+  chess.move(m.san);
+  const replies = chess.moves({ verbose: true }).filter((r) => r.to === m.to);
+  const defended = chess.attackers(m.to, m.color).length > 0;
+  chess.undo();
+  return replies.some((r) => !defended || PIECE_WORTH[r.piece] < PIECE_WORTH[piece]);
+}
+
 function pickBeginnerHumanMove(
+  chess: Chess,
   legal: Move[],
   targetElo: number
 ): { from: string; to: string; promotion?: string } | null {
   if (legal.length === 0) return null;
 
   // Avoid random under-promotions unless an under-promotion delivers mate-in-1
-  const sensible = legal.filter((m) => !m.promotion || m.promotion === "q" || m.san.includes("#"));
+  let sensible = legal.filter((m) => !m.promotion || m.promotion === "q" || m.san.includes("#"));
+  // Beginners do blunder, but they rarely put a queen or rook where it is simply free
+  if (Math.random() < 0.8) {
+    const safe = sensible.filter((m) => !hangsMajorPiece(chess, m));
+    if (safe.length > 0) sensible = safe;
+  }
   const candidateLegal = sensible.length > 0 ? sensible : legal;
 
   // Chance to spot mate-in-1 scales with rating (~45% at 350, higher as ladder climbs)
@@ -189,7 +209,7 @@ class EngineController {
       // so a 350 bot genuinely plays like a 350 beginner rather than a Stockfish engine.
       const beginnerProb = getBeginnerMoveProbability(targetElo);
       if (beginnerProb > 0 && Math.random() < beginnerProb) {
-        const bm = pickBeginnerHumanMove(legal, targetElo);
+        const bm = pickBeginnerHumanMove(chess, legal, targetElo);
         if (bm) {
           chosen = bm;
           engineUsed = "fallback";

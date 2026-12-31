@@ -27,7 +27,11 @@ async function handlePost(req: NextRequest) {
   }
 
   try {
-    const body = (await req.json()) as {
+    const parsed: unknown = await req.json().catch(() => null);
+    if (!parsed || typeof parsed !== "object") {
+      return NextResponse.json({ ok: false, error: "Invalid JSON payload." }, { status: 400 });
+    }
+    const body = parsed as {
       username?: string;
       password?: string;
       email?: string;

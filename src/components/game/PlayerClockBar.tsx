@@ -38,12 +38,12 @@ const LiveClockDisplay = React.memo(function LiveClockDisplay({
     <div
       className={`shrink-0 min-w-[92px] sm:min-w-[106px] px-3 py-1.5 rounded-lg font-mono font-bold text-xl sm:text-2xl tabular-nums leading-none flex items-center justify-end gap-1.5 transition-colors ${
         isLowTime && isActiveTurn
-          ? "bg-[#EF4444] text-white clock-danger"
+          ? "bg-[#E8503A] text-white clock-danger"
           : isActiveTurn
-            ? "bg-white text-[#111215] shadow-[0_2px_12px_rgba(0,0,0,0.35)]"
+            ? "bg-white text-[#0C2A24] shadow-[0_2px_12px_rgba(0,0,0,0.35)]"
             : isLowTime
-              ? "bg-[#EF4444]/20 text-[#FCA5A5] border border-[#EF4444]/30"
-              : "bg-[#191B1F] text-[#9096A2] border border-white/[0.08]"
+              ? "bg-[#E8503A]/20 text-[#FCA5A5] border border-[#E8503A]/30"
+              : "bg-[#123A31] text-[#A9C2B4] border border-white/[0.08]"
       }`}
       aria-label={`${nickname} clock ${formatted}`}
     >
@@ -116,7 +116,7 @@ export const PlayerClockBar = React.memo(function PlayerClockBar({
             position === "top" ? "top-full mt-1" : "bottom-full mb-1"
           }`}
         >
-          <div className="font-bangla px-3 py-1.5 rounded-full bg-white text-[#111215] text-xs font-extrabold shadow-[0_6px_18px_rgba(0,0,0,0.45)] border-2 border-[#22C55E] whitespace-nowrap">
+          <div className="font-bangla px-3 py-1.5 rounded-full bg-white text-[#0C2A24] text-xs font-extrabold shadow-[0_6px_18px_rgba(0,0,0,0.45)] border-2 border-[#35B57C] whitespace-nowrap">
             {reaction.chip.label}
           </div>
         </div>
@@ -126,17 +126,17 @@ export const PlayerClockBar = React.memo(function PlayerClockBar({
       <div className="flex items-center gap-2 min-w-0 flex-1">
         {/* Square avatar with Zilla badge (or neutral AI Bot icon) */}
         <div
-          className={`relative shrink-0 w-9 h-9 rounded-lg flex items-center justify-center font-extrabold text-[11px] tracking-tight border ${
+          className={`relative shrink-0 w-9 h-9 rounded-lg flex items-center justify-center font-extrabold text-xs tracking-tight border ${
             position === "bottom"
-              ? "bg-[#F5B731]/14 border-[#F5B731]/35 text-[#F5B731]"
+              ? "bg-[#F9B233]/14 border-[#F9B233]/35 text-[#F9B233]"
               : isAI
-                ? "bg-[#22252B] border-white/[0.08] text-[#22C55E]"
-                : "bg-[#22252B] border-white/[0.08] text-[#E5E7EB]"
+                ? "bg-[#1B4A3F] border-white/[0.08] text-[#35B57C]"
+                : "bg-[#1B4A3F] border-white/[0.08] text-[#E3E9D8]"
           }`}
           title={isAI ? "AI Opponent (no human available)" : zillaName}
         >
           {isAI ? (
-            <Bot className="w-4 h-4 text-[#22C55E]" />
+            <Bot className="w-4 h-4 text-[#35B57C]" />
           ) : (
             <span>{zillaCode}</span>
           )}
@@ -147,31 +147,31 @@ export const PlayerClockBar = React.memo(function PlayerClockBar({
             <span className="font-bold text-sm text-white truncate leading-tight">
               {nickname}
             </span>
-            <span className="font-mono text-xs text-[#9096A2] shrink-0">
+            <span className="font-mono text-xs text-[#A9C2B4] shrink-0">
               ({elo})
             </span>
             {streak >= 2 && (
               <span
-                className="inline-flex items-center gap-0.5 px-1 py-0 rounded bg-[#F5B731]/15 text-[#F5B731] text-[10px] font-bold shrink-0"
+                className="inline-flex items-center gap-0.5 px-1 py-0 rounded bg-[#F9B233]/15 text-[#F9B233] text-[11px] font-bold shrink-0"
                 title={`${streak}-game win streak`}
               >
-                <Flame className="w-2.5 h-2.5 fill-[#F5B731]" />
+                <Flame className="w-2.5 h-2.5 fill-[#F9B233]" />
                 {streak}
               </span>
             )}
           </div>
 
           <div className="flex items-center gap-1.5 h-[18px] overflow-hidden mt-0.5">
-            <span className="text-[10px] font-semibold text-[#9096A2] truncate">
+            <span className="text-[11px] font-semibold text-[#A9C2B4] truncate">
               {zillaName}
             </span>
 
             {isThinking && (
-              <span className="inline-flex items-center gap-1 text-[10px] text-[#22C55E] font-semibold">
+              <span className="inline-flex items-center gap-1 text-[11px] text-[#35B57C] font-semibold">
                 <span className="flex gap-0.5">
-                  <span className="w-1 h-1 rounded-full bg-[#22C55E] animate-bounce [animation-delay:-0.2s]" />
-                  <span className="w-1 h-1 rounded-full bg-[#22C55E] animate-bounce [animation-delay:-0.1s]" />
-                  <span className="w-1 h-1 rounded-full bg-[#22C55E] animate-bounce" />
+                  <span className="w-1 h-1 rounded-full bg-[#35B57C] animate-bounce [animation-delay:-0.2s]" />
+                  <span className="w-1 h-1 rounded-full bg-[#35B57C] animate-bounce [animation-delay:-0.1s]" />
+                  <span className="w-1 h-1 rounded-full bg-[#35B57C] animate-bounce" />
                 </span>
               </span>
             )}
@@ -187,7 +187,7 @@ export const PlayerClockBar = React.memo(function PlayerClockBar({
               </div>
             )}
             {materialAdvantage > 0 && (
-              <span className="font-mono text-[10px] font-bold text-[#D1D5DB] bg-[#22252B] px-1 rounded leading-tight">
+              <span className="font-mono text-[11px] font-bold text-[#E3E9D8] bg-[#1B4A3F] px-1 rounded leading-tight">
                 +{materialAdvantage}
               </span>
             )}

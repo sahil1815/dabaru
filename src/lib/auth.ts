@@ -23,21 +23,39 @@ export const VALID_GUEST_ID_RE = /^[a-zA-Z0-9_-]{6,64}$/;
 
 const GUEST_COOKIE_TTL_SEC = 365 * 86400;
 
-function getGuestSigningSecret(): string {
-  return (
-    process.env.GUEST_SESSION_SECRET ||
-    process.env.ADMIN_PASSWORD ||
-    process.env.DATABASE_URL ||
-    "dabaru-dev-guest-secret"
-  );
+let cachedGuestSecret: string | Buffer | null = null;
+
+// Without GUEST_SESSION_SECRET, derive a key slowly (scrypt) from the server's own secrets, so a
+// guest cookie can no longer be used to guess ADMIN_PASSWORD offline.
+function getGuestSigningSecret(): string | Buffer {
+  if (cachedGuestSecret) return cachedGuestSecret;
+  const serverSecrets = [
+    process.env.DATABASE_URL,
+    process.env.DB_PASSWORD,
+    process.env.ADMIN_PASSWORD,
+  ].filter(Boolean);
+  if (process.env.GUEST_SESSION_SECRET) {
+    cachedGuestSecret = process.env.GUEST_SESSION_SECRET;
+  } else if (serverSecrets.length > 0) {
+    cachedGuestSecret = crypto.scryptSync(serverSecrets.join("\n"), "dabaru-guest-cookie-v2", 32);
+  } else {
+    cachedGuestSecret = crypto.randomBytes(32);
+  }
+  return cachedGuestSecret;
+}
+
+// Cookies issued before the change above. Still accepted so nobody loses their guest account;
+// /api/state re-signs them. Safe to delete about a year after deploying.
+function getLegacyGuestSecret(): string | null {
+  return process.env.ADMIN_PASSWORD || process.env.DATABASE_URL || null;
+}
+
+function guestSignature(playerId: string, secret: string | Buffer): Buffer {
+  return crypto.createHmac("sha256", secret).update(playerId).digest();
 }
 
 function signGuestId(playerId: string): string {
-  const hmacHex = crypto
-    .createHmac("sha256", getGuestSigningSecret())
-    .update(playerId)
-    .digest("hex");
-  return `${playerId}.${hmacHex}`;
+  return `${playerId}.${guestSignature(playerId, getGuestSigningSecret()).toString("hex")}`;
 }
 
 function verifyGuestToken(token: string | undefined | null): string | null {
@@ -49,15 +67,15 @@ function verifyGuestToken(token: string | undefined | null): string | null {
   if (!VALID_GUEST_ID_RE.test(playerId) || !/^[0-9a-f]{64}$/i.test(sigHex)) {
     return null;
   }
-  const expectedHex = crypto
-    .createHmac("sha256", getGuestSigningSecret())
-    .update(playerId)
-    .digest("hex");
   const sigBuf = Buffer.from(sigHex, "hex");
-  const expectedBuf = Buffer.from(expectedHex, "hex");
-  if (sigBuf.length !== expectedBuf.length) return null;
-  if (!crypto.timingSafeEqual(sigBuf, expectedBuf)) return null;
-  return playerId;
+  if (crypto.timingSafeEqual(sigBuf, guestSignature(playerId, getGuestSigningSecret()))) {
+    return playerId;
+  }
+  const legacySecret = getLegacyGuestSecret();
+  if (legacySecret && crypto.timingSafeEqual(sigBuf, guestSignature(playerId, legacySecret))) {
+    return playerId;
+  }
+  return null;
 }
 
 export function toPublicPlayerId(playerId: string): string {

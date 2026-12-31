@@ -268,10 +268,10 @@ function AnalyzerPlayerBar({
     <div className="flex items-center justify-between gap-2.5 py-2 px-1">
       <div className="flex items-center gap-2 min-w-0">
         <div
-          className={`shrink-0 w-8 h-8 rounded-lg flex items-center justify-center font-extrabold text-[10px] border ${
+          className={`shrink-0 w-8 h-8 rounded-lg flex items-center justify-center font-extrabold text-[11px] border ${
             color === "w"
               ? "bg-[#EEEED2]/15 border-[#EEEED2]/35 text-[#EEEED2]"
-              : "bg-[#22252B] border-white/[0.14] text-[#D1D5DB]"
+              : "bg-[#1B4A3F] border-white/[0.14] text-[#E3E9D8]"
           }`}
         >
           {color === "w" ? "W" : "B"}
@@ -279,10 +279,10 @@ function AnalyzerPlayerBar({
         <div className="min-w-0">
           <div className="flex items-center gap-1.5 min-w-0">
             <span className="font-bold text-sm text-white truncate">{name}</span>
-            <span className="font-mono text-xs text-[#9096A2] shrink-0">({elo})</span>
+            <span className="font-mono text-xs text-[#A9C2B4] shrink-0">({elo})</span>
           </div>
           <div className="flex items-center gap-1.5 h-[18px] overflow-hidden mt-0.5">
-            <span className="text-[10.5px] font-medium text-[#9096A2]">
+            <span className="text-[11px] font-medium text-[#A9C2B4]">
               {color === "w" ? "White" : "Black"}
             </span>
             {capturedPieces.length > 0 && (
@@ -295,7 +295,7 @@ function AnalyzerPlayerBar({
               </div>
             )}
             {materialAdvantage > 0 && (
-              <span className="font-mono text-[10px] font-bold text-[#D1D5DB] bg-[#22252B] px-1 rounded leading-tight">
+              <span className="font-mono text-[11px] font-bold text-[#E3E9D8] bg-[#1B4A3F] px-1 rounded leading-tight">
                 +{materialAdvantage}
               </span>
             )}
@@ -684,22 +684,25 @@ export function PgnAnalyzerClient() {
   };
 
   return (
-    <div className="min-h-dvh flex flex-col bg-[#111215] text-[#F5F6F8]">
+    <div className="min-h-dvh flex flex-col bg-[#0C2A24] text-[#FBF3DF]">
       {/* Top Header */}
-      <header className="sticky top-0 z-40 h-14 px-3 sm:px-6 flex items-center justify-between gap-2 bg-[#111215]/92 backdrop-blur-md border-b border-white/[0.08]">
+      <header className="sticky top-0 z-40 h-14 px-3 sm:px-6 flex items-center justify-between gap-2 bg-[#0C2A24]/92 border-b border-white/[0.08]">
         <div className="flex items-center gap-3 min-w-0">
           <Link href="/" className="flex items-center gap-2 min-w-0 shrink-0">
-            <div className="w-7 h-7 rounded-lg bg-[#22C55E] text-[#062010] flex items-center justify-center shrink-0">
-              <Swords className="w-4 h-4" />
-            </div>
-            <span className="font-display font-bold text-base sm:text-lg tracking-wide text-white">
+            <span
+              aria-hidden="true"
+              className="w-8 h-8 rounded-md bg-[#E8503A] text-white font-bangla font-extrabold text-lg leading-none flex items-center justify-center shrink-0 pt-1"
+            >
+              দা
+            </span>
+            <span className="font-extrabold text-xl text-white">
               Dabaru
             </span>
-            <span className="hidden sm:inline font-bangla text-xs font-medium text-[#9096A2]">
+            <span className="hidden sm:inline font-bangla text-xs font-medium text-[#A9C2B4]">
               দাবারু
             </span>
           </Link>
-          <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#22C55E]/12 border border-[#22C55E]/30 text-[#4ADE80] text-[11px] font-bold">
+          <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#35B57C]/12 border border-[#35B57C]/30 text-[#7BE0AE] text-xs font-bold">
             <Microscope className="w-3 h-3" />
             Free SF19 Analyzer
           </span>
@@ -708,7 +711,7 @@ export function PgnAnalyzerClient() {
         <div className="flex items-center gap-2 shrink-0">
           {/* Quick Board Theme Swatches */}
           <div
-            className="hidden sm:flex items-center gap-1 px-1.5 py-1 rounded-full bg-[#191B1F] border border-white/[0.08]"
+            className="hidden sm:flex items-center gap-1 px-1.5 py-1 rounded-full bg-[#123A31] border border-white/[0.08]"
             aria-label="Board theme"
           >
             {BOARD_THEME_IDS.map((id) => {
@@ -724,7 +727,7 @@ export function PgnAnalyzerClient() {
                   onClick={() => setBoardTheme(id)}
                   className={`w-5 h-5 rounded-full overflow-hidden grid grid-cols-2 grid-rows-2 border transition-transform cursor-pointer ${
                     active
-                      ? "border-[#22C55E] scale-110 ring-1 ring-[#22C55E]/50"
+                      ? "border-[#35B57C] scale-110 ring-1 ring-[#35B57C]/50"
                       : "border-white/15 opacity-75 hover:opacity-100"
                   }`}
                 >
@@ -754,7 +757,7 @@ export function PgnAnalyzerClient() {
             <h1 className="text-lg sm:text-2xl font-bold text-white leading-tight">
               Free Chess Game Analyzer
             </h1>
-            <p className="text-xs sm:text-sm text-[#9096A2] mt-0.5">
+            <p className="text-xs sm:text-sm text-[#A9C2B4] mt-0.5">
               Unlimited local Stockfish 19 review — Accuracy, Game Rating &amp; Best Moves.
             </p>
           </div>
@@ -763,7 +766,7 @@ export function PgnAnalyzerClient() {
               <button
                 type="button"
                 onClick={handleResetToImport}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#191B1F] hover:bg-[#22252B] border border-white/[0.08] text-xs font-semibold text-[#D1D5DB] hover:text-white cursor-pointer transition-colors"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#123A31] hover:bg-[#1B4A3F] border border-white/[0.08] text-xs font-semibold text-[#E3E9D8] hover:text-white cursor-pointer transition-colors"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 Import Another Game
@@ -771,11 +774,11 @@ export function PgnAnalyzerClient() {
               <button
                 type="button"
                 onClick={handleCopyPgn}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#191B1F] hover:bg-[#22252B] border border-white/[0.08] text-xs font-semibold text-[#D1D5DB] hover:text-white cursor-pointer transition-colors"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#123A31] hover:bg-[#1B4A3F] border border-white/[0.08] text-xs font-semibold text-[#E3E9D8] hover:text-white cursor-pointer transition-colors"
                 title="Copy PGN"
               >
                 {copiedPgn ? (
-                  <Check className="w-3.5 h-3.5 text-[#4ADE80]" />
+                  <Check className="w-3.5 h-3.5 text-[#7BE0AE]" />
                 ) : (
                   <Copy className="w-3.5 h-3.5" />
                 )}
@@ -820,7 +823,7 @@ export function PgnAnalyzerClient() {
 
             {/* Playback Bar */}
             {game && (
-              <div className="mt-1 rounded-xl bg-[#191B1F] border border-white/[0.08] px-2 py-1.5 flex items-center justify-between gap-2">
+              <div className="mt-1 rounded-xl bg-[#123A31] border border-white/[0.08] px-2 py-1.5 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
@@ -830,7 +833,7 @@ export function PgnAnalyzerClient() {
                       setAutoPlaying(false);
                       setViewPly(0);
                     }}
-                    className="p-2 rounded-lg text-[#D1D5DB] hover:bg-[#22252B] disabled:opacity-30 cursor-pointer"
+                    className="p-2 rounded-lg text-[#E3E9D8] hover:bg-[#1B4A3F] disabled:opacity-30 cursor-pointer"
                   >
                     <ChevronFirst className="w-4 h-4" />
                   </button>
@@ -842,7 +845,7 @@ export function PgnAnalyzerClient() {
                       setAutoPlaying(false);
                       setViewPly((p) => Math.max(0, p - 1));
                     }}
-                    className="p-2 rounded-lg text-[#D1D5DB] hover:bg-[#22252B] disabled:opacity-30 cursor-pointer"
+                    className="p-2 rounded-lg text-[#E3E9D8] hover:bg-[#1B4A3F] disabled:opacity-30 cursor-pointer"
                   >
                     <ChevronLeft className="w-4 h-4" />
                   </button>
@@ -853,7 +856,7 @@ export function PgnAnalyzerClient() {
                       if (!autoPlaying && viewPly >= game.movesSan.length) setViewPly(0);
                       setAutoPlaying((v) => !v);
                     }}
-                    className="px-3 py-1.5 rounded-lg bg-[#22C55E]/16 hover:bg-[#22C55E]/25 border border-[#22C55E]/35 text-[#4ADE80] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    className="px-3 py-1.5 rounded-lg bg-[#35B57C]/16 hover:bg-[#35B57C]/25 border border-[#35B57C]/35 text-[#7BE0AE] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     {autoPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
                     <span>{autoPlaying ? "Pause" : "Play"}</span>
@@ -866,7 +869,7 @@ export function PgnAnalyzerClient() {
                       setAutoPlaying(false);
                       setViewPly((p) => Math.min(game.movesSan.length, p + 1));
                     }}
-                    className="p-2 rounded-lg text-[#D1D5DB] hover:bg-[#22252B] disabled:opacity-30 cursor-pointer"
+                    className="p-2 rounded-lg text-[#E3E9D8] hover:bg-[#1B4A3F] disabled:opacity-30 cursor-pointer"
                   >
                     <ChevronRight className="w-4 h-4" />
                   </button>
@@ -878,21 +881,21 @@ export function PgnAnalyzerClient() {
                       setAutoPlaying(false);
                       setViewPly(game.movesSan.length);
                     }}
-                    className="p-2 rounded-lg text-[#D1D5DB] hover:bg-[#22252B] disabled:opacity-30 cursor-pointer"
+                    className="p-2 rounded-lg text-[#E3E9D8] hover:bg-[#1B4A3F] disabled:opacity-30 cursor-pointer"
                   >
                     <ChevronLast className="w-4 h-4" />
                   </button>
                 </div>
 
                 <div className="flex items-center gap-1.5">
-                  <span className="font-mono text-[11px] font-semibold text-[#9096A2] tabular-nums">
+                  <span className="font-mono text-xs font-semibold text-[#A9C2B4] tabular-nums">
                     {viewPly} / {game.movesSan.length}
                   </span>
                   <button
                     type="button"
                     aria-label="Flip board"
                     onClick={() => setOrientation((prev) => (prev === "w" ? "b" : "w"))}
-                    className="p-1.5 rounded-lg bg-[#22252B] hover:bg-[#2C3039] border border-white/[0.08] text-[#D1D5DB] hover:text-white cursor-pointer"
+                    className="p-1.5 rounded-lg bg-[#1B4A3F] hover:bg-[#2C3039] border border-white/[0.08] text-[#E3E9D8] hover:text-white cursor-pointer"
                     title="Flip board"
                   >
                     <RotateCw className="w-3.5 h-3.5" />
@@ -905,17 +908,17 @@ export function PgnAnalyzerClient() {
           {/* RIGHT: Import Card OR Game Review + Moves */}
           <div className="w-full flex flex-col gap-3">
             {!game ? (
-              <div className="rounded-2xl bg-[#191B1F] border border-white/[0.08] p-4 sm:p-5 space-y-4">
+              <div className="rounded-2xl bg-[#123A31] border border-white/[0.08] p-4 sm:p-5 space-y-4">
                 {/* 2-Tab Selector + Depth Mode */}
                 <div className="space-y-2.5">
-                  <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#131518] border border-white/[0.08]">
+                  <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#092019] border border-white/[0.08]">
                     <button
                       type="button"
                       onClick={() => setImportTab("pgn")}
                       className={`py-2 px-3 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                         importTab === "pgn"
-                          ? "bg-[#22252B] text-white border border-white/[0.1]"
-                          : "text-[#9096A2] hover:text-white"
+                          ? "bg-[#1B4A3F] text-white border border-white/[0.1]"
+                          : "text-[#A9C2B4] hover:text-white"
                       }`}
                     >
                       <ClipboardPaste className="w-3.5 h-3.5" />
@@ -926,8 +929,8 @@ export function PgnAnalyzerClient() {
                       onClick={() => setImportTab("chesscom")}
                       className={`py-2 px-3 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                         importTab === "chesscom"
-                          ? "bg-[#22252B] text-white border border-white/[0.1]"
-                          : "text-[#9096A2] hover:text-white"
+                          ? "bg-[#1B4A3F] text-white border border-white/[0.1]"
+                          : "text-[#A9C2B4] hover:text-white"
                       }`}
                     >
                       <Search className="w-3.5 h-3.5" />
@@ -936,17 +939,17 @@ export function PgnAnalyzerClient() {
                   </div>
 
                   <div className="flex items-center justify-between gap-2 px-1">
-                    <span className="text-[11px] font-semibold text-[#9096A2]">
+                    <span className="text-xs font-semibold text-[#A9C2B4]">
                       Engine Depth
                     </span>
-                    <div className="inline-flex rounded-lg bg-[#131518] border border-white/[0.08] p-0.5">
+                    <div className="inline-flex rounded-lg bg-[#092019] border border-white/[0.08] p-0.5">
                       <button
                         type="button"
                         onClick={() => setAnalysisDepth("standard")}
-                        className={`px-2.5 py-1 rounded-md text-[10.5px] font-bold transition-colors cursor-pointer ${
+                        className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
                           analysisDepth === "standard"
-                            ? "bg-[#22C55E]/18 text-[#4ADE80]"
-                            : "text-[#9096A2] hover:text-white"
+                            ? "bg-[#35B57C]/18 text-[#7BE0AE]"
+                            : "text-[#A9C2B4] hover:text-white"
                         }`}
                       >
                         Standard
@@ -954,10 +957,10 @@ export function PgnAnalyzerClient() {
                       <button
                         type="button"
                         onClick={() => setAnalysisDepth("deep")}
-                        className={`px-2.5 py-1 rounded-md text-[10.5px] font-bold transition-colors cursor-pointer ${
+                        className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
                           analysisDepth === "deep"
-                            ? "bg-[#F5B731]/18 text-[#FDE39C]"
-                            : "text-[#9096A2] hover:text-white"
+                            ? "bg-[#F9B233]/18 text-[#FDE39C]"
+                            : "text-[#A9C2B4] hover:text-white"
                         }`}
                       >
                         Deep D14
@@ -969,13 +972,13 @@ export function PgnAnalyzerClient() {
                 {importTab === "pgn" ? (
                   <div className="space-y-3">
                     <div className="flex items-center justify-between gap-2">
-                      <label htmlFor="pgn-input" className="text-xs font-semibold text-[#D1D5DB]">
+                      <label htmlFor="pgn-input" className="text-xs font-semibold text-[#E3E9D8]">
                         Paste Chess.com / Lichess PGN
                       </label>
                       <button
                         type="button"
                         onClick={handleLoadSample}
-                        className="text-[11px] font-semibold text-[#4ADE80] hover:underline cursor-pointer"
+                        className="text-xs font-semibold text-[#7BE0AE] hover:underline cursor-pointer"
                       >
                         Load Sample Game
                       </button>
@@ -989,10 +992,10 @@ export function PgnAnalyzerClient() {
                         if (parseError) setParseError(null);
                       }}
                       placeholder={`[White "You"]\n[Black "Opponent"]\n\n1. e4 e5 2. Nf3 Nc6 ...`}
-                      className="w-full rounded-xl bg-[#111215] border border-white/[0.1] focus:border-[#22C55E] focus:outline-none p-3 font-mono text-[11.5px] leading-relaxed text-[#E5E7EB] placeholder:text-[#6B7280] resize-y dabaru-scroll"
+                      className="w-full rounded-xl bg-[#0C2A24] border border-white/[0.1] focus:border-[#35B57C] focus:outline-none p-3 font-mono text-xs leading-relaxed text-[#E3E9D8] placeholder:text-[#8DAA9B] resize-y dabaru-scroll"
                     />
                     {parseError && (
-                      <p className="text-xs font-medium text-[#FCA5A5] bg-[#EF4444]/12 border border-[#EF4444]/30 rounded-lg px-3 py-2">
+                      <p className="text-xs font-medium text-[#FCA5A5] bg-[#E8503A]/12 border border-[#E8503A]/30 rounded-lg px-3 py-2">
                         {parseError}
                       </p>
                     )}
@@ -1008,7 +1011,7 @@ export function PgnAnalyzerClient() {
                 ) : (
                   <div className="space-y-3">
                     <form onSubmit={handleFetchChessCom} className="space-y-2.5">
-                      <label htmlFor="chesscom-user" className="block text-xs font-semibold text-[#D1D5DB]">
+                      <label htmlFor="chesscom-user" className="block text-xs font-semibold text-[#E3E9D8]">
                         Chess.com Username
                       </label>
                       <div className="flex gap-2">
@@ -1018,7 +1021,7 @@ export function PgnAnalyzerClient() {
                           value={chessComUser}
                           onChange={(e) => setChessComUser(e.target.value)}
                           placeholder="e.g. Hikaru"
-                          className="flex-1 min-w-0 rounded-xl bg-[#111215] border border-white/[0.1] focus:border-[#22C55E] focus:outline-none px-3 py-2.5 text-sm text-white placeholder:text-[#6B7280]"
+                          className="flex-1 min-w-0 rounded-xl bg-[#0C2A24] border border-white/[0.1] focus:border-[#35B57C] focus:outline-none px-3 py-2.5 text-sm text-white placeholder:text-[#8DAA9B]"
                         />
                         <button
                           type="submit"
@@ -1036,7 +1039,7 @@ export function PgnAnalyzerClient() {
                     </form>
 
                     {chessComError && (
-                      <p className="text-xs font-medium text-[#FCA5A5] bg-[#EF4444]/12 border border-[#EF4444]/30 rounded-lg px-3 py-2">
+                      <p className="text-xs font-medium text-[#FCA5A5] bg-[#E8503A]/12 border border-[#E8503A]/30 rounded-lg px-3 py-2">
                         {chessComError}
                       </p>
                     )}
@@ -1046,37 +1049,37 @@ export function PgnAnalyzerClient() {
                         {chessComGames.map((item) => {
                           const badgeCls =
                             item.outcome === "win"
-                              ? "bg-[#22C55E]/15 text-[#4ADE80] border-[#22C55E]/35"
+                              ? "bg-[#35B57C]/15 text-[#7BE0AE] border-[#35B57C]/35"
                               : item.outcome === "loss"
-                                ? "bg-[#EF4444]/15 text-[#FCA5A5] border-[#EF4444]/35"
-                                : "bg-[#F5B731]/15 text-[#FCD34D] border-[#F5B731]/35";
+                                ? "bg-[#E8503A]/15 text-[#FCA5A5] border-[#E8503A]/35"
+                                : "bg-[#F9B233]/15 text-[#FCD34D] border-[#F9B233]/35";
                           return (
                             <div
                               key={item.url}
-                              className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#131518] border border-white/[0.08] hover:border-white/[0.16] transition-colors"
+                              className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#092019] border border-white/[0.08] hover:border-white/[0.16] transition-colors"
                             >
                               <div className="min-w-0">
                                 <div className="flex items-center gap-1.5">
                                   <span
-                                    className={`px-1.5 py-0.5 rounded border text-[9px] font-black uppercase ${badgeCls}`}
+                                    className={`px-1.5 py-0.5 rounded border text-[11px] font-black uppercase ${badgeCls}`}
                                   >
                                     {item.outcome}
                                   </span>
                                   <span className="text-xs font-bold text-white truncate">
                                     vs {item.opponentName}
                                   </span>
-                                  <span className="font-mono text-[10.5px] text-[#9096A2] shrink-0">
+                                  <span className="font-mono text-[11px] text-[#A9C2B4] shrink-0">
                                     ({item.opponentElo})
                                   </span>
                                 </div>
-                                <div className="text-[10.5px] text-[#9096A2] mt-0.5 capitalize font-mono">
+                                <div className="text-[11px] text-[#A9C2B4] mt-0.5 capitalize font-mono">
                                   {item.timeClass} · {item.timeControl}
                                 </div>
                               </div>
                               <button
                                 type="button"
                                 onClick={() => handleSelectChessComGame(item)}
-                                className="px-2.5 py-1.5 rounded-lg bg-[#22C55E]/14 hover:bg-[#22C55E]/25 border border-[#22C55E]/35 text-[#4ADE80] text-[11px] font-bold cursor-pointer shrink-0"
+                                className="px-2.5 py-1.5 rounded-lg bg-[#35B57C]/14 hover:bg-[#35B57C]/25 border border-[#35B57C]/35 text-[#7BE0AE] text-xs font-bold cursor-pointer shrink-0"
                               >
                                 Analyze
                               </button>
@@ -1087,20 +1090,20 @@ export function PgnAnalyzerClient() {
                     )}
 
                     {chessComGames.length === 0 && !chessComError && !fetchingGames && (
-                      <p className="text-[11px] text-[#9096A2] leading-relaxed">
+                      <p className="text-xs text-[#A9C2B4] leading-relaxed">
                         Pulls your latest public games directly from Chess.com — no login or copy-paste required.
                       </p>
                     )}
                   </div>
                 )}
 
-                <div className="pt-3 border-t border-white/[0.08] flex items-center justify-between gap-2 text-[11px] text-[#9096A2]">
+                <div className="pt-3 border-t border-white/[0.08] flex items-center justify-between gap-2 text-xs text-[#A9C2B4]">
                   <span>Runs 100% in your browser · Unlimited free reviews</span>
                 </div>
 
                 {/* Mobile Board Theme Picker */}
                 <div className="sm:hidden pt-2 border-t border-white/[0.08] space-y-2">
-                  <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[#9096A2]">
+                  <div className="text-[11px] font-semibold text-[#A9C2B4]">
                     Board Theme
                   </div>
                   <div className="grid grid-cols-4 gap-1.5">
@@ -1115,8 +1118,8 @@ export function PgnAnalyzerClient() {
                           aria-label={t.name}
                           className={`p-1.5 rounded-lg border flex flex-col items-center gap-1 cursor-pointer ${
                             active
-                              ? "bg-[#22C55E]/12 border-[#22C55E]"
-                              : "bg-[#131518] border-white/[0.08]"
+                              ? "bg-[#35B57C]/12 border-[#35B57C]"
+                              : "bg-[#092019] border-white/[0.08]"
                           }`}
                         >
                           <span className="w-6 h-6 rounded overflow-hidden grid grid-cols-2 grid-rows-2 border border-black/40">
@@ -1125,7 +1128,7 @@ export function PgnAnalyzerClient() {
                             <span style={{ backgroundColor: t.dark }} />
                             <span style={{ backgroundColor: t.light }} />
                           </span>
-                          <span className="text-[9.5px] font-semibold text-[#D1D5DB] truncate max-w-full">
+                          <span className="text-[9.5px] font-semibold text-[#E3E9D8] truncate max-w-full">
                             {t.name.split(" ")[0]}
                           </span>
                         </button>
@@ -1136,7 +1139,7 @@ export function PgnAnalyzerClient() {
               </div>
             ) : (
               <>
-                <div className="rounded-2xl bg-[#191B1F] border border-white/[0.08] p-4">
+                <div className="rounded-2xl bg-[#123A31] border border-white/[0.08] p-4">
                   <GameReviewPanel
                     loading={reviewLoading}
                     progress={reviewProgress}
@@ -1169,16 +1172,16 @@ export function PgnAnalyzerClient() {
             {/* Arena Promo Banner */}
             <Link
               href="/"
-              className="rounded-xl bg-[#191B1F] hover:bg-[#1E2421] border border-white/[0.08] hover:border-[#22C55E]/40 px-4 py-3 flex items-center justify-between gap-2 transition-colors"
+              className="rounded-xl bg-[#123A31] hover:bg-[#1E2421] border border-white/[0.08] hover:border-[#35B57C]/40 px-4 py-3 flex items-center justify-between gap-2 transition-colors"
             >
               <div className="min-w-0">
                 <div className="text-xs font-bold text-white">Ready to play live?</div>
-                <div className="text-[11px] text-[#9096A2] truncate">
+                <div className="text-xs text-[#A9C2B4] truncate">
                   Represent your Bangladesh Zilla on the 64-district ladder
                 </div>
               </div>
-              <span className="text-xs font-bold text-[#4ADE80] shrink-0 whitespace-nowrap">
-                Play →
+              <span className="text-xs font-bold text-[#7BE0AE] shrink-0 whitespace-nowrap">
+                Play
               </span>
             </Link>
           </div>

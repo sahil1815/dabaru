@@ -1,82 +1,70 @@
 @import "tailwindcss";
 
+/* Dabaru look: rickshaw-paint colours on pond green, one Bangla + English type family */
 @theme inline {
-  --font-display: var(--font-oxanium), var(--font-hind), ui-sans-serif, system-ui, sans-serif;
-  --font-sans: var(--font-exo2), var(--font-hind), ui-sans-serif, system-ui, sans-serif;
-  --font-bangla: var(--font-hind), var(--font-exo2), sans-serif;
-  --font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, monospace;
+  --font-display: var(--font-anek), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-anek), ui-sans-serif, system-ui, sans-serif;
+  --font-bangla: var(--font-anek), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-anek), ui-sans-serif, system-ui, sans-serif;
 
-  --color-chess-bg: #111215;
-  --color-chess-surface: #191B1F;
-  --color-chess-elevated: #22252B;
-  --color-chess-border: rgba(255, 255, 255, 0.08);
-  --color-chess-muted: #9096A2;
-  --color-chess-green: #22C55E;
-  --color-chess-green-hover: #2DD469;
-  --color-chess-green-lip: #16A34A;
-  --color-board-light: #EEEED2;
-  --color-board-dark: #769656;
-  --color-board-hl-light: #F6F669;
-  --color-board-hl-dark: #BACA2B;
-  --color-check-red: #E02828;
+  --color-white: #FBF3DF;
+  --radius-md: 3px;
+  --radius-lg: 4px;
+  --radius-xl: 6px;
+  --radius-2xl: 8px;
 }
 
 :root {
   color-scheme: dark;
-  --bg-main: #111215;
-  --bg-panel: #191B1F;
-  --bg-elevated: #22252B;
-  --border-subtle: rgba(255, 255, 255, 0.08);
-  --accent-green: #22C55E;
-  --accent-green-hover: #2DD469;
-  --accent-green-lip: #16A34A;
-  --text-primary: #F5F6F8;
-  --text-muted: #9096A2;
+  --ground: #0C2A24;
+  --panel: #123A31;
+  --raised: #1B4A3F;
+  --cream: #FBF3DF;
+  --marigold: #F9B233;
+  --marigold-lip: #B36A12;
+  --vermilion: #E8503A;
+  --ink: #06251C;
 }
 
 html,
 body {
-  background-color: #111215;
-  color: #F5F6F8;
+  background-color: var(--ground);
+  color: var(--cream);
   font-family: var(--font-sans);
-  font-size-adjust: from-font;
   overscroll-behavior-y: contain;
+}
+
+:focus-visible {
+  outline: 2px solid var(--marigold);
+  outline-offset: 2px;
 }
 
 @layer base {
   h1,
   h2,
   h3 {
-    font-family: var(--font-display);
-    letter-spacing: -0.01em;
     text-wrap: balance;
   }
-}
-
-.font-bangla {
-  font-family: var(--font-bangla), var(--font-sans);
-  font-size-adjust: none;
 }
 
 .font-mono {
   font-variant-numeric: tabular-nums;
 }
 
-/* Grandmaster Minimal flat-elevated primary & secondary buttons */
+/* Painted buttons: a flat colour with a solid lip that presses down */
 .btn-chess-primary {
-  font-family: var(--font-display);
-  letter-spacing: 0.015em;
-  background-color: #22C55E;
-  color: #062010;
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.22) inset, 0 6px 20px rgba(34, 197, 94, 0.2);
-  transition: background-color 140ms ease, transform 80ms ease, box-shadow 140ms ease;
+  background-color: var(--marigold);
+  color: var(--ink);
+  font-weight: 800;
+  box-shadow: 0 4px 0 var(--marigold-lip);
+  transition: background-color 120ms ease, transform 70ms ease, box-shadow 70ms ease;
 }
 .btn-chess-primary:hover:not(:disabled) {
-  background-color: #2DD469;
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.28) inset, 0 8px 24px rgba(34, 197, 94, 0.28);
+  background-color: #FFC252;
 }
 .btn-chess-primary:active:not(:disabled) {
-  transform: translateY(1px);
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 var(--marigold-lip);
 }
 .btn-chess-primary:disabled {
   opacity: 0.55;
@@ -84,18 +72,110 @@ body {
 }
 
 .btn-chess-secondary {
-  background-color: #22252B;
-  color: #F5F6F8;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: none;
-  transition: background-color 140ms ease, border-color 140ms ease, transform 80ms ease;
+  background-color: var(--raised);
+  color: var(--cream);
+  border: 1px solid rgba(251, 243, 223, 0.14);
+  transition: background-color 120ms ease, transform 70ms ease;
 }
 .btn-chess-secondary:hover:not(:disabled) {
-  background-color: #2A2E36;
-  border-color: rgba(255, 255, 255, 0.14);
+  background-color: #235749;
 }
 .btn-chess-secondary:active:not(:disabled) {
   transform: translateY(1px);
+}
+
+/* Lobby board: one square per district */
+.district-board {
+  display: grid;
+  grid-template: repeat(8, minmax(0, 1fr)) / repeat(8, minmax(0, 1fr));
+  aspect-ratio: 1;
+  container-type: inline-size;
+  border: 4px solid var(--vermilion);
+  background: var(--vermilion);
+}
+.district-square {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  overflow: hidden;
+  min-width: 0;
+  min-height: 0;
+  padding: 0 2px 6%;
+  line-height: 1.05;
+  text-align: center;
+  cursor: pointer;
+}
+.district-square.is-light {
+  background: #F6E8C6;
+  color: #0C2A24;
+}
+.district-square.is-dark {
+  background: #2C7A60;
+  color: #FBF3DF;
+}
+.district-square.is-home {
+  background: var(--marigold);
+  color: var(--ink);
+}
+.district-square:hover {
+  filter: brightness(1.07);
+}
+.district-square[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 3px var(--ink);
+}
+.district-square:focus-visible {
+  outline: 3px solid var(--vermilion);
+  outline-offset: -3px;
+}
+.district-rank {
+  position: absolute;
+  top: 5%;
+  left: 7%;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.district-code {
+  font-size: 12px;
+  font-weight: 800;
+}
+.district-name {
+  display: none;
+  font-weight: 700;
+}
+.district-piece {
+  position: absolute;
+  top: 6%;
+  left: 21%;
+  width: 62%;
+  height: 62%;
+  pointer-events: none;
+}
+/* Room for full Bangla names once the board is wide enough */
+@container (min-width: 500px) {
+  .district-code {
+    display: none;
+  }
+  .district-name {
+    display: block;
+    font-size: clamp(11px, 2.25cqw, 14px);
+    white-space: nowrap;
+  }
+  .district-name.is-long {
+    font-size: clamp(10.5px, 1.8cqw, 11.5px);
+  }
+  .district-rank {
+    font-size: 12px;
+  }
+}
+.district-caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 64px;
+  padding: 8px 0;
 }
 
 /* Native <dialog> scroll containment (Modern Web Guidance) */
@@ -111,22 +191,21 @@ body {
   }
 }
 dialog:modal[open] {
-  animation: modal-enter 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: modal-enter 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 dialog::backdrop {
-  background-color: rgba(8, 9, 12, 0.78);
-  backdrop-filter: blur(6px);
+  background-color: rgba(4, 20, 16, 0.86);
   overflow: hidden;
   overscroll-behavior: contain;
 }
 dialog[open]::backdrop {
-  animation: backdrop-fade 240ms ease-out both;
+  animation: backdrop-fade 140ms ease-out both;
 }
 
 @keyframes modal-enter {
   0% {
     opacity: 0;
-    transform: translate3d(0, 18px, 0) scale(0.92);
+    transform: translate3d(0, 10px, 0);
   }
   100% {
     opacity: 1;
@@ -227,10 +306,10 @@ dialog[open]::backdrop {
 
 @keyframes winner-glow-pulse {
   0%, 100% {
-    box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.55);
+    box-shadow: 0 0 0 0 rgba(249, 178, 51, 0.55);
   }
   50% {
-    box-shadow: 0 0 0 10px rgba(34, 197, 94, 0);
+    box-shadow: 0 0 0 10px rgba(249, 178, 51, 0);
   }
 }
 
@@ -294,19 +373,19 @@ dialog.feedback-dialog[data-dock-reduced="true"]::backdrop {
 @keyframes feedback-dock-catch {
   0% {
     transform: scale(1);
-    box-shadow: 0 0 0 0 rgba(34, 197, 94, 0);
+    box-shadow: 0 0 0 0 rgba(249, 178, 51, 0);
   }
   35% {
     transform: scale(1.16);
-    box-shadow: 0 0 0 6px rgba(34, 197, 94, 0.32);
+    box-shadow: 0 0 0 6px rgba(249, 178, 51, 0.32);
   }
   65% {
     transform: scale(0.95);
-    box-shadow: 0 0 0 12px rgba(34, 197, 94, 0.12);
+    box-shadow: 0 0 0 12px rgba(249, 178, 51, 0.12);
   }
   100% {
     transform: scale(1);
-    box-shadow: 0 0 0 0 rgba(34, 197, 94, 0);
+    box-shadow: 0 0 0 0 rgba(249, 178, 51, 0);
   }
 }
 
@@ -387,10 +466,10 @@ dialog.feedback-dialog[data-dock-reduced="true"]::backdrop {
 /* Low-time clock pulse */
 @keyframes clock-pulse {
   0%, 100% {
-    box-shadow: 0 0 0 0 rgba(224, 40, 40, 0.55);
+    box-shadow: 0 0 0 0 rgba(232, 80, 58, 0.55);
   }
   50% {
-    box-shadow: 0 0 0 6px rgba(224, 40, 40, 0);
+    box-shadow: 0 0 0 6px rgba(232, 80, 58, 0);
   }
 }
 .clock-danger {
@@ -437,12 +516,12 @@ dialog.feedback-dialog[data-dock-reduced="true"]::backdrop {
   height: 6px;
 }
 .dabaru-scroll::-webkit-scrollbar-track {
-  background: #131518;
+  background: #092019;
 }
 .dabaru-scroll::-webkit-scrollbar-thumb {
-  background: #2C303A;
+  background: #2C6152;
   border-radius: 999px;
 }
 .dabaru-scroll::-webkit-scrollbar-thumb:hover {
-  background: #3D4250;
+  background: #3A7564;
 }

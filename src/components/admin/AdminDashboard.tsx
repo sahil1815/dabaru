@@ -400,10 +400,10 @@ const TC_STYLES: Record<
   { accentText: string; barBg: string; borderHover: string; badgeBg: string }
 > = {
   "1+0": {
-    accentText: "text-[#F5B731]",
-    barBg: "bg-[#F5B731]",
-    borderHover: "border-[#F5B731]/35",
-    badgeBg: "bg-[#F5B731]/15 text-[#F5B731]",
+    accentText: "text-[#F9B233]",
+    barBg: "bg-[#F9B233]",
+    borderHover: "border-[#F9B233]/35",
+    badgeBg: "bg-[#F9B233]/15 text-[#F9B233]",
   },
   "2+1": {
     accentText: "text-[#FB923C]",
@@ -412,10 +412,10 @@ const TC_STYLES: Record<
     badgeBg: "bg-[#FB923C]/15 text-[#FDBA74]",
   },
   "3+0": {
-    accentText: "text-[#81B64C]",
-    barBg: "bg-[#81B64C]",
-    borderHover: "border-[#81B64C]/35",
-    badgeBg: "bg-[#81B64C]/18 text-[#9AE05E]",
+    accentText: "text-[#35B57C]",
+    barBg: "bg-[#35B57C]",
+    borderHover: "border-[#35B57C]/35",
+    badgeBg: "bg-[#35B57C]/18 text-[#7BE0AE]",
   },
   "3+2": {
     accentText: "text-[#A3E635]",
@@ -438,11 +438,11 @@ const TC_STYLES: Record<
 };
 
 const OUTCOME_META: Record<keyof OutcomeCounters, { label: string; color: string; bar: string }> = {
-  checkmate: { label: "Checkmates", color: "text-[#9AE05E]", bar: "bg-[#81B64C]" },
-  timeout: { label: "Timeouts", color: "text-[#F5B731]", bar: "bg-[#F5B731]" },
+  checkmate: { label: "Checkmates", color: "text-[#7BE0AE]", bar: "bg-[#35B57C]" },
+  timeout: { label: "Timeouts", color: "text-[#F9B233]", bar: "bg-[#F9B233]" },
   resign: { label: "Resigns", color: "text-[#FF8585]", bar: "bg-[#E05A5A]" },
-  draw: { label: "Draws", color: "text-[#D4D2CC]", bar: "bg-[#9B9892]" },
-  other: { label: "Other", color: "text-[#9B9892]", bar: "bg-[#5C5953]" },
+  draw: { label: "Draws", color: "text-[#E3E9D8]", bar: "bg-[#A9C2B4]" },
+  other: { label: "Other", color: "text-[#A9C2B4]", bar: "bg-[#5C5953]" },
 };
 
 function pliesToMoves(plies: number): number {
@@ -804,28 +804,28 @@ export function AdminDashboard() {
 
   if (checking) {
     return (
-      <div className="min-h-dvh bg-[#262421] flex items-center justify-center text-[#BABABA]">
-        <Loader2 className="w-6 h-6 animate-spin text-[#81B64C]" />
+      <div className="min-h-dvh bg-[#123A31] flex items-center justify-center text-[#E3E9D8]">
+        <Loader2 className="w-6 h-6 animate-spin text-[#35B57C]" />
       </div>
     );
   }
 
   if (!authenticated) {
     return (
-      <div className="min-h-dvh bg-[#302E2B] flex items-center justify-center p-4">
-        <div className="w-full max-w-[390px] rounded-2xl bg-[#262421] border border-[#3F3D38] shadow-[0_24px_64px_rgba(0,0,0,0.6)] p-6">
+      <div className="min-h-dvh bg-[#0C2A24] flex items-center justify-center p-4">
+        <div className="w-full max-w-[390px] rounded-2xl bg-[#123A31] border border-[#2C6152] shadow-[0_24px_64px_rgba(0,0,0,0.6)] p-6">
           <div className="flex items-center gap-3 mb-5">
-            <div className="w-10 h-10 rounded-xl bg-[#81B64C]/20 border border-[#81B64C]/50 flex items-center justify-center">
-              <Shield className="w-5 h-5 text-[#81B64C]" />
+            <div className="w-10 h-10 rounded-xl bg-[#35B57C]/20 border border-[#35B57C]/50 flex items-center justify-center">
+              <Shield className="w-5 h-5 text-[#35B57C]" />
             </div>
             <div>
               <h1 className="text-lg font-black text-white leading-tight">Dabaru Admin Console</h1>
-              <p className="text-xs text-[#BABABA]">Private live analytics &amp; operations</p>
+              <p className="text-xs text-[#E3E9D8]">Private live analytics &amp; operations</p>
             </div>
           </div>
 
           {sessionError ? (
-            <div className="rounded-xl bg-[#E02828]/15 border border-[#E02828]/40 p-4 text-xs text-[#FCA5A5] space-y-3">
+            <div className="rounded-xl bg-[#E8503A]/15 border border-[#E8503A]/40 p-4 text-xs text-[#FCA5A5] space-y-3">
               <p className="font-semibold">{sessionError}</p>
               <button
                 type="button"
@@ -833,13 +833,13 @@ export function AdminDashboard() {
                   setChecking(true);
                   void checkSession();
                 }}
-                className="px-3 py-1.5 rounded-lg bg-[#201E1B] hover:bg-[#33302C] border border-[#E02828]/40 text-white font-bold cursor-pointer inline-flex items-center gap-1.5"
+                className="px-3 py-1.5 rounded-lg bg-[#092019] hover:bg-[#1B4A3F] border border-[#E8503A]/40 text-white font-bold cursor-pointer inline-flex items-center gap-1.5"
               >
                 <RefreshCw className="w-3.5 h-3.5" /> Retry
               </button>
             </div>
           ) : !configured ? (
-            <div className="rounded-xl bg-[#4A3A1A]/50 border border-[#F5B731]/40 p-4 text-xs text-[#FDE39C] space-y-2">
+            <div className="rounded-xl bg-[#4A3A1A]/50 border border-[#F9B233]/40 p-4 text-xs text-[#FDE39C] space-y-2">
               <p className="font-bold">ADMIN_PASSWORD is not set yet.</p>
               <p className="text-[#E5D4A0] leading-relaxed">
                 Add <code className="px-1.5 py-0.5 rounded bg-black/30 font-mono">ADMIN_PASSWORD</code> in your Vercel (and Hostinger) Environment Variables, redeploy, and sign in here.
@@ -848,11 +848,11 @@ export function AdminDashboard() {
           ) : (
             <form onSubmit={handleLogin} className="space-y-3.5">
               <div>
-                <label htmlFor="admin-pw" className="block text-[11px] font-bold uppercase tracking-wider text-[#BABABA] mb-1.5">
+                <label htmlFor="admin-pw" className="block text-xs font-bold text-[#E3E9D8] mb-1.5">
                   Admin Password
                 </label>
                 <div className="relative">
-                  <Lock className="w-4 h-4 text-[#8E8B86] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <Lock className="w-4 h-4 text-[#A9C2B4] absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     id="admin-pw"
                     type="password"
@@ -861,7 +861,7 @@ export function AdminDashboard() {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Enter your admin password"
-                    className="w-full pl-9 pr-3 py-2.5 rounded-lg bg-[#1A1815] border border-[#3F3D38] text-sm text-white focus:outline-none focus:border-[#81B64C]"
+                    className="w-full pl-9 pr-3 py-2.5 rounded-lg bg-[#0C2A24] border border-[#2C6152] text-sm text-white focus:outline-none focus:border-[#35B57C]"
                   />
                 </div>
               </div>
@@ -881,8 +881,8 @@ export function AdminDashboard() {
             </form>
           )}
 
-          <div className="mt-5 pt-4 border-t border-[#3A3833] text-center">
-            <Link href="/" className="text-xs font-semibold text-[#BABABA] hover:text-white inline-flex items-center gap-1">
+          <div className="mt-5 pt-4 border-t border-[#2C6152] text-center">
+            <Link href="/" className="text-xs font-semibold text-[#E3E9D8] hover:text-white inline-flex items-center gap-1">
               <ArrowLeft className="w-3.5 h-3.5" /> Back to Dabaru Arena
             </Link>
           </div>
@@ -902,16 +902,16 @@ export function AdminDashboard() {
       : data?.peak.peakHour ?? null;
 
   return (
-    <div className="min-h-dvh bg-[#302E2B] text-white">
+    <div className="min-h-dvh bg-[#0C2A24] text-white">
       {/* Top Bar */}
-      <header className="sticky top-0 z-30 bg-[#262421] border-b border-[#3A3833] px-4 h-14 flex items-center justify-between gap-3">
+      <header className="sticky top-0 z-30 bg-[#123A31] border-b border-[#2C6152] px-4 h-14 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-lg bg-[#81B64C] flex items-center justify-center shadow-[0_2px_0_#45753C] shrink-0">
+          <div className="w-8 h-8 rounded-lg bg-[#35B57C] flex items-center justify-center shadow-[0_2px_0_#45753C] shrink-0">
             <Shield className="w-4 h-4 text-white" />
           </div>
           <div className="leading-tight truncate">
             <div className="font-display font-black text-base tracking-wide text-white">Dabaru Admin</div>
-            <div className="text-[10px] text-[#BABABA]">Live Hostinger MySQL Telemetry · BST (UTC+6)</div>
+            <div className="text-[11px] text-[#E3E9D8]">Live Hostinger MySQL Telemetry · BST (UTC+6)</div>
           </div>
         </div>
 
@@ -919,13 +919,13 @@ export function AdminDashboard() {
           <button
             type="button"
             onClick={() => setAutoRefresh((v) => !v)}
-            className={`px-2.5 py-1.5 rounded-md border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer ${
+            className={`px-2.5 py-1.5 rounded-md border text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
               autoRefresh
-                ? "bg-[#81B64C]/18 border-[#81B64C]/50 text-[#9AE05E]"
-                : "bg-[#201E1B] border-[#3A3833] text-[#BABABA]"
+                ? "bg-[#35B57C]/18 border-[#35B57C]/50 text-[#7BE0AE]"
+                : "bg-[#092019] border-[#2C6152] text-[#E3E9D8]"
             }`}
           >
-            <span className={`w-1.5 h-1.5 rounded-full ${autoRefresh ? "bg-[#81B64C] animate-pulse" : "bg-[#787570]"}`} />
+            <span className={`w-1.5 h-1.5 rounded-full ${autoRefresh ? "bg-[#35B57C] animate-pulse" : "bg-[#787570]"}`} />
             <span className="hidden sm:inline">{autoRefresh ? "Auto 20s" : "Paused"}</span>
           </button>
 
@@ -936,16 +936,16 @@ export function AdminDashboard() {
               setFeedbackRefreshKey((k) => k + 1);
             }}
             aria-label="Refresh telemetry"
-            className="p-2 rounded-md bg-[#201E1B] hover:bg-[#383531] border border-[#3A3833] text-[#BABABA] hover:text-white cursor-pointer"
+            className="p-2 rounded-md bg-[#092019] hover:bg-[#1B4A3F] border border-[#2C6152] text-[#E3E9D8] hover:text-white cursor-pointer"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
           </button>
 
           <Link
             href="/"
-            className="px-2.5 py-1.5 rounded-md bg-[#302E2B] hover:bg-[#3B3935] border border-[#3A3833] text-xs font-bold text-[#E5E3DE] hidden sm:inline-flex items-center gap-1"
+            className="px-2.5 py-1.5 rounded-md bg-[#0C2A24] hover:bg-[#3B3935] border border-[#2C6152] text-xs font-bold text-[#E3E9D8] hidden sm:inline-flex items-center gap-1"
           >
-            <Swords className="w-3.5 h-3.5 text-[#81B64C]" /> Arena
+            <Swords className="w-3.5 h-3.5 text-[#35B57C]" /> Arena
           </Link>
 
           <button
@@ -961,12 +961,12 @@ export function AdminDashboard() {
 
       <main className="max-w-[1320px] mx-auto px-3 sm:px-5 py-5 space-y-6 pb-14">
         {overviewError && (
-          <div className="rounded-xl bg-[#E02828]/15 border border-[#E02828]/40 px-4 py-3 text-xs text-[#FCA5A5] flex items-center justify-between gap-3 flex-wrap">
+          <div className="rounded-xl bg-[#E8503A]/15 border border-[#E8503A]/40 px-4 py-3 text-xs text-[#FCA5A5] flex items-center justify-between gap-3 flex-wrap">
             <span className="font-semibold">{overviewError}</span>
             <button
               type="button"
               onClick={() => void loadOverview()}
-              className="px-3 py-1 rounded-md bg-[#201E1B] hover:bg-[#33302C] border border-[#E02828]/40 text-white font-bold cursor-pointer inline-flex items-center gap-1.5"
+              className="px-3 py-1 rounded-md bg-[#092019] hover:bg-[#1B4A3F] border border-[#E8503A]/40 text-white font-bold cursor-pointer inline-flex items-center gap-1.5"
             >
               <RefreshCw className="w-3 h-3" /> Retry
             </button>
@@ -974,7 +974,7 @@ export function AdminDashboard() {
         )}
         {/* Sub-Navigation */}
         <div className="flex items-center justify-between gap-3 flex-wrap">
-          <div className="flex rounded-lg bg-[#262421] border border-[#3A3833] p-0.5">
+          <div className="flex rounded-lg bg-[#123A31] border border-[#2C6152] p-0.5">
             {[
               { id: "overview" as const, label: "Overview & Peak Hours", icon: Activity, unread: 0 },
               { id: "users" as const, label: `Users (${formatNumber(data?.usersSummary.totalUsers ?? 0)})`, icon: Users, unread: 0 },
@@ -988,13 +988,13 @@ export function AdminDashboard() {
                 type="button"
                 onClick={() => setActiveTab(t.id)}
                 className={`px-3 py-1.5 rounded-md text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
-                  activeTab === t.id ? "bg-[#81B64C] text-white" : "text-[#BABABA] hover:text-white"
+                  activeTab === t.id ? "bg-[#35B57C] text-white" : "text-[#E3E9D8] hover:text-white"
                 }`}
               >
                 <t.icon className="w-3.5 h-3.5" />
                 <span>{t.label}</span>
                 {t.unread > 0 && (
-                  <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-[#F5B731] text-[#1A1815] font-mono text-[10px] font-black leading-tight">
+                  <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-[#F9B233] text-[#0C2A24] font-mono text-[11px] font-black leading-tight">
                     {t.unread}
                   </span>
                 )}
@@ -1003,7 +1003,7 @@ export function AdminDashboard() {
           </div>
 
           {data && (
-            <span className="text-[11px] text-[#9B9892] font-mono">
+            <span className="text-xs text-[#A9C2B4] font-mono">
               Updated {timeAgo(data.generatedAt)} · {data.timezone}
             </span>
           )}
@@ -1011,80 +1011,80 @@ export function AdminDashboard() {
 
         {/* SECTION 1: 6-Card Executive KPI Strip */}
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-          <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4">
-            <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[#BABABA]">
+          <div className="rounded-xl bg-[#123A31] border border-[#2C6152] p-4">
+            <div className="flex items-center justify-between text-[11px] font-bold text-[#E3E9D8]">
               <span>Online Now</span>
-              <span className="w-2 h-2 rounded-full bg-[#81B64C] animate-pulse" />
+              <span className="w-2 h-2 rounded-full bg-[#35B57C] animate-pulse" />
             </div>
-            <div className="font-mono text-2xl sm:text-3xl font-black text-[#81B64C] mt-1">
+            <div className="font-mono text-2xl sm:text-3xl font-black text-[#35B57C] mt-1">
               {formatNumber(data?.live.onlineNow ?? 0)}
             </div>
-            <div className="text-[11px] text-[#9B9892] mt-1">
+            <div className="text-xs text-[#A9C2B4] mt-1">
               {data?.live.playingNow ?? 0} play · {data?.live.searchingNow ?? 0} q · {data?.live.lobbyNow ?? 0} lobby
             </div>
           </div>
 
-          <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4">
-            <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[#BABABA]">
+          <div className="rounded-xl bg-[#123A31] border border-[#2C6152] p-4">
+            <div className="flex items-center justify-between text-[11px] font-bold text-[#E3E9D8]">
               <span>Total Users</span>
-              <Users className="w-3.5 h-3.5 text-[#F5B731]" />
+              <Users className="w-3.5 h-3.5 text-[#F9B233]" />
             </div>
             <div className="font-mono text-2xl sm:text-3xl font-black text-white mt-1">
               {formatNumber(data?.usersSummary.totalUsers ?? 0)}
             </div>
-            <div className="text-[11px] text-[#9B9892] mt-1">
-              <strong className="text-[#9AE05E]">{data?.usersSummary.usersPlayedAtLeastOne ?? 0}</strong> played ({data?.engagement?.activationPct ?? 0}%)
+            <div className="text-xs text-[#A9C2B4] mt-1">
+              <strong className="text-[#7BE0AE]">{data?.usersSummary.usersPlayedAtLeastOne ?? 0}</strong> played ({data?.engagement?.activationPct ?? 0}%)
             </div>
           </div>
 
-          <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4">
-            <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[#BABABA]">
+          <div className="rounded-xl bg-[#123A31] border border-[#2C6152] p-4">
+            <div className="flex items-center justify-between text-[11px] font-bold text-[#E3E9D8]">
               <span>Registered</span>
-              <UserCheck className="w-3.5 h-3.5 text-[#81B64C]" />
+              <UserCheck className="w-3.5 h-3.5 text-[#35B57C]" />
             </div>
             <div className="font-mono text-2xl sm:text-3xl font-black text-white mt-1">
               {formatNumber(data?.usersSummary.registeredUsers ?? 0)}
             </div>
-            <div className="text-[11px] text-[#9B9892] mt-1">
+            <div className="text-xs text-[#A9C2B4] mt-1">
               {data?.engagement?.registeredPct ?? 0}% conv · +{data?.usersSummary.newUsersToday ?? 0} today
             </div>
           </div>
 
-          <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4">
-            <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[#BABABA]">
+          <div className="rounded-xl bg-[#123A31] border border-[#2C6152] p-4">
+            <div className="flex items-center justify-between text-[11px] font-bold text-[#E3E9D8]">
               <span>Total Matches</span>
-              <Swords className="w-3.5 h-3.5 text-[#F5B731]" />
+              <Swords className="w-3.5 h-3.5 text-[#F9B233]" />
             </div>
             <div className="font-mono text-2xl sm:text-3xl font-black text-white mt-1">
               {formatNumber(data?.matchesSummary.totalMatches ?? 0)}
             </div>
-            <div className="text-[11px] text-[#9B9892] mt-1">
+            <div className="text-xs text-[#A9C2B4] mt-1">
               {formatNumber(data?.matchesSummary.matchesToday ?? 0)} today · {data?.engagement?.avgMatchesPerPlayer ?? 0}/player
             </div>
           </div>
 
-          <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4">
-            <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[#BABABA]">
+          <div className="rounded-xl bg-[#123A31] border border-[#2C6152] p-4">
+            <div className="flex items-center justify-between text-[11px] font-bold text-[#E3E9D8]">
               <span>Est. Playtime</span>
               <Hourglass className="w-3.5 h-3.5 text-[#60A5FA]" />
             </div>
             <div className="font-mono text-2xl sm:text-3xl font-black text-[#60A5FA] mt-1">
               {data?.playtime ? formatPlaytime(data.playtime.totalPlaySeconds) : "0m"}
             </div>
-            <div className="text-[11px] text-[#9B9892] mt-1">
+            <div className="text-xs text-[#A9C2B4] mt-1">
               {data?.playtime ? formatPlaytime(data.playtime.todayPlaySeconds) : "0m"} today · avg {formatDuration(data?.playtime?.avgDurationSec ?? 0)}
             </div>
           </div>
 
-          <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4">
-            <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[#BABABA]">
+          <div className="rounded-xl bg-[#123A31] border border-[#2C6152] p-4">
+            <div className="flex items-center justify-between text-[11px] font-bold text-[#E3E9D8]">
               <span>Peak Hour (BST)</span>
-              <Flame className="w-3.5 h-3.5 text-[#F5B731]" />
+              <Flame className="w-3.5 h-3.5 text-[#F9B233]" />
             </div>
-            <div className="font-mono text-2xl sm:text-3xl font-black text-[#F5B731] mt-1">
+            <div className="font-mono text-2xl sm:text-3xl font-black text-[#F9B233] mt-1">
               {data?.peak.peakHour ? data.peak.peakHour.label : "—"}
             </div>
-            <div className="text-[11px] text-[#9B9892] mt-1">
+            <div className="text-xs text-[#A9C2B4] mt-1">
               {data?.peak.peakHour ? `${data.peak.peakHour.matches}m` : "0m"} · {data?.matchesSummary.districtsActivated ?? 0}/64 Zillas
             </div>
           </div>
@@ -1095,75 +1095,75 @@ export function AdminDashboard() {
           <div className="space-y-6">
             {/* Compact Analyzer & Combined Games Snapshot */}
             {data.analysisSummary && (
-              <section className="rounded-xl bg-[#262421] border border-[#3A3833] p-4 space-y-3">
+              <section className="rounded-xl bg-[#123A31] border border-[#2C6152] p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <h2 className="font-extrabold text-sm text-white flex items-center gap-2">
-                    <Microscope className="w-4 h-4 text-[#81B64C]" />
+                    <Microscope className="w-4 h-4 text-[#35B57C]" />
                     Analyzer &amp; Combined Games Snapshot
                   </h2>
                   <button
                     type="button"
                     onClick={() => setActiveTab("analysis")}
-                    className="text-xs font-bold text-[#9AE05E] hover:text-white cursor-pointer"
+                    className="text-xs font-bold text-[#7BE0AE] hover:text-white cursor-pointer"
                   >
                     Open Analyzer Tab →
                   </button>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
-                  <div className="rounded-lg bg-[#201E1B] border border-[#F5B731]/30 p-3">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#FDE39C]">
+                  <div className="rounded-lg bg-[#092019] border border-[#F9B233]/30 p-3">
+                    <div className="text-[11px] font-bold text-[#FDE39C]">
                       Combined Games
                     </div>
-                    <div className="font-mono text-xl font-black text-[#F5B731] mt-0.5">
+                    <div className="font-mono text-xl font-black text-[#F9B233] mt-0.5">
                       {formatNumber(data.analysisSummary.combinedGamesTotal)}
                     </div>
-                    <div className="text-[10px] text-[#9B9892]">
+                    <div className="text-[11px] text-[#A9C2B4]">
                       {formatNumber(data.analysisSummary.totalPlatformMatches)} Dabaru +{" "}
                       {formatNumber(data.analysisSummary.importedAnalyses)} imported
                     </div>
                   </div>
-                  <div className="rounded-lg bg-[#201E1B] border border-[#3A3833] p-3">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#BABABA]">
+                  <div className="rounded-lg bg-[#092019] border border-[#2C6152] p-3">
+                    <div className="text-[11px] font-bold text-[#E3E9D8]">
                       Total Analyses
                     </div>
-                    <div className="font-mono text-xl font-black text-[#81B64C] mt-0.5">
+                    <div className="font-mono text-xl font-black text-[#35B57C] mt-0.5">
                       {formatNumber(data.analysisSummary.realAnalyses)}
                     </div>
-                    <div className="text-[10px] text-[#9B9892]">
+                    <div className="text-[11px] text-[#A9C2B4]">
                       +{formatNumber(data.analysisSummary.analysesToday)} today
                     </div>
                   </div>
-                  <div className="rounded-lg bg-[#201E1B] border border-[#3A3833] p-3">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#BABABA]">
+                  <div className="rounded-lg bg-[#092019] border border-[#2C6152] p-3">
+                    <div className="text-[11px] font-bold text-[#E3E9D8]">
                       Unique Analysts
                     </div>
                     <div className="font-mono text-xl font-black text-white mt-0.5">
                       {formatNumber(data.analysisSummary.uniqueAnalysts)}
                     </div>
-                    <div className="text-[10px] text-[#9B9892]">
+                    <div className="text-[11px] text-[#A9C2B4]">
                       {data.analysisSummary.ingameReviewRatePct}% review rate
                     </div>
                   </div>
-                  <div className="rounded-lg bg-[#201E1B] border border-[#3A3833] p-3">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#BABABA]">
+                  <div className="rounded-lg bg-[#092019] border border-[#2C6152] p-3">
+                    <div className="text-[11px] font-bold text-[#E3E9D8]">
                       In-Game Reviews
                     </div>
                     <div className="font-mono text-xl font-black text-white mt-0.5">
                       {formatNumber(data.analysisSummary.ingameAnalyses)}
                     </div>
-                    <div className="text-[10px] text-[#9B9892]">
+                    <div className="text-[11px] text-[#A9C2B4]">
                       {formatNumber(data.analysisSummary.ingamePostGame)} post ·{" "}
                       {formatNumber(data.analysisSummary.ingameHistory)} My Games
                     </div>
                   </div>
-                  <div className="rounded-lg bg-[#201E1B] border border-[#3A3833] p-3 col-span-2 sm:col-span-1">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#BABABA]">
+                  <div className="rounded-lg bg-[#092019] border border-[#2C6152] p-3 col-span-2 sm:col-span-1">
+                    <div className="text-[11px] font-bold text-[#E3E9D8]">
                       External Imports
                     </div>
                     <div className="font-mono text-xl font-black text-white mt-0.5">
                       {formatNumber(data.analysisSummary.importedAnalyses)}
                     </div>
-                    <div className="text-[10px] text-[#9B9892]">
+                    <div className="text-[11px] text-[#A9C2B4]">
                       {formatNumber(data.analysisSummary.chesscomAnalyses)} Chess.com ·{" "}
                       {formatNumber(data.analysisSummary.otherImportedAnalyses)} other
                     </div>
@@ -1176,10 +1176,10 @@ export function AdminDashboard() {
             <section className="space-y-2.5">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <h2 className="font-extrabold text-sm text-white flex items-center gap-2">
-                  <Timer className="w-4 h-4 text-[#F5B731]" />
+                  <Timer className="w-4 h-4 text-[#F9B233]" />
                   Time Control Breakdown
                 </h2>
-                <span className="text-[11px] text-[#9B9892]">
+                <span className="text-xs text-[#A9C2B4]">
                   Estimated playtime derived from mode clock, move count &amp; ending type
                 </span>
               </div>
@@ -1192,14 +1192,14 @@ export function AdminDashboard() {
                   return (
                     <div
                       key={tcId}
-                      className={`rounded-xl bg-[#262421] border ${style.borderHover} p-4 flex flex-col gap-3`}
+                      className={`rounded-xl bg-[#123A31] border ${style.borderHover} p-4 flex flex-col gap-3`}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-extrabold ${style.badgeBg}`}>
+                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-extrabold ${style.badgeBg}`}>
                           <Icon className="w-3.5 h-3.5" />
                           {tc.label} {tc.modeName}
                         </span>
-                        <span className="font-mono text-xs font-bold text-[#D4D2CC]">
+                        <span className="font-mono text-xs font-bold text-[#E3E9D8]">
                           {tc.sharePct}%
                         </span>
                       </div>
@@ -1212,7 +1212,7 @@ export function AdminDashboard() {
                           <div className="font-mono text-xs font-bold text-white">
                             {formatPlaytime(tc.playSeconds)}
                           </div>
-                          <div className="text-[10px] text-[#9B9892]">est. played</div>
+                          <div className="text-[11px] text-[#A9C2B4]">est. played</div>
                         </div>
                       </div>
 
@@ -1223,26 +1223,26 @@ export function AdminDashboard() {
                         />
                       </div>
 
-                      <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[#34322D] text-[11px]">
+                      <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[#2C6152] text-xs">
                         <div>
-                          <div className="text-[9px] uppercase text-[#8E8B86]">Today</div>
+                          <div className="text-[11px] uppercase text-[#A9C2B4]">Today</div>
                           <div className="font-mono font-bold text-white">{tc.matchesToday}</div>
                         </div>
                         <div>
-                          <div className="text-[9px] uppercase text-[#8E8B86]">Avg Moves</div>
+                          <div className="text-[11px] uppercase text-[#A9C2B4]">Avg Moves</div>
                           <div className="font-mono font-bold text-white">{pliesToMoves(tc.avgMoves)}</div>
                         </div>
                         <div
                           className="text-right"
                           title={`Friend Link: ${tc.friendMatches} · Random PvP: ${tc.queueMatches} · AI Bot: ${tc.aiMatches}`}
                         >
-                          <div className="text-[9px] uppercase text-[#8E8B86]">Frnd / PvP / AI</div>
+                          <div className="text-[11px] uppercase text-[#A9C2B4]">Frnd / PvP / AI</div>
                           <div className="font-mono font-bold">
                             <span className="text-[#C084FC]">{tc.friendMatches}</span>
                             <span className="text-[#6E6B66]"> / </span>
                             <span className="text-[#60A5FA]">{tc.queueMatches}</span>
                             <span className="text-[#6E6B66]"> / </span>
-                            <span className="text-[#81B64C]">{tc.aiMatches}</span>
+                            <span className="text-[#35B57C]">{tc.aiMatches}</span>
                           </div>
                         </div>
                       </div>
@@ -1253,16 +1253,16 @@ export function AdminDashboard() {
             </section>
 
             {/* SECTION 3: Match Modes — Random vs Challenge a Friend */}
-            <section className="rounded-xl bg-[#262421] border border-[#3A3833] p-4 sm:p-5 space-y-4">
+            <section className="rounded-xl bg-[#123A31] border border-[#2C6152] p-4 sm:p-5 space-y-4">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <h2 className="font-extrabold text-sm text-white flex items-center gap-2">
                   <Swords className="w-4 h-4 text-[#C084FC]" />
                   Match Modes: Random vs Challenge a Friend
                 </h2>
-                <div className="flex items-center gap-3 text-[11px] font-mono font-bold flex-wrap">
+                <div className="flex items-center gap-3 text-xs font-mono font-bold flex-wrap">
                   <span className="text-[#C084FC]">Friend Link {data.matchModes.friend.sharePct}%</span>
                   <span className="text-[#60A5FA]">Random PvP {data.matchModes.randomHuman.sharePct}%</span>
-                  <span className="text-[#81B64C]">AI Bot {data.matchModes.ai.sharePct}%</span>
+                  <span className="text-[#35B57C]">AI Bot {data.matchModes.ai.sharePct}%</span>
                 </div>
               </div>
 
@@ -1280,14 +1280,14 @@ export function AdminDashboard() {
                 />
                 <div
                   style={{ width: `${data.matchModes.ai.sharePct}%` }}
-                  className="h-full bg-[#81B64C] transition-all"
+                  className="h-full bg-[#35B57C] transition-all"
                   title={`Random Queue (AI Bot): ${data.matchModes.ai.matches} (${data.matchModes.ai.sharePct}%)`}
                 />
               </div>
 
               {/* High-level 2-way comparison: Normal / Random vs Room Link */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="rounded-lg bg-[#201E1B] border border-[#34322D] px-3.5 py-2.5 flex items-center justify-between gap-3">
+                <div className="rounded-lg bg-[#092019] border border-[#2C6152] px-3.5 py-2.5 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <div className="w-7 h-7 rounded-lg bg-[#60A5FA]/12 border border-[#60A5FA]/35 flex items-center justify-center shrink-0">
                       <Shuffle className="w-3.5 h-3.5 text-[#60A5FA]" />
@@ -1296,26 +1296,26 @@ export function AdminDashboard() {
                       <div className="text-xs font-extrabold text-white truncate">
                         Normal / Random Play
                       </div>
-                      <div className="text-[10px] text-[#9B9892]">
+                      <div className="text-[11px] text-[#A9C2B4]">
                         Random PvP + AI Queue ·{" "}
-                        <strong className="text-[#E5E3DE]">{formatNumber(data.matchModes.randomTotal.uniquePlayers)}</strong> gamers
+                        <strong className="text-[#E3E9D8]">{formatNumber(data.matchModes.randomTotal.uniquePlayers)}</strong> gamers
                       </div>
                     </div>
                   </div>
                   <div className="text-right shrink-0">
                     <div className="font-mono text-base font-black text-white">
                       {formatNumber(data.matchModes.randomTotal.matches)}{" "}
-                      <span className="text-[11px] font-bold text-[#9B9892]">
+                      <span className="text-xs font-bold text-[#A9C2B4]">
                         ({data.matchModes.randomTotal.sharePct}%)
                       </span>
                     </div>
-                    <div className="text-[10px] font-mono text-[#9B9892]">
+                    <div className="text-[11px] font-mono text-[#A9C2B4]">
                       {data.matchModes.randomTotal.matchesToday} today
                     </div>
                   </div>
                 </div>
 
-                <div className="rounded-lg bg-[#201E1B] border border-[#A855F7]/35 px-3.5 py-2.5 flex items-center justify-between gap-3">
+                <div className="rounded-lg bg-[#092019] border border-[#A855F7]/35 px-3.5 py-2.5 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <div className="w-7 h-7 rounded-lg bg-[#A855F7]/15 border border-[#A855F7]/40 flex items-center justify-center shrink-0">
                       <Link2 className="w-3.5 h-3.5 text-[#C084FC]" />
@@ -1324,20 +1324,20 @@ export function AdminDashboard() {
                       <div className="text-xs font-extrabold text-white truncate">
                         Challenge a Friend (Room Link)
                       </div>
-                      <div className="text-[10px] text-[#9B9892]">
+                      <div className="text-[11px] text-[#A9C2B4]">
                         <strong className="text-[#C084FC]">{formatNumber(data.matchModes.friend.uniquePlayers)}</strong> gamers ·{" "}
-                        <strong className="text-[#E5E3DE]">{data.matchModes.friend.pvpSharePct}%</strong> of human PvP
+                        <strong className="text-[#E3E9D8]">{data.matchModes.friend.pvpSharePct}%</strong> of human PvP
                       </div>
                     </div>
                   </div>
                   <div className="text-right shrink-0">
                     <div className="font-mono text-base font-black text-[#C084FC]">
                       {formatNumber(data.matchModes.friend.matches)}{" "}
-                      <span className="text-[11px] font-bold text-[#9B9892]">
+                      <span className="text-xs font-bold text-[#A9C2B4]">
                         ({data.matchModes.friend.sharePct}%)
                       </span>
                     </div>
-                    <div className="text-[10px] font-mono text-[#9B9892]">
+                    <div className="text-[11px] font-mono text-[#A9C2B4]">
                       {data.matchModes.friend.matchesToday} today
                     </div>
                   </div>
@@ -1347,7 +1347,7 @@ export function AdminDashboard() {
               {/* Balanced 3-Column Mode Cards */}
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
                 {/* Card 1: Challenge a Friend (Room Link) */}
-                <div className="rounded-xl bg-[#201E1B] border border-[#A855F7]/35 p-4 flex flex-col gap-3">
+                <div className="rounded-xl bg-[#092019] border border-[#A855F7]/35 p-4 flex flex-col gap-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
                       <div className="w-8 h-8 rounded-lg bg-[#A855F7]/15 border border-[#A855F7]/40 flex items-center justify-center shrink-0">
@@ -1355,7 +1355,7 @@ export function AdminDashboard() {
                       </div>
                       <div className="min-w-0">
                         <div className="text-sm font-extrabold text-white truncate">Challenge a Friend</div>
-                        <div className="text-[11px] text-[#9B9892]">
+                        <div className="text-xs text-[#A9C2B4]">
                           Live: <strong className="text-[#C084FC]">{data.matchModes.friend.activePlayingRooms}</strong> · Waiting: <strong className="text-white">{data.matchModes.friend.waitingRooms}</strong>
                         </div>
                       </div>
@@ -1364,61 +1364,61 @@ export function AdminDashboard() {
                       <div className="font-mono text-2xl font-black text-[#C084FC]">
                         {formatNumber(data.matchModes.friend.matches)}
                       </div>
-                      <div className="text-[10px] font-mono text-[#9B9892]">
+                      <div className="text-[11px] font-mono text-[#A9C2B4]">
                         {data.matchModes.friend.matchesToday} today
                       </div>
                     </div>
                   </div>
 
                   <div className="grid grid-cols-3 gap-2 text-center">
-                    <div className="rounded-lg bg-[#262421] p-2 border border-[#34322D]">
-                      <div className="text-[10px] uppercase text-[#8E8B86]">Players</div>
+                    <div className="rounded-lg bg-[#123A31] p-2 border border-[#2C6152]">
+                      <div className="text-[11px] uppercase text-[#A9C2B4]">Players</div>
                       <div className="font-mono text-sm font-bold text-[#C084FC]">{formatNumber(data.matchModes.friend.uniquePlayers)}</div>
                     </div>
-                    <div className="rounded-lg bg-[#262421] p-2 border border-[#34322D]">
-                      <div className="text-[10px] uppercase text-[#8E8B86]">Est. Time</div>
+                    <div className="rounded-lg bg-[#123A31] p-2 border border-[#2C6152]">
+                      <div className="text-[11px] uppercase text-[#A9C2B4]">Est. Time</div>
                       <div className="font-mono text-sm font-bold text-white">{formatPlaytime(data.matchModes.friend.playSeconds)}</div>
                     </div>
-                    <div className="rounded-lg bg-[#262421] p-2 border border-[#34322D]">
-                      <div className="text-[10px] uppercase text-[#8E8B86]">Avg Moves</div>
+                    <div className="rounded-lg bg-[#123A31] p-2 border border-[#2C6152]">
+                      <div className="text-[11px] uppercase text-[#A9C2B4]">Avg Moves</div>
                       <div className="font-mono text-sm font-bold text-white">{pliesToMoves(data.matchModes.friend.avgMoves)}</div>
                     </div>
                   </div>
 
                   {/* Room Link Funnel */}
-                  <div className="grid grid-cols-3 gap-2 text-center rounded-lg bg-[#1A1816] border border-[#34322D] p-2 text-[11px]">
+                  <div className="grid grid-cols-3 gap-2 text-center rounded-lg bg-[#1A1816] border border-[#2C6152] p-2 text-xs">
                     <div>
-                      <div className="text-[9px] uppercase text-[#8E8B86]">Created</div>
+                      <div className="text-[11px] uppercase text-[#A9C2B4]">Created</div>
                       <div className="font-mono font-bold text-white">
                         {formatNumber(data.matchModes.friend.roomsCreated)}
-                        <span className="text-[9px] text-[#9B9892] ml-1">+{data.matchModes.friend.roomsCreatedToday}</span>
+                        <span className="text-[11px] text-[#A9C2B4] ml-1">+{data.matchModes.friend.roomsCreatedToday}</span>
                       </div>
                     </div>
                     <div>
-                      <div className="text-[9px] uppercase text-[#8E8B86]">Joined</div>
-                      <div className="font-mono font-bold text-[#9AE05E]">
+                      <div className="text-[11px] uppercase text-[#A9C2B4]">Joined</div>
+                      <div className="font-mono font-bold text-[#7BE0AE]">
                         {formatNumber(data.matchModes.friend.roomsJoined)}
-                        <span className="text-[9px] text-[#9B9892] ml-1">{data.matchModes.friend.joinRatePct}%</span>
+                        <span className="text-[11px] text-[#A9C2B4] ml-1">{data.matchModes.friend.joinRatePct}%</span>
                       </div>
                     </div>
                     <div>
-                      <div className="text-[9px] uppercase text-[#8E8B86]">Cancelled</div>
+                      <div className="text-[11px] uppercase text-[#A9C2B4]">Cancelled</div>
                       <div className="font-mono font-bold text-[#FF8585]">
                         {formatNumber(data.matchModes.friend.roomsCancelled)}
                       </div>
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between text-[11px] text-[#BABABA] pt-1 mt-auto font-mono flex-wrap gap-2">
-                    <span>Mate: <strong className="text-[#9AE05E]">{data.matchModes.friend.outcomes.checkmate}</strong></span>
+                  <div className="flex items-center justify-between text-xs text-[#E3E9D8] pt-1 mt-auto font-mono flex-wrap gap-2">
+                    <span>Mate: <strong className="text-[#7BE0AE]">{data.matchModes.friend.outcomes.checkmate}</strong></span>
                     <span>Resign: <strong className="text-[#FF8585]">{data.matchModes.friend.outcomes.resign}</strong></span>
-                    <span>TO: <strong className="text-[#F5B731]">{data.matchModes.friend.outcomes.timeout}</strong></span>
+                    <span>TO: <strong className="text-[#F9B233]">{data.matchModes.friend.outcomes.timeout}</strong></span>
                     <span>Draw: <strong className="text-white">{data.matchModes.friend.outcomes.draw}</strong></span>
                   </div>
                 </div>
 
                 {/* Card 2: Random Player (Human PvP Queue) */}
-                <div className="rounded-xl bg-[#201E1B] border border-[#60A5FA]/35 p-4 flex flex-col gap-3">
+                <div className="rounded-xl bg-[#092019] border border-[#60A5FA]/35 p-4 flex flex-col gap-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
                       <div className="w-8 h-8 rounded-lg bg-[#60A5FA]/15 border border-[#60A5FA]/40 flex items-center justify-center shrink-0">
@@ -1426,7 +1426,7 @@ export function AdminDashboard() {
                       </div>
                       <div className="min-w-0">
                         <div className="text-sm font-extrabold text-white truncate">Random Player (PvP)</div>
-                        <div className="text-[11px] text-[#9B9892]">
+                        <div className="text-xs text-[#A9C2B4]">
                           Live Queue: <strong className="text-[#60A5FA]">{data.matchModes.randomHuman.activePlayingRooms}</strong> · PvP: <strong className="text-white">{data.matchModes.randomHuman.pvpSharePct}%</strong>
                         </div>
                       </div>
@@ -1435,110 +1435,110 @@ export function AdminDashboard() {
                       <div className="font-mono text-2xl font-black text-[#60A5FA]">
                         {formatNumber(data.matchModes.randomHuman.matches)}
                       </div>
-                      <div className="text-[10px] font-mono text-[#9B9892]">
+                      <div className="text-[11px] font-mono text-[#A9C2B4]">
                         {data.matchModes.randomHuman.matchesToday} today
                       </div>
                     </div>
                   </div>
 
                   <div className="grid grid-cols-3 gap-2 text-center">
-                    <div className="rounded-lg bg-[#262421] p-2 border border-[#34322D]">
-                      <div className="text-[10px] uppercase text-[#8E8B86]">Players</div>
+                    <div className="rounded-lg bg-[#123A31] p-2 border border-[#2C6152]">
+                      <div className="text-[11px] uppercase text-[#A9C2B4]">Players</div>
                       <div className="font-mono text-sm font-bold text-[#60A5FA]">{formatNumber(data.matchModes.randomHuman.uniquePlayers)}</div>
                     </div>
-                    <div className="rounded-lg bg-[#262421] p-2 border border-[#34322D]">
-                      <div className="text-[10px] uppercase text-[#8E8B86]">Est. Time</div>
+                    <div className="rounded-lg bg-[#123A31] p-2 border border-[#2C6152]">
+                      <div className="text-[11px] uppercase text-[#A9C2B4]">Est. Time</div>
                       <div className="font-mono text-sm font-bold text-white">{formatPlaytime(data.matchModes.randomHuman.playSeconds)}</div>
                     </div>
-                    <div className="rounded-lg bg-[#262421] p-2 border border-[#34322D]">
-                      <div className="text-[10px] uppercase text-[#8E8B86]">Avg Moves</div>
+                    <div className="rounded-lg bg-[#123A31] p-2 border border-[#2C6152]">
+                      <div className="text-[11px] uppercase text-[#A9C2B4]">Avg Moves</div>
                       <div className="font-mono text-sm font-bold text-white">{pliesToMoves(data.matchModes.randomHuman.avgMoves)}</div>
                     </div>
                   </div>
 
                   {/* Queue Context Strip */}
-                  <div className="grid grid-cols-3 gap-2 text-center rounded-lg bg-[#1A1816] border border-[#34322D] p-2 text-[11px]">
+                  <div className="grid grid-cols-3 gap-2 text-center rounded-lg bg-[#1A1816] border border-[#2C6152] p-2 text-xs">
                     <div>
-                      <div className="text-[9px] uppercase text-[#8E8B86]">Source</div>
+                      <div className="text-[11px] uppercase text-[#A9C2B4]">Source</div>
                       <div className="font-mono font-bold text-[#60A5FA]">Public</div>
                     </div>
                     <div>
-                      <div className="text-[9px] uppercase text-[#8E8B86]">All Games</div>
+                      <div className="text-[11px] uppercase text-[#A9C2B4]">All Games</div>
                       <div className="font-mono font-bold text-white">{data.matchModes.randomHuman.sharePct}%</div>
                     </div>
                     <div>
-                      <div className="text-[9px] uppercase text-[#8E8B86]">PvP Share</div>
+                      <div className="text-[11px] uppercase text-[#A9C2B4]">PvP Share</div>
                       <div className="font-mono font-bold text-white">{data.matchModes.randomHuman.pvpSharePct}%</div>
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between text-[11px] text-[#BABABA] pt-1 mt-auto font-mono flex-wrap gap-2">
-                    <span>Mate: <strong className="text-[#9AE05E]">{data.matchModes.randomHuman.outcomes.checkmate}</strong></span>
+                  <div className="flex items-center justify-between text-xs text-[#E3E9D8] pt-1 mt-auto font-mono flex-wrap gap-2">
+                    <span>Mate: <strong className="text-[#7BE0AE]">{data.matchModes.randomHuman.outcomes.checkmate}</strong></span>
                     <span>Resign: <strong className="text-[#FF8585]">{data.matchModes.randomHuman.outcomes.resign}</strong></span>
-                    <span>TO: <strong className="text-[#F5B731]">{data.matchModes.randomHuman.outcomes.timeout}</strong></span>
+                    <span>TO: <strong className="text-[#F9B233]">{data.matchModes.randomHuman.outcomes.timeout}</strong></span>
                     <span>Draw: <strong className="text-white">{data.matchModes.randomHuman.outcomes.draw}</strong></span>
                   </div>
                 </div>
 
                 {/* Card 3: Random Queue (AI Bot) */}
-                <div className="rounded-xl bg-[#201E1B] border border-[#81B64C]/35 p-4 flex flex-col gap-3">
+                <div className="rounded-xl bg-[#092019] border border-[#35B57C]/35 p-4 flex flex-col gap-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
-                      <div className="w-8 h-8 rounded-lg bg-[#81B64C]/18 border border-[#81B64C]/45 flex items-center justify-center shrink-0">
-                        <Bot className="w-4 h-4 text-[#81B64C]" />
+                      <div className="w-8 h-8 rounded-lg bg-[#35B57C]/18 border border-[#35B57C]/45 flex items-center justify-center shrink-0">
+                        <Bot className="w-4 h-4 text-[#35B57C]" />
                       </div>
                       <div className="min-w-0">
                         <div className="text-sm font-extrabold text-white truncate">Random Queue (AI)</div>
-                        <div className="text-[11px] text-[#9B9892]">
-                          Avg AI: <strong className="text-[#F5B731]">{data.matchModes.ai.avgAiRating}</strong> · Avg ELO: <strong className="text-white">{data.engagement.avgElo}</strong>
+                        <div className="text-xs text-[#A9C2B4]">
+                          Avg AI: <strong className="text-[#F9B233]">{data.matchModes.ai.avgAiRating}</strong> · Avg ELO: <strong className="text-white">{data.engagement.avgElo}</strong>
                         </div>
                       </div>
                     </div>
                     <div className="text-right shrink-0">
-                      <div className="font-mono text-2xl font-black text-[#81B64C]">
+                      <div className="font-mono text-2xl font-black text-[#35B57C]">
                         {formatNumber(data.matchModes.ai.matches)}
                       </div>
-                      <div className="text-[10px] font-mono text-[#9B9892]">
+                      <div className="text-[11px] font-mono text-[#A9C2B4]">
                         {data.matchModes.ai.matchesToday} today
                       </div>
                     </div>
                   </div>
 
                   <div className="grid grid-cols-3 gap-2 text-center">
-                    <div className="rounded-lg bg-[#262421] p-2 border border-[#34322D]">
-                      <div className="text-[10px] uppercase text-[#8E8B86]">Players</div>
-                      <div className="font-mono text-sm font-bold text-[#81B64C]">{formatNumber(data.matchModes.ai.uniquePlayers)}</div>
+                    <div className="rounded-lg bg-[#123A31] p-2 border border-[#2C6152]">
+                      <div className="text-[11px] uppercase text-[#A9C2B4]">Players</div>
+                      <div className="font-mono text-sm font-bold text-[#35B57C]">{formatNumber(data.matchModes.ai.uniquePlayers)}</div>
                     </div>
-                    <div className="rounded-lg bg-[#262421] p-2 border border-[#34322D]">
-                      <div className="text-[10px] uppercase text-[#8E8B86]">Est. Time</div>
+                    <div className="rounded-lg bg-[#123A31] p-2 border border-[#2C6152]">
+                      <div className="text-[11px] uppercase text-[#A9C2B4]">Est. Time</div>
                       <div className="font-mono text-sm font-bold text-white">{formatPlaytime(data.matchModes.ai.playSeconds)}</div>
                     </div>
-                    <div className="rounded-lg bg-[#262421] p-2 border border-[#34322D]">
-                      <div className="text-[10px] uppercase text-[#8E8B86]">Win Rate</div>
-                      <div className="font-mono text-sm font-bold text-[#9AE05E]">{data.matchModes.ai.humanWinRate}%</div>
+                    <div className="rounded-lg bg-[#123A31] p-2 border border-[#2C6152]">
+                      <div className="text-[11px] uppercase text-[#A9C2B4]">Win Rate</div>
+                      <div className="font-mono text-sm font-bold text-[#7BE0AE]">{data.matchModes.ai.humanWinRate}%</div>
                     </div>
                   </div>
 
                   {/* AI Record Strip */}
-                  <div className="grid grid-cols-3 gap-2 text-center rounded-lg bg-[#1A1816] border border-[#34322D] p-2 text-[11px]">
+                  <div className="grid grid-cols-3 gap-2 text-center rounded-lg bg-[#1A1816] border border-[#2C6152] p-2 text-xs">
                     <div>
-                      <div className="text-[9px] uppercase text-[#8E8B86]">Player W</div>
-                      <div className="font-mono font-bold text-[#9AE05E]">{data.matchModes.ai.humanWins}</div>
+                      <div className="text-[11px] uppercase text-[#A9C2B4]">Player W</div>
+                      <div className="font-mono font-bold text-[#7BE0AE]">{data.matchModes.ai.humanWins}</div>
                     </div>
                     <div>
-                      <div className="text-[9px] uppercase text-[#8E8B86]">Player L</div>
+                      <div className="text-[11px] uppercase text-[#A9C2B4]">Player L</div>
                       <div className="font-mono font-bold text-[#FF8585]">{data.matchModes.ai.humanLosses}</div>
                     </div>
                     <div>
-                      <div className="text-[9px] uppercase text-[#8E8B86]">Draws</div>
+                      <div className="text-[11px] uppercase text-[#A9C2B4]">Draws</div>
                       <div className="font-mono font-bold text-white">{data.matchModes.ai.humanDraws}</div>
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between text-[11px] text-[#BABABA] pt-1 mt-auto font-mono flex-wrap gap-2">
-                    <span>Mate: <strong className="text-[#9AE05E]">{data.matchModes.ai.outcomes.checkmate}</strong></span>
+                  <div className="flex items-center justify-between text-xs text-[#E3E9D8] pt-1 mt-auto font-mono flex-wrap gap-2">
+                    <span>Mate: <strong className="text-[#7BE0AE]">{data.matchModes.ai.outcomes.checkmate}</strong></span>
                     <span>Resign: <strong className="text-[#FF8585]">{data.matchModes.ai.outcomes.resign}</strong></span>
-                    <span>TO: <strong className="text-[#F5B731]">{data.matchModes.ai.outcomes.timeout}</strong></span>
+                    <span>TO: <strong className="text-[#F9B233]">{data.matchModes.ai.outcomes.timeout}</strong></span>
                     <span>Draw: <strong className="text-white">{data.matchModes.ai.outcomes.draw}</strong></span>
                   </div>
                 </div>
@@ -1548,14 +1548,14 @@ export function AdminDashboard() {
             {/* SECTION 4: Peak Hours & Activity Timing */}
             <section className="space-y-4">
               {/* 24-Hour Stacked Peak Chart */}
-              <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4 sm:p-5">
+              <div className="rounded-xl bg-[#123A31] border border-[#2C6152] p-4 sm:p-5">
                 <div className="flex items-start justify-between gap-3 mb-4 flex-wrap">
                   <div>
                     <h2 className="font-extrabold text-sm text-white flex items-center gap-2">
-                      <Clock className="w-4 h-4 text-[#F5B731]" />
+                      <Clock className="w-4 h-4 text-[#F9B233]" />
                       24-Hour Peak Playing Activity (Bangladesh Time / BST)
                     </h2>
-                    <p className="text-[11px] text-[#9B9892] mt-0.5">
+                    <p className="text-xs text-[#A9C2B4] mt-0.5">
                       Hover or click any hour bar to inspect exact PvP, AI &amp; playtime breakdown.
                     </p>
                   </div>
@@ -1567,10 +1567,10 @@ export function AdminDashboard() {
                         key={ph.hour}
                         type="button"
                         onClick={() => setSelectedHour(ph.hour)}
-                        className={`px-2.5 py-1 rounded-md border text-[11px] font-mono font-bold cursor-pointer transition-colors ${
+                        className={`px-2.5 py-1 rounded-md border text-xs font-mono font-bold cursor-pointer transition-colors ${
                           idx === 0
-                            ? "bg-[#F5B731]/18 border-[#F5B731]/55 text-[#F5B731]"
-                            : "bg-[#201E1B] border-[#3A3833] text-[#D4D2CC] hover:border-[#81B64C]"
+                            ? "bg-[#F9B233]/18 border-[#F9B233]/55 text-[#F9B233]"
+                            : "bg-[#092019] border-[#2C6152] text-[#E3E9D8] hover:border-[#35B57C]"
                         }`}
                       >
                         #{idx + 1} {ph.label} ({ph.matches})
@@ -1581,28 +1581,28 @@ export function AdminDashboard() {
 
                 {/* Selected / Peak Hour Inspection Bar */}
                 {inspectedHour && (
-                  <div className="mb-3 rounded-lg bg-[#201E1B] border border-[#3A3833] px-3.5 py-2 flex items-center justify-between gap-3 flex-wrap text-xs">
+                  <div className="mb-3 rounded-lg bg-[#092019] border border-[#2C6152] px-3.5 py-2 flex items-center justify-between gap-3 flex-wrap text-xs">
                     <div className="flex items-center gap-2 font-bold text-white">
-                      <Flame className="w-3.5 h-3.5 text-[#F5B731]" />
+                      <Flame className="w-3.5 h-3.5 text-[#F9B233]" />
                       <span>{inspectedHour.label} BST</span>
                       {data.peak.peakHour?.hour === inspectedHour.hour && (
-                        <span className="px-1.5 py-0.5 rounded bg-[#F5B731]/20 text-[#F5B731] text-[9px] uppercase font-extrabold">
+                        <span className="px-1.5 py-0.5 rounded bg-[#F9B233]/20 text-[#F9B233] text-[11px] uppercase font-extrabold">
                           Peak
                         </span>
                       )}
                     </div>
-                    <div className="flex items-center gap-4 font-mono text-[11px] flex-wrap">
+                    <div className="flex items-center gap-4 font-mono text-xs flex-wrap">
                       <span className="text-white">Total: <strong>{inspectedHour.matches}</strong></span>
                       <span className="text-[#C084FC]">Friend: <strong>{inspectedHour.friendMatches}</strong></span>
                       <span className="text-[#60A5FA]">Random PvP: <strong>{inspectedHour.queueMatches}</strong></span>
-                      <span className="text-[#81B64C]">AI: <strong>{inspectedHour.aiMatches}</strong></span>
-                      <span className="text-[#F5B731]">Est. Time: <strong>{formatPlaytime(inspectedHour.playSeconds)}</strong></span>
+                      <span className="text-[#35B57C]">AI: <strong>{inspectedHour.aiMatches}</strong></span>
+                      <span className="text-[#F9B233]">Est. Time: <strong>{formatPlaytime(inspectedHour.playSeconds)}</strong></span>
                     </div>
                   </div>
                 )}
 
                 {/* Legend */}
-                <div className="flex items-center gap-4 text-[10px] font-bold uppercase tracking-wider text-[#9B9892] mb-2 flex-wrap">
+                <div className="flex items-center gap-4 text-[11px] font-bold text-[#A9C2B4] mb-2 flex-wrap">
                   <span className="inline-flex items-center gap-1.5">
                     <span className="w-2.5 h-2.5 rounded-xs bg-[#A855F7]" /> Friend Link
                   </span>
@@ -1610,10 +1610,10 @@ export function AdminDashboard() {
                     <span className="w-2.5 h-2.5 rounded-xs bg-[#60A5FA]" /> Random PvP
                   </span>
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-xs bg-[#81B64C]" /> AI Bot
+                    <span className="w-2.5 h-2.5 rounded-xs bg-[#35B57C]" /> AI Bot
                   </span>
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-xs ring-2 ring-[#F5B731]" /> Peak Hour
+                    <span className="w-2.5 h-2.5 rounded-xs ring-2 ring-[#F9B233]" /> Peak Hour
                   </span>
                 </div>
 
@@ -1638,11 +1638,11 @@ export function AdminDashboard() {
                           style={{ height: `${totalPct}%` }}
                           className={`w-full rounded-t-[3px] overflow-hidden flex flex-col justify-end transition-all ${
                             isPeak
-                              ? "ring-2 ring-[#F5B731]"
+                              ? "ring-2 ring-[#F9B233]"
                               : isSelected
                                 ? "ring-1 ring-white/70"
                                 : "group-hover:brightness-115"
-                          } ${h.matches === 0 ? "bg-[#383531]" : "bg-[#81B64C]"}`}
+                          } ${h.matches === 0 ? "bg-[#1B4A3F]" : "bg-[#35B57C]"}`}
                         >
                           {h.matches > 0 && friendShare > 0 && (
                             <div
@@ -1658,8 +1658,8 @@ export function AdminDashboard() {
                           )}
                         </div>
                         <span
-                          className={`text-[9px] font-mono mt-1 leading-none ${
-                            isPeak ? "text-[#F5B731] font-bold" : "text-[#8E8B86]"
+                          className={`text-[11px] font-mono mt-1 leading-none ${
+                            isPeak ? "text-[#F9B233] font-bold" : "text-[#A9C2B4]"
                           }`}
                         >
                           {h.hour % 3 === 0 ? h.hour : ""}
@@ -1672,47 +1672,47 @@ export function AdminDashboard() {
 
               {/* 7-Day Trend + Time-of-Day & Weekday */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4 sm:p-5">
+                <div className="rounded-xl bg-[#123A31] border border-[#2C6152] p-4 sm:p-5">
                   <div className="flex items-center justify-between mb-3">
                     <h3 className="font-extrabold text-sm text-white flex items-center gap-2">
-                      <TrendingUp className="w-4 h-4 text-[#81B64C]" />
+                      <TrendingUp className="w-4 h-4 text-[#35B57C]" />
                       Last 7 Days (Matches, Hours &amp; New Users)
                     </h3>
                   </div>
                   <div className="space-y-2.5">
                     {data.peak.dailyTrend.map((d) => (
                       <div key={d.date} className="grid grid-cols-[50px_1fr_178px] items-center gap-2.5 text-xs">
-                        <span className="font-mono text-[#BABABA]">{d.label}</span>
+                        <span className="font-mono text-[#E3E9D8]">{d.label}</span>
                         <div className="h-4 rounded bg-[#1E1C19] overflow-hidden">
                           <div
                             style={{ width: `${d.matches > 0 ? Math.max(5, Math.round((d.matches / maxDailyMatches) * 100)) : 0}%` }}
-                            className="h-full bg-[#81B64C] rounded"
+                            className="h-full bg-[#35B57C] rounded"
                           />
                         </div>
-                        <span className="font-mono text-right text-[11px] text-[#E5E3DE] whitespace-nowrap">
-                          {d.matches} games · <span className="text-[#60A5FA]">{formatPlaytime(d.playSeconds)}</span> · <span className="text-[#9AE05E]">+{d.newUsers}u</span>
+                        <span className="font-mono text-right text-xs text-[#E3E9D8] whitespace-nowrap">
+                          {d.matches} games · <span className="text-[#60A5FA]">{formatPlaytime(d.playSeconds)}</span> · <span className="text-[#7BE0AE]">+{d.newUsers}u</span>
                         </span>
                       </div>
                     ))}
                   </div>
                 </div>
 
-                <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4 sm:p-5 space-y-4">
+                <div className="rounded-xl bg-[#123A31] border border-[#2C6152] p-4 sm:p-5 space-y-4">
                   <div>
                     <h3 className="font-extrabold text-sm text-white flex items-center gap-2 mb-3">
-                      <Calendar className="w-4 h-4 text-[#F5B731]" />
+                      <Calendar className="w-4 h-4 text-[#F9B233]" />
                       Time-of-Day Windows (BST)
                     </h3>
                     <div className="grid grid-cols-2 gap-2.5">
                       {data.peak.timeOfDayBuckets.map((b) => (
-                        <div key={b.key} className="rounded-lg bg-[#201E1B] border border-[#34322D] p-3">
-                          <div className="flex items-center justify-between text-[11px]">
+                        <div key={b.key} className="rounded-lg bg-[#092019] border border-[#2C6152] p-3">
+                          <div className="flex items-center justify-between text-xs">
                             <span className="font-bold text-white">{b.label}</span>
-                            <span className="font-mono text-[#F5B731] font-bold">{b.sharePct}%</span>
+                            <span className="font-mono text-[#F9B233] font-bold">{b.sharePct}%</span>
                           </div>
-                          <div className="text-[10px] text-[#8E8B86] mb-1.5">{b.range}</div>
+                          <div className="text-[11px] text-[#A9C2B4] mb-1.5">{b.range}</div>
                           <div className="flex items-baseline justify-between font-mono text-xs">
-                            <span className="text-[#9AE05E] font-bold">{b.matches} games</span>
+                            <span className="text-[#7BE0AE] font-bold">{b.matches} games</span>
                             <span className="text-[#60A5FA]">{formatPlaytime(b.playSeconds)}</span>
                           </div>
                         </div>
@@ -1720,10 +1720,10 @@ export function AdminDashboard() {
                     </div>
                   </div>
 
-                  <div className="pt-2 border-t border-[#34322D]">
-                    <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[#9B9892] mb-2">
+                  <div className="pt-2 border-t border-[#2C6152]">
+                    <div className="flex items-center justify-between text-xs font-bold text-[#A9C2B4] mb-2">
                       <span>Day of Week Activity</span>
-                      <span className="text-[#F5B731]">Peak: {data.peak.peakDay?.day ?? "—"}</span>
+                      <span className="text-[#F9B233]">Peak: {data.peak.peakDay?.day ?? "—"}</span>
                     </div>
                     <div className="grid grid-cols-7 gap-1.5 items-end h-[58px]">
                       {data.peak.weekdayActivity.map((w) => {
@@ -1738,10 +1738,10 @@ export function AdminDashboard() {
                             <div
                               style={{ height: `${pct}%` }}
                               className={`w-full rounded-t-[3px] ${
-                                isPeakDay ? "bg-[#F5B731]" : w.matches > 0 ? "bg-[#81B64C]/85" : "bg-[#383531]"
+                                isPeakDay ? "bg-[#F9B233]" : w.matches > 0 ? "bg-[#35B57C]/85" : "bg-[#1B4A3F]"
                               }`}
                             />
-                            <span className="text-[9px] font-mono text-[#9B9892] mt-1">{w.day}</span>
+                            <span className="text-[11px] font-mono text-[#A9C2B4] mt-1">{w.day}</span>
                           </div>
                         );
                       })}
@@ -1753,28 +1753,28 @@ export function AdminDashboard() {
 
             {/* SECTION 5: Player Retention Funnel & How Matches End */}
             <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4 sm:p-5 space-y-4">
+              <div className="rounded-xl bg-[#123A31] border border-[#2C6152] p-4 sm:p-5 space-y-4">
                 <div className="flex items-center justify-between">
                   <h2 className="font-extrabold text-sm text-white flex items-center gap-2">
-                    <Activity className="w-4 h-4 text-[#81B64C]" />
+                    <Activity className="w-4 h-4 text-[#35B57C]" />
                     Player Retention &amp; Engagement
                   </h2>
-                  <span className="text-[11px] font-mono text-[#9B9892]">
+                  <span className="text-xs font-mono text-[#A9C2B4]">
                     {formatNumber(Math.round(data.playtime.totalMoves / 2))} total moves
                   </span>
                 </div>
 
                 <div className="grid grid-cols-3 gap-2.5 text-center">
-                  <div className="rounded-lg bg-[#201E1B] border border-[#34322D] p-2.5">
-                    <div className="text-[10px] uppercase text-[#9B9892]">Active 1h</div>
-                    <div className="font-mono text-xl font-black text-[#81B64C]">{data.engagement.activeLast1h}</div>
+                  <div className="rounded-lg bg-[#092019] border border-[#2C6152] p-2.5">
+                    <div className="text-[11px] uppercase text-[#A9C2B4]">Active 1h</div>
+                    <div className="font-mono text-xl font-black text-[#35B57C]">{data.engagement.activeLast1h}</div>
                   </div>
-                  <div className="rounded-lg bg-[#201E1B] border border-[#34322D] p-2.5">
-                    <div className="text-[10px] uppercase text-[#9B9892]">Active 24h</div>
-                    <div className="font-mono text-xl font-black text-[#F5B731]">{data.engagement.activeLast24h}</div>
+                  <div className="rounded-lg bg-[#092019] border border-[#2C6152] p-2.5">
+                    <div className="text-[11px] uppercase text-[#A9C2B4]">Active 24h</div>
+                    <div className="font-mono text-xl font-black text-[#F9B233]">{data.engagement.activeLast24h}</div>
                   </div>
-                  <div className="rounded-lg bg-[#201E1B] border border-[#34322D] p-2.5">
-                    <div className="text-[10px] uppercase text-[#9B9892]">Active 7d</div>
+                  <div className="rounded-lg bg-[#092019] border border-[#2C6152] p-2.5">
+                    <div className="text-[11px] uppercase text-[#A9C2B4]">Active 7d</div>
                     <div className="font-mono text-xl font-black text-white">{data.engagement.activeLast7d}</div>
                   </div>
                 </div>
@@ -1782,9 +1782,9 @@ export function AdminDashboard() {
                 <div className="space-y-2.5">
                   {[
                     { label: "Total Players", count: data.usersSummary.totalUsers, color: "bg-[#60A5FA]" },
-                    { label: "Played ≥ 1 Game", count: data.engagement.playedAtLeastOne, color: "bg-[#81B64C]" },
+                    { label: "Played ≥ 1 Game", count: data.engagement.playedAtLeastOne, color: "bg-[#35B57C]" },
                     { label: "Returning (≥ 3 Games)", count: data.engagement.played3Plus, color: "bg-[#34D399]" },
-                    { label: "Power Players (≥ 10)", count: data.engagement.played10Plus, color: "bg-[#F5B731]" },
+                    { label: "Power Players (≥ 10)", count: data.engagement.played10Plus, color: "bg-[#F9B233]" },
                     { label: "Registered Accounts", count: data.usersSummary.registeredUsers, color: "bg-[#C084FC]" },
                   ].map((step) => {
                     const share = data.usersSummary.totalUsers > 0
@@ -1793,10 +1793,10 @@ export function AdminDashboard() {
                     return (
                       <div key={step.label} className="space-y-1 text-xs">
                         <div className="flex items-center justify-between">
-                          <span className="text-[#D4D2CC] font-semibold">{step.label}</span>
-                          <span className="font-mono text-[#E5E3DE]">
+                          <span className="text-[#E3E9D8] font-semibold">{step.label}</span>
+                          <span className="font-mono text-[#E3E9D8]">
                             <strong>{formatNumber(step.count)}</strong>{" "}
-                            <span className="text-[#8E8B86]">({share}%)</span>
+                            <span className="text-[#A9C2B4]">({share}%)</span>
                           </span>
                         </div>
                         <div className="h-2 rounded-full bg-[#1B1916] overflow-hidden">
@@ -1811,13 +1811,13 @@ export function AdminDashboard() {
                 </div>
               </div>
 
-              <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4 sm:p-5 space-y-4">
+              <div className="rounded-xl bg-[#123A31] border border-[#2C6152] p-4 sm:p-5 space-y-4">
                 <div className="flex items-center justify-between">
                   <h2 className="font-extrabold text-sm text-white flex items-center gap-2">
-                    <Crown className="w-4 h-4 text-[#F5B731]" />
+                    <Crown className="w-4 h-4 text-[#F9B233]" />
                     How Matches End
                   </h2>
-                  <span className="text-[11px] font-mono text-[#9B9892]">
+                  <span className="text-xs font-mono text-[#A9C2B4]">
                     Avg {pliesToMoves(data.matchesSummary.avgMoves)} moves/game
                   </span>
                 </div>
@@ -1828,15 +1828,15 @@ export function AdminDashboard() {
                     .map((o) => {
                       const meta = OUTCOME_META[o.key];
                       return (
-                        <div key={o.key} className="rounded-lg bg-[#201E1B] border border-[#34322D] p-3 space-y-1.5">
+                        <div key={o.key} className="rounded-lg bg-[#092019] border border-[#2C6152] p-3 space-y-1.5">
                           <div className="flex items-center justify-between text-xs">
                             <span className={`font-bold ${meta.color}`}>{meta.label}</span>
-                            <span className="font-mono text-[#E5E3DE]">
+                            <span className="font-mono text-[#E3E9D8]">
                               <strong>{formatNumber(o.count)}</strong> ({o.sharePct}%) ·{" "}
-                              <span className="text-[#9B9892]">avg {pliesToMoves(o.avgMoves)} moves</span>
+                              <span className="text-[#A9C2B4]">avg {pliesToMoves(o.avgMoves)} moves</span>
                             </span>
                           </div>
-                          <div className="h-2 rounded-full bg-[#181614] overflow-hidden">
+                          <div className="h-2 rounded-full bg-[#0C2A24] overflow-hidden">
                             <div
                               style={{ width: `${o.sharePct > 0 ? Math.max(3, o.sharePct) : 0}%` }}
                               className={`h-full rounded-full ${meta.bar}`}
@@ -1853,37 +1853,37 @@ export function AdminDashboard() {
             <section className="space-y-4">
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 {/* Most Active Districts (Top 15) */}
-                <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4 sm:p-5">
+                <div className="rounded-xl bg-[#123A31] border border-[#2C6152] p-4 sm:p-5">
                   <div className="flex items-center justify-between mb-3">
                     <h2 className="font-extrabold text-sm text-white flex items-center gap-2">
-                      <MapPin className="w-4 h-4 text-[#81B64C]" />
+                      <MapPin className="w-4 h-4 text-[#35B57C]" />
                       Most Active Districts (Top 15)
                     </h2>
-                    <span className="text-[11px] font-mono text-[#9B9892]">
+                    <span className="text-xs font-mono text-[#A9C2B4]">
                       {data.matchesSummary.districtsActivated}/64 active
                     </span>
                   </div>
                   <div className="space-y-2 text-xs">
                     {data.districts.topActiveZillas.map((z, i) => (
-                      <div key={z.id} className="rounded-lg bg-[#201E1B] px-3 py-2 space-y-1">
+                      <div key={z.id} className="rounded-lg bg-[#092019] px-3 py-2 space-y-1">
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-semibold text-white truncate">
-                            <span className="font-mono text-[#9B9892] mr-2">#{i + 1}</span>
+                            <span className="font-mono text-[#A9C2B4] mr-2">#{i + 1}</span>
                             {z.name}
                             {z.online > 0 && (
-                              <span className="ml-2 text-[10px] font-bold text-[#81B64C]">● {z.online}</span>
+                              <span className="ml-2 text-[11px] font-bold text-[#35B57C]">● {z.online}</span>
                             )}
                           </span>
-                          <span className="font-mono text-[11px] text-[#BABABA] shrink-0">
+                          <span className="font-mono text-xs text-[#E3E9D8] shrink-0">
                             <strong className="text-white">{z.totalGames}g</strong> · {z.playersCount}p ·{" "}
                             <span className="text-[#60A5FA]">{formatPlaytime(z.playSeconds)}</span> ·{" "}
-                            <span className="text-[#81B64C]">{z.elo}</span>
+                            <span className="text-[#35B57C]">{z.elo}</span>
                           </span>
                         </div>
-                        <div className="h-1.5 rounded-full bg-[#181614] overflow-hidden">
+                        <div className="h-1.5 rounded-full bg-[#0C2A24] overflow-hidden">
                           <div
                             style={{ width: `${z.totalGames > 0 ? Math.max(4, Math.round((z.totalGames / maxActiveZillaGames) * 100)) : 0}%` }}
-                            className="h-full bg-[#81B64C] rounded-full"
+                            className="h-full bg-[#35B57C] rounded-full"
                           />
                         </div>
                       </div>
@@ -1892,28 +1892,28 @@ export function AdminDashboard() {
                 </div>
 
                 {/* Top 15 Zillas by ELO */}
-                <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4 sm:p-5">
+                <div className="rounded-xl bg-[#123A31] border border-[#2C6152] p-4 sm:p-5">
                   <div className="flex items-center justify-between mb-3">
                     <h2 className="font-extrabold text-sm text-white flex items-center gap-2">
-                      <Trophy className="w-4 h-4 text-[#F5B731]" />
+                      <Trophy className="w-4 h-4 text-[#F9B233]" />
                       Top 15 Zillas by ELO
                     </h2>
-                    <span className="text-[11px] font-mono text-[#9B9892]">ELO · Win% · W-L</span>
+                    <span className="text-xs font-mono text-[#A9C2B4]">ELO · Win% · W-L</span>
                   </div>
                   <div className="space-y-1.5 text-xs">
                     {data.districts.topEloZillas.map((z, i) => (
-                      <div key={z.id} className="flex items-center justify-between px-3 py-2 rounded-lg bg-[#201E1B] gap-2">
+                      <div key={z.id} className="flex items-center justify-between px-3 py-2 rounded-lg bg-[#092019] gap-2">
                         <span className="font-semibold text-white truncate">
-                          <span className={`font-mono mr-2 ${i < 3 ? "text-[#F5B731] font-bold" : "text-[#9B9892]"}`}>
+                          <span className={`font-mono mr-2 ${i < 3 ? "text-[#F9B233] font-bold" : "text-[#A9C2B4]"}`}>
                             #{i + 1}
                           </span>
                           {z.name}
-                          <span className="ml-1.5 text-[10px] text-[#787570]">{z.division}</span>
+                          <span className="ml-1.5 text-[11px] text-[#787570]">{z.division}</span>
                         </span>
-                        <span className="font-mono text-[11px] shrink-0">
-                          <span className="text-[#81B64C] font-bold">{z.elo}</span>
-                          <span className="text-[#F5B731] ml-2">{z.totalGames > 0 ? `${z.winRate}%` : "—"}</span>
-                          <span className="text-[#9B9892] ml-2">{z.wins}-{z.losses}</span>
+                        <span className="font-mono text-xs shrink-0">
+                          <span className="text-[#35B57C] font-bold">{z.elo}</span>
+                          <span className="text-[#F9B233] ml-2">{z.totalGames > 0 ? `${z.winRate}%` : "—"}</span>
+                          <span className="text-[#A9C2B4] ml-2">{z.wins}-{z.losses}</span>
                         </span>
                       </div>
                     ))}
@@ -1923,28 +1923,28 @@ export function AdminDashboard() {
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 {/* 8-Division Breakdown */}
-                <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4 sm:p-5 space-y-3">
+                <div className="rounded-xl bg-[#123A31] border border-[#2C6152] p-4 sm:p-5 space-y-3">
                   <h2 className="font-extrabold text-sm text-white flex items-center gap-2">
                     <MapPin className="w-4 h-4 text-[#60A5FA]" />
                     All 8 Bangladesh Divisions
                   </h2>
                   <div className="space-y-2 text-xs">
                     {data.divisions.map((dv) => (
-                      <div key={dv.name} className="rounded-lg bg-[#201E1B] px-3 py-2 space-y-1">
+                      <div key={dv.name} className="rounded-lg bg-[#092019] px-3 py-2 space-y-1">
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-bold text-white">
                             {dv.name}
-                            <span className="ml-2 text-[10px] font-mono text-[#8E8B86]">
+                            <span className="ml-2 text-[11px] font-mono text-[#A9C2B4]">
                               {dv.activeDistricts}/{dv.districtsCount} zillas
                             </span>
                           </span>
-                          <span className="font-mono text-[11px] text-[#BABABA]">
+                          <span className="font-mono text-xs text-[#E3E9D8]">
                             <strong className="text-white">{dv.totalGames}g</strong> · {dv.totalPlayers}p ·{" "}
                             <span className="text-[#60A5FA]">{formatPlaytime(dv.playSeconds)}</span> ·{" "}
-                            <span className="text-[#F5B731]">{dv.avgElo}</span>
+                            <span className="text-[#F9B233]">{dv.avgElo}</span>
                           </span>
                         </div>
-                        <div className="h-1.5 rounded-full bg-[#181614] overflow-hidden">
+                        <div className="h-1.5 rounded-full bg-[#0C2A24] overflow-hidden">
                           <div
                             style={{ width: `${dv.totalGames > 0 ? Math.max(4, Math.round((dv.totalGames / maxDivisionGames) * 100)) : 0}%` }}
                             className="h-full bg-[#60A5FA] rounded-full"
@@ -1955,15 +1955,15 @@ export function AdminDashboard() {
                   </div>
 
                   {data.unactivatedZillas.length > 0 && (
-                    <div className="pt-3 border-t border-[#34322D]">
-                      <div className="text-[11px] font-bold uppercase tracking-wider text-[#F5B731] mb-2">
+                    <div className="pt-3 border-t border-[#2C6152]">
+                      <div className="text-xs font-bold text-[#F9B233] mb-2">
                         Unactivated Districts ({data.unactivatedZillas.length})
                       </div>
                       <div className="flex flex-wrap gap-1.5">
                         {data.unactivatedZillas.map((uz) => (
                           <span
                             key={uz.id}
-                            className="px-2 py-0.5 rounded bg-[#201E1B] border border-[#3A3833] text-[11px] text-[#BABABA]"
+                            className="px-2 py-0.5 rounded bg-[#092019] border border-[#2C6152] text-xs text-[#E3E9D8]"
                           >
                             {uz.name}
                           </span>
@@ -1974,13 +1974,13 @@ export function AdminDashboard() {
                 </div>
 
                 {/* Top 10 Most Active Players */}
-                <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4 sm:p-5">
+                <div className="rounded-xl bg-[#123A31] border border-[#2C6152] p-4 sm:p-5">
                   <div className="flex items-center justify-between mb-3">
                     <h2 className="font-extrabold text-sm text-white flex items-center gap-2">
-                      <Flame className="w-4 h-4 text-[#F5B731]" />
+                      <Flame className="w-4 h-4 text-[#F9B233]" />
                       Top 10 Most Active Players
                     </h2>
-                    <span className="text-[11px] font-mono text-[#9B9892]">Games · W-L · ELO</span>
+                    <span className="text-xs font-mono text-[#A9C2B4]">Games · W-L · ELO</span>
                   </div>
                   <div className="space-y-1.5 text-xs">
                     {data.topPlayers.map((p, i) => (
@@ -1988,30 +1988,30 @@ export function AdminDashboard() {
                         key={p.id}
                         type="button"
                         onClick={() => handleInspectUser(p.nickname)}
-                        className="w-full text-left flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#201E1B] hover:bg-[#2B2926] border border-transparent hover:border-[#3F3D38] transition-colors cursor-pointer"
+                        className="w-full text-left flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#092019] hover:bg-[#2B2926] border border-transparent hover:border-[#2C6152] transition-colors cursor-pointer"
                       >
                         <div className="min-w-0 truncate">
-                          <span className="font-mono text-[#9B9892] mr-2">#{i + 1}</span>
+                          <span className="font-mono text-[#A9C2B4] mr-2">#{i + 1}</span>
                           <span className="font-bold text-white">{p.nickname}</span>
-                          <span className="ml-1.5 text-[10px] text-[#F5B731]">{p.zillaName}</span>
+                          <span className="ml-1.5 text-[11px] text-[#F9B233]">{p.zillaName}</span>
                           {p.isRegistered && (
-                            <span className="ml-1.5 px-1 py-0 rounded bg-[#81B64C]/20 text-[#9AE05E] text-[9px] font-bold">
+                            <span className="ml-1.5 px-1 py-0 rounded bg-[#35B57C]/20 text-[#7BE0AE] text-[11px] font-bold">
                               Acct
                             </span>
                           )}
                         </div>
-                        <div className="font-mono text-[11px] shrink-0 text-right">
+                        <div className="font-mono text-xs shrink-0 text-right">
                           <strong className="text-white">{p.totalGames}g</strong>
-                          <span className="text-[#9B9892] ml-1.5">{p.wins}-{p.losses}</span>
-                          <span className="text-[#81B64C] font-bold ml-1.5">{p.personalElo}</span>
+                          <span className="text-[#A9C2B4] ml-1.5">{p.wins}-{p.losses}</span>
+                          <span className="text-[#35B57C] font-bold ml-1.5">{p.personalElo}</span>
                           {p.bestStreak >= 3 && (
-                            <span className="text-[#F5B731] ml-1.5">🔥{p.bestStreak}</span>
+                            <span className="text-[#F9B233] ml-1.5">🔥{p.bestStreak}</span>
                           )}
                         </div>
                       </button>
                     ))}
                     {data.topPlayers.length === 0 && (
-                      <div className="py-6 text-center text-[#9B9892]">No player matches yet.</div>
+                      <div className="py-6 text-center text-[#A9C2B4]">No player matches yet.</div>
                     )}
                   </div>
                 </div>
@@ -2019,13 +2019,13 @@ export function AdminDashboard() {
             </section>
 
             {/* SECTION 7: Danger Zone (Collapsed by Default) */}
-            <div className="rounded-xl bg-[#262421] border border-[#E02828]/40 p-4">
+            <div className="rounded-xl bg-[#123A31] border border-[#E8503A]/40 p-4">
               <div className="flex items-center justify-between gap-3 flex-wrap">
                 <div className="flex items-start gap-2.5">
                   <AlertTriangle className="w-4 h-4 text-[#FF8585] shrink-0 mt-0.5" />
                   <div>
                     <h2 className="font-extrabold text-sm text-white">Danger Zone</h2>
-                    <p className="text-xs text-[#9B9892] mt-0.5">
+                    <p className="text-xs text-[#A9C2B4] mt-0.5">
                       Reset database to a clean Day-1 slate (clears all matches, users, rooms, and resets all 64 districts to 1200 ELO).
                     </p>
                   </div>
@@ -2036,7 +2036,7 @@ export function AdminDashboard() {
                     setResetOpen((v) => !v);
                     setResetMessage(null);
                   }}
-                  className="px-3 py-1.5 rounded-lg text-xs font-bold border border-[#E02828]/50 text-[#FF8585] hover:bg-[#E02828]/15 transition cursor-pointer inline-flex items-center gap-1.5"
+                  className="px-3 py-1.5 rounded-lg text-xs font-bold border border-[#E8503A]/50 text-[#FF8585] hover:bg-[#E8503A]/15 transition cursor-pointer inline-flex items-center gap-1.5"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   {resetOpen ? "Hide Reset Form" : "Reset Database"}
@@ -2046,10 +2046,10 @@ export function AdminDashboard() {
               {resetOpen && (
                 <form
                   onSubmit={handleResetDatabase}
-                  className="mt-4 pt-4 border-t border-[#3A3833] grid grid-cols-1 sm:grid-cols-3 gap-3 items-end"
+                  className="mt-4 pt-4 border-t border-[#2C6152] grid grid-cols-1 sm:grid-cols-3 gap-3 items-end"
                 >
                   <div>
-                    <label htmlFor="admin-reset-confirm" className="block text-[11px] font-bold text-[#BABABA] mb-1">
+                    <label htmlFor="admin-reset-confirm" className="block text-xs font-bold text-[#E3E9D8] mb-1">
                       Type <span className="font-mono text-[#FF8585]">RESET DABARU</span> to confirm
                     </label>
                     <input
@@ -2059,11 +2059,11 @@ export function AdminDashboard() {
                       onChange={(e) => setResetConfirmText(e.target.value)}
                       placeholder="RESET DABARU"
                       autoComplete="off"
-                      className="w-full px-3 py-2 rounded-lg bg-[#1A1815] border border-[#3A3833] text-xs font-mono text-white focus:outline-none focus:border-[#E02828]"
+                      className="w-full px-3 py-2 rounded-lg bg-[#0C2A24] border border-[#2C6152] text-xs font-mono text-white focus:outline-none focus:border-[#E8503A]"
                     />
                   </div>
                   <div>
-                    <label htmlFor="admin-reset-password" className="block text-[11px] font-bold text-[#BABABA] mb-1">
+                    <label htmlFor="admin-reset-password" className="block text-xs font-bold text-[#E3E9D8] mb-1">
                       Re-enter Admin Password
                     </label>
                     <input
@@ -2073,7 +2073,7 @@ export function AdminDashboard() {
                       onChange={(e) => setResetPassword(e.target.value)}
                       placeholder="Admin password"
                       autoComplete="current-password"
-                      className="w-full px-3 py-2 rounded-lg bg-[#1A1815] border border-[#3A3833] text-xs text-white focus:outline-none focus:border-[#E02828]"
+                      className="w-full px-3 py-2 rounded-lg bg-[#0C2A24] border border-[#2C6152] text-xs text-white focus:outline-none focus:border-[#E8503A]"
                     />
                   </div>
                   <button
@@ -2091,8 +2091,8 @@ export function AdminDashboard() {
                 <div
                   className={`mt-3 rounded-lg px-3 py-2 text-xs font-semibold border ${
                     resetMessage.type === "ok"
-                      ? "bg-[#81B64C]/15 border-[#81B64C]/40 text-[#B8E16F]"
-                      : "bg-[#E02828]/15 border-[#E02828]/40 text-[#FF8585]"
+                      ? "bg-[#35B57C]/15 border-[#35B57C]/40 text-[#B8E16F]"
+                      : "bg-[#E8503A]/15 border-[#E8503A]/40 text-[#FF8585]"
                   }`}
                 >
                   {resetMessage.text}
@@ -2104,20 +2104,20 @@ export function AdminDashboard() {
 
         {/* USERS TAB */}
         {activeTab === "users" && (
-          <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4 space-y-3">
+          <div className="rounded-xl bg-[#123A31] border border-[#2C6152] p-4 space-y-3">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-2 flex-1 min-w-[240px] max-w-[520px] flex-wrap sm:flex-nowrap">
                 <div className="relative flex-1 min-w-[180px]">
-                  <Search className="w-3.5 h-3.5 text-[#9B9892] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <Search className="w-3.5 h-3.5 text-[#A9C2B4] absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="search"
                     value={userSearch}
                     onChange={(e) => setUserSearch(e.target.value)}
                     placeholder="Search username, Zilla, or email..."
-                    className="w-full pl-8 pr-8 py-1.5 rounded-lg bg-[#1A1815] border border-[#3A3833] text-xs text-white focus:outline-none focus:border-[#81B64C]"
+                    className="w-full pl-8 pr-8 py-1.5 rounded-lg bg-[#0C2A24] border border-[#2C6152] text-xs text-white focus:outline-none focus:border-[#35B57C]"
                   />
                   {usersLoading && (
-                    <Loader2 className="w-3.5 h-3.5 text-[#81B64C] animate-spin absolute right-2.5 top-1/2 -translate-y-1/2" />
+                    <Loader2 className="w-3.5 h-3.5 text-[#35B57C] animate-spin absolute right-2.5 top-1/2 -translate-y-1/2" />
                   )}
                 </div>
 
@@ -2128,7 +2128,7 @@ export function AdminDashboard() {
                     setUsersSort(e.target.value as AdminUserSort);
                     setUsersPage(1);
                   }}
-                  className="px-2.5 py-1.5 rounded-lg bg-[#1A1815] border border-[#3A3833] text-xs font-semibold text-[#E5E3DE] focus:outline-none focus:border-[#81B64C] cursor-pointer"
+                  className="px-2.5 py-1.5 rounded-lg bg-[#0C2A24] border border-[#2C6152] text-xs font-semibold text-[#E3E9D8] focus:outline-none focus:border-[#35B57C] cursor-pointer"
                 >
                   <option value="last_seen">Sort: Last Seen</option>
                   <option value="games">Sort: Most Games</option>
@@ -2146,12 +2146,12 @@ export function AdminDashboard() {
                       setUserFilter(f);
                       setUsersPage(1);
                     }}
-                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold capitalize cursor-pointer ${
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold capitalize cursor-pointer ${
                       userFilter === f
                         ? f === "friend"
                           ? "bg-[#A855F7] text-white"
-                          : "bg-[#81B64C] text-white"
-                        : "bg-[#201E1B] text-[#BABABA] hover:text-white"
+                          : "bg-[#35B57C] text-white"
+                        : "bg-[#092019] text-[#E3E9D8] hover:text-white"
                     }`}
                   >
                     {f === "played" ? "Played ≥1" : f === "friend" ? "Friend Link" : f}
@@ -2161,14 +2161,14 @@ export function AdminDashboard() {
             </div>
 
             {usersError && (
-              <div className="rounded-lg bg-[#E02828]/15 border border-[#E02828]/40 px-3 py-2 text-xs text-[#FCA5A5]">
+              <div className="rounded-lg bg-[#E8503A]/15 border border-[#E8503A]/40 px-3 py-2 text-xs text-[#FCA5A5]">
                 {usersError}
               </div>
             )}
 
-            <div className="overflow-x-auto dabaru-scroll rounded-lg border border-[#3A3833] bg-[#201E1B]">
+            <div className="overflow-x-auto dabaru-scroll rounded-lg border border-[#2C6152] bg-[#092019]">
               <table className="w-full text-left border-collapse text-xs">
-                <thead className="bg-[#262421] border-b border-[#3A3833] text-[10px] uppercase tracking-wider text-[#BABABA]">
+                <thead className="bg-[#123A31] border-b border-[#2C6152] text-[11px] text-[#E3E9D8]">
                   <tr>
                     <th className="py-2 px-3">Username</th>
                     <th className="py-2 px-2">Type</th>
@@ -2183,40 +2183,40 @@ export function AdminDashboard() {
                 <tbody>
                   {usersLoading && usersList.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="py-8 text-center text-[#9B9892]">
-                        <Loader2 className="w-5 h-5 animate-spin text-[#81B64C] mx-auto" />
+                      <td colSpan={8} className="py-8 text-center text-[#A9C2B4]">
+                        <Loader2 className="w-5 h-5 animate-spin text-[#35B57C] mx-auto" />
                       </td>
                     </tr>
                   ) : usersList.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="py-6 text-center text-[#9B9892]">
+                      <td colSpan={8} className="py-6 text-center text-[#A9C2B4]">
                         No users match this filter.
                       </td>
                     </tr>
                   ) : (
                     usersList.map((u) => (
-                      <tr key={u.id} className="border-b border-[#302E2B] last:border-b-0 hover:bg-[#2B2926]">
+                      <tr key={u.id} className="border-b border-[#0C2A24] last:border-b-0 hover:bg-[#2B2926]">
                         <td className="py-2 px-3">
                           <div className="font-bold text-white">{u.nickname}</div>
-                          {u.email && <div className="text-[10px] text-[#9B9892]">{u.email}</div>}
+                          {u.email && <div className="text-[11px] text-[#A9C2B4]">{u.email}</div>}
                         </td>
                         <td className="py-2 px-2">
                           {u.isRegistered ? (
-                            <span className="px-1.5 py-0.5 rounded bg-[#81B64C]/20 text-[#9AE05E] text-[10px] font-bold">
+                            <span className="px-1.5 py-0.5 rounded bg-[#35B57C]/20 text-[#7BE0AE] text-[11px] font-bold">
                               Account
                             </span>
                           ) : (
-                            <span className="px-1.5 py-0.5 rounded bg-[#383531] text-[#BABABA] text-[10px] font-semibold">
+                            <span className="px-1.5 py-0.5 rounded bg-[#1B4A3F] text-[#E3E9D8] text-[11px] font-semibold">
                               Guest
                             </span>
                           )}
                         </td>
-                        <td className="py-2 px-2 text-[#F5B731] font-semibold">{u.zillaName}</td>
-                        <td className="py-2 px-2 text-right font-mono font-bold text-[#81B64C]">{u.personalElo}</td>
-                        <td className="py-2 px-2 text-right font-mono text-[#E5E3DE]">
+                        <td className="py-2 px-2 text-[#F9B233] font-semibold">{u.zillaName}</td>
+                        <td className="py-2 px-2 text-right font-mono font-bold text-[#35B57C]">{u.personalElo}</td>
+                        <td className="py-2 px-2 text-right font-mono text-[#E3E9D8]">
                           {u.wins}-{u.losses}-{u.draws}
                         </td>
-                        <td className="py-2 px-2 text-center font-mono text-[11px] whitespace-nowrap">
+                        <td className="py-2 px-2 text-center font-mono text-xs whitespace-nowrap">
                           <span className={u.friendGames > 0 ? "text-[#C084FC] font-bold" : "text-[#6E6B66]"}>
                             {u.friendGames}
                           </span>
@@ -2225,18 +2225,18 @@ export function AdminDashboard() {
                             {u.randomHumanGames}
                           </span>
                           <span className="text-[#5C5953]">/</span>
-                          <span className={u.aiGames > 0 ? "text-[#81B64C] font-bold" : "text-[#6E6B66]"}>
+                          <span className={u.aiGames > 0 ? "text-[#35B57C] font-bold" : "text-[#6E6B66]"}>
                             {u.aiGames}
                           </span>
                         </td>
                         <td className="py-2 px-2">
                           {u.online ? (
-                            <span className="text-[#81B64C] font-bold capitalize">● {u.activity}</span>
+                            <span className="text-[#35B57C] font-bold capitalize">● {u.activity}</span>
                           ) : (
                             <span className="text-[#787570]">Offline</span>
                           )}
                         </td>
-                        <td className="py-2 px-3 text-right font-mono text-[#9B9892]">{timeAgo(u.lastSeen)}</td>
+                        <td className="py-2 px-3 text-right font-mono text-[#A9C2B4]">{timeAgo(u.lastSeen)}</td>
                       </tr>
                     ))
                   )}
@@ -2244,7 +2244,7 @@ export function AdminDashboard() {
               </table>
             </div>
 
-            <div className="flex items-center justify-between gap-2 flex-wrap pt-1 text-[11px] text-[#9B9892]">
+            <div className="flex items-center justify-between gap-2 flex-wrap pt-1 text-xs text-[#A9C2B4]">
               <span className="font-mono">
                 {usersTotal === 0
                   ? "Showing 0 of 0 users"
@@ -2257,19 +2257,19 @@ export function AdminDashboard() {
                   type="button"
                   disabled={usersPage <= 1 || usersLoading}
                   onClick={() => setUsersPage((p) => Math.max(1, p - 1))}
-                  className="px-2.5 py-1 rounded-md bg-[#201E1B] hover:bg-[#33302C] disabled:opacity-45 disabled:cursor-not-allowed border border-[#3A3833] text-[#E5E3DE] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  className="px-2.5 py-1 rounded-md bg-[#092019] hover:bg-[#1B4A3F] disabled:opacity-45 disabled:cursor-not-allowed border border-[#2C6152] text-[#E3E9D8] font-bold inline-flex items-center gap-1 cursor-pointer"
                 >
                   <ChevronLeft className="w-3.5 h-3.5" />
                   Prev
                 </button>
-                <span className="px-2 font-mono text-[#E5E3DE]">
+                <span className="px-2 font-mono text-[#E3E9D8]">
                   Page {usersPage} of {usersTotalPages}
                 </span>
                 <button
                   type="button"
                   disabled={usersPage >= usersTotalPages || usersLoading}
                   onClick={() => setUsersPage((p) => Math.min(usersTotalPages, p + 1))}
-                  className="px-2.5 py-1 rounded-md bg-[#201E1B] hover:bg-[#33302C] disabled:opacity-45 disabled:cursor-not-allowed border border-[#3A3833] text-[#E5E3DE] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  className="px-2.5 py-1 rounded-md bg-[#092019] hover:bg-[#1B4A3F] disabled:opacity-45 disabled:cursor-not-allowed border border-[#2C6152] text-[#E3E9D8] font-bold inline-flex items-center gap-1 cursor-pointer"
                 >
                   Next
                   <ChevronRight className="w-3.5 h-3.5" />
@@ -2281,28 +2281,28 @@ export function AdminDashboard() {
 
         {/* MATCHES TAB */}
         {activeTab === "matches" && (
-          <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4 space-y-3">
+          <div className="rounded-xl bg-[#123A31] border border-[#2C6152] p-4 space-y-3">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="relative flex-1 min-w-[200px] max-w-[340px]">
-                <Search className="w-3.5 h-3.5 text-[#9B9892] absolute left-3 top-1/2 -translate-y-1/2" />
+                <Search className="w-3.5 h-3.5 text-[#A9C2B4] absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="search"
                   value={matchSearch}
                   onChange={(e) => setMatchSearch(e.target.value)}
                   placeholder="Search player, Zilla, or room code..."
-                  className="w-full pl-8 pr-8 py-1.5 rounded-lg bg-[#1A1815] border border-[#3A3833] text-xs text-white focus:outline-none focus:border-[#81B64C]"
+                  className="w-full pl-8 pr-8 py-1.5 rounded-lg bg-[#0C2A24] border border-[#2C6152] text-xs text-white focus:outline-none focus:border-[#35B57C]"
                 />
                 {matchesLoading && (
-                  <Loader2 className="w-3.5 h-3.5 text-[#81B64C] animate-spin absolute right-2.5 top-1/2 -translate-y-1/2" />
+                  <Loader2 className="w-3.5 h-3.5 text-[#35B57C] animate-spin absolute right-2.5 top-1/2 -translate-y-1/2" />
                 )}
               </div>
 
               <div className="flex items-center gap-1 flex-wrap">
                 {([
-                  { id: "all" as const, label: "All", activeCls: "bg-[#81B64C] text-white" },
+                  { id: "all" as const, label: "All", activeCls: "bg-[#35B57C] text-white" },
                   { id: "friend" as const, label: `Friend Link (${data?.matchModes.friend.matches ?? 0})`, activeCls: "bg-[#A855F7] text-white" },
                   { id: "queue" as const, label: `Random PvP (${data?.matchModes.randomHuman.matches ?? 0})`, activeCls: "bg-[#60A5FA] text-[#0B1220]" },
-                  { id: "ai" as const, label: `AI Bot (${data?.matchModes.ai.matches ?? 0})`, activeCls: "bg-[#81B64C] text-white" },
+                  { id: "ai" as const, label: `AI Bot (${data?.matchModes.ai.matches ?? 0})`, activeCls: "bg-[#35B57C] text-white" },
                 ]).map((f) => (
                   <button
                     key={f.id}
@@ -2311,8 +2311,8 @@ export function AdminDashboard() {
                       setMatchModeFilter(f.id);
                       setMatchesPage(1);
                     }}
-                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
-                      matchModeFilter === f.id ? f.activeCls : "bg-[#201E1B] text-[#BABABA] hover:text-white"
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold cursor-pointer transition-colors ${
+                      matchModeFilter === f.id ? f.activeCls : "bg-[#092019] text-[#E3E9D8] hover:text-white"
                     }`}
                   >
                     {f.label}
@@ -2322,14 +2322,14 @@ export function AdminDashboard() {
             </div>
 
             {matchesError && (
-              <div className="rounded-lg bg-[#E02828]/15 border border-[#E02828]/40 px-3 py-2 text-xs text-[#FCA5A5]">
+              <div className="rounded-lg bg-[#E8503A]/15 border border-[#E8503A]/40 px-3 py-2 text-xs text-[#FCA5A5]">
                 {matchesError}
               </div>
             )}
 
-            <div className="overflow-x-auto dabaru-scroll rounded-lg border border-[#3A3833] bg-[#201E1B]">
+            <div className="overflow-x-auto dabaru-scroll rounded-lg border border-[#2C6152] bg-[#092019]">
               <table className="w-full text-left border-collapse text-xs">
-                <thead className="bg-[#262421] border-b border-[#3A3833] text-[10px] uppercase tracking-wider text-[#BABABA]">
+                <thead className="bg-[#123A31] border-b border-[#2C6152] text-[11px] text-[#E3E9D8]">
                   <tr>
                     <th className="py-2 px-3">Source</th>
                     <th className="py-2 px-2">Player</th>
@@ -2344,13 +2344,13 @@ export function AdminDashboard() {
                 <tbody>
                   {matchesLoading && matchesList.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="py-8 text-center text-[#9B9892]">
-                        <Loader2 className="w-5 h-5 animate-spin text-[#81B64C] mx-auto" />
+                      <td colSpan={8} className="py-8 text-center text-[#A9C2B4]">
+                        <Loader2 className="w-5 h-5 animate-spin text-[#35B57C] mx-auto" />
                       </td>
                     </tr>
                   ) : matchesList.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="py-6 text-center text-[#9B9892]">
+                      <td colSpan={8} className="py-6 text-center text-[#A9C2B4]">
                         {matchModeFilter === "all" && !debouncedMatchSearch
                           ? "No matches recorded yet."
                           : "No matches match this filter."}
@@ -2358,63 +2358,63 @@ export function AdminDashboard() {
                     </tr>
                   ) : (
                     matchesList.map((m) => (
-                      <tr key={m.id} className="border-b border-[#302E2B] last:border-b-0 hover:bg-[#2B2926]">
+                      <tr key={m.id} className="border-b border-[#0C2A24] last:border-b-0 hover:bg-[#2B2926]">
                         <td className="py-2 px-3 whitespace-nowrap">
                           {m.matchMode === "friend" ? (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#A855F7]/20 border border-[#A855F7]/35 text-[#D8B4FE] text-[10px] font-bold">
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#A855F7]/20 border border-[#A855F7]/35 text-[#D8B4FE] text-[11px] font-bold">
                               <Link2 className="w-3 h-3" />
                               <span>Friend</span>
                               {m.roomId && (
-                                <span className="font-mono text-[9px] text-[#C084FC] opacity-90">{m.roomId}</span>
+                                <span className="font-mono text-[11px] text-[#C084FC] opacity-90">{m.roomId}</span>
                               )}
                             </span>
                           ) : m.matchMode === "queue" ? (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#60A5FA]/15 border border-[#60A5FA]/35 text-[#93C5FD] text-[10px] font-bold">
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#60A5FA]/15 border border-[#60A5FA]/35 text-[#93C5FD] text-[11px] font-bold">
                               Random PvP
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#383531] text-[#BABABA] text-[10px] font-bold">
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#1B4A3F] text-[#E3E9D8] text-[11px] font-bold">
                               AI Bot
                             </span>
                           )}
                         </td>
                         <td className="py-2 px-2">
                           <span className="font-bold text-white">{m.playerName}</span>{" "}
-                          <span className="text-[#9B9892]">({m.playerZilla})</span>
+                          <span className="text-[#A9C2B4]">({m.playerZilla})</span>
                         </td>
                         <td className="py-2 px-2">
-                          <span className="text-[#E5E3DE]">{m.opponentName}</span>
+                          <span className="text-[#E3E9D8]">{m.opponentName}</span>
                           {m.opponentZilla && (
-                            <span className="ml-1 text-[#9B9892]">({m.opponentZilla})</span>
+                            <span className="ml-1 text-[#A9C2B4]">({m.opponentZilla})</span>
                           )}
                         </td>
-                        <td className="py-2 px-2 font-mono text-[#F5B731]">{m.timeControl}</td>
+                        <td className="py-2 px-2 font-mono text-[#F9B233]">{m.timeControl}</td>
                         <td className="py-2 px-2">
                           <span
-                            className={`font-bold uppercase text-[10px] ${
+                            className={`font-bold uppercase text-[11px] ${
                               m.outcome === "win"
-                                ? "text-[#81B64C]"
+                                ? "text-[#35B57C]"
                                 : m.outcome === "loss"
                                   ? "text-[#FF8585]"
-                                  : "text-[#F5B731]"
+                                  : "text-[#F9B233]"
                             }`}
                           >
                             {m.outcome}
                           </span>{" "}
-                          <span className="text-[#9B9892]">{m.reason}</span>
+                          <span className="text-[#A9C2B4]">{m.reason}</span>
                         </td>
                         <td
-                          className="py-2 px-2 text-right font-mono text-[#BABABA]"
+                          className="py-2 px-2 text-right font-mono text-[#E3E9D8]"
                           title={`${m.movesCount} plies`}
                         >
                           {Math.ceil(m.movesCount / 2)}
                         </td>
                         <td className="py-2 px-2 text-right font-mono font-bold">
-                          <span className={m.zillaDelta >= 0 ? "text-[#81B64C]" : "text-[#FF8585]"}>
+                          <span className={m.zillaDelta >= 0 ? "text-[#35B57C]" : "text-[#FF8585]"}>
                             {m.zillaDelta >= 0 ? `+${m.zillaDelta}` : m.zillaDelta}
                           </span>
                         </td>
-                        <td className="py-2 px-3 text-right font-mono text-[#9B9892]">{timeAgo(m.createdAt)}</td>
+                        <td className="py-2 px-3 text-right font-mono text-[#A9C2B4]">{timeAgo(m.createdAt)}</td>
                       </tr>
                     ))
                   )}
@@ -2422,7 +2422,7 @@ export function AdminDashboard() {
               </table>
             </div>
 
-            <div className="flex items-center justify-between gap-2 flex-wrap pt-1 text-[11px] text-[#9B9892]">
+            <div className="flex items-center justify-between gap-2 flex-wrap pt-1 text-xs text-[#A9C2B4]">
               <span className="font-mono">
                 {matchesTotal === 0
                   ? "Showing 0 of 0 matches"
@@ -2435,19 +2435,19 @@ export function AdminDashboard() {
                   type="button"
                   disabled={matchesPage <= 1 || matchesLoading}
                   onClick={() => setMatchesPage((p) => Math.max(1, p - 1))}
-                  className="px-2.5 py-1 rounded-md bg-[#201E1B] hover:bg-[#33302C] disabled:opacity-45 disabled:cursor-not-allowed border border-[#3A3833] text-[#E5E3DE] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  className="px-2.5 py-1 rounded-md bg-[#092019] hover:bg-[#1B4A3F] disabled:opacity-45 disabled:cursor-not-allowed border border-[#2C6152] text-[#E3E9D8] font-bold inline-flex items-center gap-1 cursor-pointer"
                 >
                   <ChevronLeft className="w-3.5 h-3.5" />
                   Prev
                 </button>
-                <span className="px-2 font-mono text-[#E5E3DE]">
+                <span className="px-2 font-mono text-[#E3E9D8]">
                   Page {matchesPage} of {matchesTotalPages}
                 </span>
                 <button
                   type="button"
                   disabled={matchesPage >= matchesTotalPages || matchesLoading}
                   onClick={() => setMatchesPage((p) => Math.min(matchesTotalPages, p + 1))}
-                  className="px-2.5 py-1 rounded-md bg-[#201E1B] hover:bg-[#33302C] disabled:opacity-45 disabled:cursor-not-allowed border border-[#3A3833] text-[#E5E3DE] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  className="px-2.5 py-1 rounded-md bg-[#092019] hover:bg-[#1B4A3F] disabled:opacity-45 disabled:cursor-not-allowed border border-[#2C6152] text-[#E3E9D8] font-bold inline-flex items-center gap-1 cursor-pointer"
                 >
                   Next
                   <ChevronRight className="w-3.5 h-3.5" />

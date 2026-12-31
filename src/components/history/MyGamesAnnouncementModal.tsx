@@ -176,7 +176,7 @@ export function MyGamesAnnouncementModal({
           type="button"
           onClick={onClose}
           aria-label="Close announcement"
-          className="absolute top-3.5 right-3.5 z-10 p-1.5 rounded-lg text-[#9096A2] hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer"
+          className="absolute top-3.5 right-3.5 z-10 p-1.5 rounded-lg text-[#A9C2B4] hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
@@ -187,8 +187,8 @@ export function MyGamesAnnouncementModal({
             <HexArchiveBadge className="w-14 h-14" />
           </div>
 
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#22C55E]/15 border border-[#22C55E]/35 text-[10px] font-bold uppercase tracking-[0.12em] text-[#4ADE80]">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E] animate-pulse shrink-0" />
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#35B57C]/15 border border-[#35B57C]/35 text-[11px] font-bold text-[#7BE0AE]">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#35B57C] animate-pulse shrink-0" />
             <span>
               {isRegistered ? "New Feature · Unlocked For You" : "New Feature · Free Account Perk"}
             </span>
@@ -234,10 +234,10 @@ export function MyGamesAnnouncementModal({
                   key={perk.title}
                   className="rounded-xl bg-[#0F1318] border border-white/[0.08] px-2 py-2.5 flex flex-col items-center gap-1"
                 >
-                  <div className="w-7 h-7 rounded-lg bg-[#22C55E]/12 border border-[#22C55E]/25 flex items-center justify-center text-[#4ADE80]">
+                  <div className="w-7 h-7 rounded-lg bg-[#35B57C]/12 border border-[#35B57C]/25 flex items-center justify-center text-[#7BE0AE]">
                     <Icon className="w-3.5 h-3.5" />
                   </div>
-                  <div className="text-[11px] font-bold text-white leading-tight">
+                  <div className="text-xs font-bold text-white leading-tight">
                     {perk.title}
                   </div>
                   <div className="text-[9.5px] font-medium text-[#8B93A3] leading-tight">
@@ -255,7 +255,7 @@ export function MyGamesAnnouncementModal({
                 <button
                   type="button"
                   onClick={onOpenMyGames}
-                  className="w-full py-3 px-4 rounded-xl font-bold text-sm text-[#041D11] bg-gradient-to-r from-[#4ADE80] via-[#34D399] to-[#22C55E] hover:brightness-110 active:scale-[0.99] transition-all shadow-[0_6px_24px_rgba(34,197,94,0.34)] flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full py-3 px-4 rounded-xl font-bold text-sm text-[#041D11] bg-gradient-to-r from-[#7BE0AE] via-[#34D399] to-[#35B57C] hover:brightness-110 active:scale-[0.99] transition-all shadow-[0_6px_24px_rgba(34,197,94,0.34)] flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <History className="w-4 h-4 stroke-[2.5]" />
                   <span>Open My Games</span>
@@ -273,7 +273,7 @@ export function MyGamesAnnouncementModal({
                 <button
                   type="button"
                   onClick={onCreateAccount}
-                  className="w-full py-3 px-4 rounded-xl font-bold text-sm text-[#041D11] bg-gradient-to-r from-[#4ADE80] via-[#34D399] to-[#22C55E] hover:brightness-110 active:scale-[0.99] transition-all shadow-[0_6px_24px_rgba(34,197,94,0.34)] flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full py-3 px-4 rounded-xl font-bold text-sm text-[#041D11] bg-gradient-to-r from-[#7BE0AE] via-[#34D399] to-[#35B57C] hover:brightness-110 active:scale-[0.99] transition-all shadow-[0_6px_24px_rgba(34,197,94,0.34)] flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <UserPlus className="w-4 h-4 stroke-[2.5]" />
                   <span>Create Free Account</span>
@@ -282,9 +282,9 @@ export function MyGamesAnnouncementModal({
                   <button
                     type="button"
                     onClick={onSignIn}
-                    className="py-2.5 px-3 rounded-xl text-xs font-semibold text-[#D1D5DB] hover:text-white bg-white/[0.05] hover:bg-white/[0.09] border border-white/[0.08] transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="py-2.5 px-3 rounded-xl text-xs font-semibold text-[#E3E9D8] hover:text-white bg-white/[0.05] hover:bg-white/[0.09] border border-white/[0.08] transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                   >
-                    <LogIn className="w-3.5 h-3.5 text-[#4ADE80]" />
+                    <LogIn className="w-3.5 h-3.5 text-[#7BE0AE]" />
                     <span>Sign In</span>
                   </button>
                   <button
@@ -295,7 +295,7 @@ export function MyGamesAnnouncementModal({
                     Not Now
                   </button>
                 </div>
-                <p className="text-[10.5px] text-[#949CAE] mt-0.5">
+                <p className="text-[11px] text-[#949CAE] mt-0.5">
                   Your current Zilla & rating transfer automatically when you sign up.
                 </p>
               </>

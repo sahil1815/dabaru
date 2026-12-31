@@ -7,6 +7,10 @@ const AI_BOT_PREFIXES = [
   "KnightBot", "RookAI", "MasterBot", "EndgameAI", "CheckmateBot",
 ];
 
+export function isAiBotName(name: string): boolean {
+  return AI_BOT_PREFIXES.some((p) => name.startsWith(p) && /^\d{2}$/.test(name.slice(p.length)));
+}
+
 const CHESS_SUFFIXES = [
   "Knight", "Gambit", "Blitz", "Rook", "Dabaru", "Mate", "King", "Queen",
   "Fork", "Pin", "Tactics", "Pawn", "Bishop", "Master", "Tiger", "Shark",

@@ -43,7 +43,7 @@ function DabaruKnightMark({ className = "w-full h-full" }: { className?: string 
   return (
     <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
       <rect x="2" y="2" width="60" height="60" rx="14" fill="#45753C" />
-      <rect x="2" y="2" width="60" height="54" rx="14" fill="#81B64C" />
+      <rect x="2" y="2" width="60" height="54" rx="14" fill="#35B57C" />
       <g
         transform="translate(9.5,7.5) scale(1.0)"
         stroke="#233C1E"
@@ -158,11 +158,11 @@ export function FacebookFollowModal({
       }}
       className="w-[min(430px,calc(100vw-1.25rem))] rounded-[20px] p-0 overflow-visible bg-transparent"
     >
-      <div className="relative rounded-[20px] bg-[#14171D] text-white border border-white/[0.11] shadow-[0_28px_80px_rgba(0,0,0,0.88),0_0_52px_rgba(24,119,242,0.14),0_0_36px_rgba(34,197,94,0.10)] overflow-hidden">
+      <div className="relative rounded-[20px] bg-[#123A31] text-white border border-white/[0.11] shadow-[0_28px_80px_rgba(0,0,0,0.88),0_0_52px_rgba(24,119,242,0.14),0_0_36px_rgba(34,197,94,0.10)] overflow-hidden">
         {/* Top subtle gradient hairline */}
         <div
           aria-hidden="true"
-          className="h-[2.5px] w-full bg-gradient-to-r from-[#22C55E]/70 via-[#1877F2]/80 to-[#F5B73B]/60"
+          className="h-[2.5px] w-full bg-gradient-to-r from-[#35B57C]/70 via-[#1877F2]/80 to-[#F5B73B]/60"
         />
 
         {/* Ambient radial glows */}
@@ -172,7 +172,7 @@ export function FacebookFollowModal({
         />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -top-14 right-6 w-[180px] h-[130px] rounded-full bg-[#22C55E]/12 blur-3xl"
+          className="pointer-events-none absolute -top-14 right-6 w-[180px] h-[130px] rounded-full bg-[#35B57C]/12 blur-3xl"
         />
 
         {/* Close button */}
@@ -180,7 +180,7 @@ export function FacebookFollowModal({
           type="button"
           onClick={onDismiss}
           aria-label="Close"
-          className="absolute top-3.5 right-3.5 z-10 p-1.5 rounded-lg text-[#9096A2] hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer"
+          className="absolute top-3.5 right-3.5 z-10 p-1.5 rounded-lg text-[#A9C2B4] hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
@@ -202,8 +202,8 @@ export function FacebookFollowModal({
           </div>
 
           {/* Status pill */}
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#22C55E]/12 border border-[#22C55E]/30 text-[10px] font-bold uppercase tracking-[0.11em] text-[#4ADE80]">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E] animate-pulse shrink-0" />
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#35B57C]/12 border border-[#35B57C]/30 text-[11px] font-bold text-[#7BE0AE]">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#35B57C] animate-pulse shrink-0" />
             <span>Official Page · Support Dabaru</span>
           </div>
 
@@ -221,7 +221,7 @@ export function FacebookFollowModal({
           </p>
 
           {/* Mini Facebook page preview card */}
-          <div className="mt-4 rounded-xl bg-[#0E1116] border border-white/[0.08] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left">
+          <div className="mt-4 rounded-xl bg-[#092019] border border-white/[0.08] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-[38px] h-[38px] rounded-full overflow-hidden shrink-0 ring-1 ring-white/[0.12]">
                 <DabaruKnightMark className="w-full h-full" />
@@ -230,12 +230,12 @@ export function FacebookFollowModal({
                 <div className="font-bold text-[13.5px] text-white leading-tight truncate font-bangla">
                   Dabaru - দাবারু
                 </div>
-                <div className="font-mono text-[10.5px] text-[#8B93A3] truncate mt-0.5">
+                <div className="font-mono text-[11px] text-[#8B93A3] truncate mt-0.5">
                   @dabaru.xyz · 64-Zilla Chess
                 </div>
               </div>
             </div>
-            <span className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-full bg-[#1877F2]/15 border border-[#1877F2]/35 text-[10.5px] font-semibold text-[#60A5FA]">
+            <span className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-full bg-[#1877F2]/15 border border-[#1877F2]/35 text-[11px] font-semibold text-[#60A5FA]">
               <FacebookIcon className="w-3 h-3" />
               <span>Page</span>
             </span>
@@ -263,7 +263,7 @@ export function FacebookFollowModal({
               Continue to Analyzer
             </button>
 
-            <p className="text-[11px] text-[#8B93A3] mt-0.5">
+            <p className="text-xs text-[#8B93A3] mt-0.5">
               No pressure — close anytime and keep analyzing your games.
             </p>
           </div>

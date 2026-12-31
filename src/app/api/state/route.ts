@@ -18,6 +18,7 @@ import {
   ensureSchema,
   getDhakaDateString,
   getPool,
+  getTotalMatches,
   isDbConfigured,
   type DbDistrictRow,
   type DbPlayerRow,
@@ -114,10 +115,7 @@ export async function GET(req: NextRequest) {
         }
       }
 
-      const [matchCountRows] = await pool.query<RowDataPacket[]>(
-        "SELECT COUNT(*) AS cnt FROM matches"
-      );
-      const totalMatches = Number(matchCountRows[0]?.cnt ?? 0);
+      const totalMatches = await getTotalMatches(pool);
 
       const [tickerRows] = await pool.query<DbTickerRow[]>(
         "SELECT id, text, type, created_at FROM ticker_events ORDER BY id DESC LIMIT 18"
@@ -225,6 +223,7 @@ export async function GET(req: NextRequest) {
       if (pRows.length > 0 && Number(pRows[0].is_registered ?? 0) === 0) {
         const p = pRows[0];
         effectivePlayerId = String(p.id);
+        upgradeGuestCookieId = effectivePlayerId;
         const validZilla = DISTRICT_MAP[p.zilla_id] ? p.zilla_id : "dhaka";
         profile = mapPlayerRowToProfile(p, today, validZilla);
       }

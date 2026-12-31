@@ -68,7 +68,7 @@ export function LeaderboardSection({
             <h2 className="text-lg font-bold tracking-tight text-white">
               {activeTab === "zillas" ? "64-Zilla Leaderboard" : "Top 50 Players"}
             </h2>
-            <p className="text-xs text-[#9096A2] mt-0.5">
+            <p className="text-xs text-[#A9C2B4] mt-0.5">
               {activeTab === "zillas"
                 ? "Every match updates Bangladesh\u2019s district rankings"
                 : "Top individual defenders across all 64 Zillas"}
@@ -104,17 +104,17 @@ export function LeaderboardSection({
           onClick={() => selectTab("zillas")}
           className={`relative shrink-0 inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap rounded-t-lg ${
             activeTab === "zillas"
-              ? "text-[#4ADE80] bg-[#22C55E]/[0.07] after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:border-b-2 after:border-[#22C55E]"
-              : "text-[#9096A2] hover:text-white hover:bg-white/[0.03]"
+              ? "text-[#7BE0AE] bg-[#35B57C]/[0.07] after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:border-b-2 after:border-[#35B57C]"
+              : "text-[#A9C2B4] hover:text-white hover:bg-white/[0.03]"
           }`}
         >
           <Trophy className="w-3.5 h-3.5 shrink-0" />
           <span>64 Zillas</span>
           <span
-            className={`px-1.5 py-px rounded text-[10px] font-mono tabular-nums ${
+            className={`px-1.5 py-px rounded text-[11px] font-mono tabular-nums ${
               activeTab === "zillas"
-                ? "bg-[#22C55E]/20 text-[#4ADE80]"
-                : "bg-white/[0.06] text-[#9096A2]"
+                ? "bg-[#35B57C]/20 text-[#7BE0AE]"
+                : "bg-white/[0.06] text-[#A9C2B4]"
             }`}
           >
             64
@@ -131,17 +131,17 @@ export function LeaderboardSection({
           onClick={() => selectTab("players")}
           className={`relative shrink-0 inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap rounded-t-lg ${
             activeTab === "players"
-              ? "text-white bg-white/[0.05] after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:border-b-2 after:border-[#F5B731]"
-              : "text-[#9096A2] hover:text-[#D1D5DB] hover:bg-white/[0.03]"
+              ? "text-white bg-white/[0.05] after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:border-b-2 after:border-[#F9B233]"
+              : "text-[#A9C2B4] hover:text-[#E3E9D8] hover:bg-white/[0.03]"
           }`}
         >
           <Users className="w-3.5 h-3.5 shrink-0" />
           <span>Top 50 Players</span>
           <span
-            className={`px-1.5 py-px rounded text-[10px] font-mono tabular-nums ${
+            className={`px-1.5 py-px rounded text-[11px] font-mono tabular-nums ${
               activeTab === "players"
-                ? "bg-[#F5B731]/18 text-[#F5B731]"
-                : "bg-white/[0.05] text-[#6B7280]"
+                ? "bg-[#F9B233]/18 text-[#F9B233]"
+                : "bg-white/[0.05] text-[#8DAA9B]"
             }`}
           >
             50

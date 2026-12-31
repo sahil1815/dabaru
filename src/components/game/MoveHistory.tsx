@@ -166,14 +166,14 @@ export const MoveHistory = React.memo(function MoveHistory({
   if (compact) {
     if (movesSan.length === 0) return null;
     return (
-      <div className="flex items-center gap-1 rounded-lg bg-[#131518] border border-white/[0.08] overflow-hidden h-10">
+      <div className="flex items-center gap-1 rounded-lg bg-[#092019] border border-white/[0.08] overflow-hidden h-10">
         <div
           ref={scrollRef}
           className="flex-1 flex items-center gap-1.5 overflow-x-auto dabaru-scroll px-2.5 h-full text-xs"
         >
           {rows.map((r) => (
             <div key={r.num} className="inline-flex items-center gap-1 shrink-0">
-              <span className="font-mono text-[11px] text-[#6B7280] font-semibold">{r.num}.</span>
+              <span className="font-mono text-xs text-[#8DAA9B] font-semibold">{r.num}.</span>
               <button
                 key={`m-${r.wPly}`}
                 type="button"
@@ -183,8 +183,8 @@ export const MoveHistory = React.memo(function MoveHistory({
                   r.wPly === latestPly ? "move-chip-enter" : ""
                 } ${
                   viewPly === r.wPly
-                    ? "bg-[#22C55E]/22 ring-1 ring-[#22C55E]/50"
-                    : "hover:bg-[#22252B]"
+                    ? "bg-[#35B57C]/22 ring-1 ring-[#35B57C]/50"
+                    : "hover:bg-[#1B4A3F]"
                 }`}
               >
                 <FigurineSan san={r.wSan} color="w" isActive={viewPly === r.wPly} />
@@ -200,8 +200,8 @@ export const MoveHistory = React.memo(function MoveHistory({
                     r.bPly === latestPly ? "move-chip-enter" : ""
                   } ${
                     viewPly === r.bPly
-                      ? "bg-[#22C55E]/22 ring-1 ring-[#22C55E]/50"
-                      : "hover:bg-[#22252B]"
+                      ? "bg-[#35B57C]/22 ring-1 ring-[#35B57C]/50"
+                      : "hover:bg-[#1B4A3F]"
                   }`}
                 >
                   <FigurineSan san={r.bSan} color="b" isActive={viewPly === r.bPly} />
@@ -212,13 +212,13 @@ export const MoveHistory = React.memo(function MoveHistory({
           ))}
         </div>
 
-        <div className="shrink-0 flex items-center border-l border-white/[0.08] bg-[#111215] h-full">
+        <div className="shrink-0 flex items-center border-l border-white/[0.08] bg-[#0C2A24] h-full">
           <button
             type="button"
             disabled={viewPly <= 0}
             onClick={() => onSelectPly(Math.max(0, viewPly - 1))}
             aria-label="Previous move"
-            className="w-8 h-full flex items-center justify-center text-[#9096A2] hover:text-white disabled:opacity-30 cursor-pointer"
+            className="w-8 h-full flex items-center justify-center text-[#A9C2B4] hover:text-white disabled:opacity-30 cursor-pointer"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
@@ -227,7 +227,7 @@ export const MoveHistory = React.memo(function MoveHistory({
             disabled={viewPly >= movesSan.length}
             onClick={() => onSelectPly(Math.min(movesSan.length, viewPly + 1))}
             aria-label="Next move"
-            className="w-8 h-full flex items-center justify-center text-[#9096A2] hover:text-white disabled:opacity-30 cursor-pointer border-l border-white/[0.08]"
+            className="w-8 h-full flex items-center justify-center text-[#A9C2B4] hover:text-white disabled:opacity-30 cursor-pointer border-l border-white/[0.08]"
           >
             <ChevronRight className="w-4 h-4" />
           </button>
@@ -237,13 +237,13 @@ export const MoveHistory = React.memo(function MoveHistory({
   }
 
   return (
-    <div className="flex flex-col rounded-xl bg-[#131518] border border-white/[0.08] overflow-hidden">
+    <div className="flex flex-col rounded-xl bg-[#092019] border border-white/[0.08] overflow-hidden">
       <div
         ref={scrollRef}
         className="h-[250px] overflow-y-auto dabaru-scroll text-[13px]"
       >
         {movesSan.length === 0 ? (
-          <div className="h-full flex items-center justify-center text-[#9096A2] font-sans text-xs px-4 text-center">
+          <div className="h-full flex items-center justify-center text-[#A9C2B4] font-sans text-xs px-4 text-center">
             Make your first move on the board.
           </div>
         ) : (
@@ -251,10 +251,10 @@ export const MoveHistory = React.memo(function MoveHistory({
             <div
               key={r.num}
               className={`grid grid-cols-[38px_1fr_1fr] items-center px-1 py-[2px] ${
-                idx % 2 === 0 ? "bg-[#131518]" : "bg-[#191B1F]"
+                idx % 2 === 0 ? "bg-[#092019]" : "bg-[#123A31]"
               }`}
             >
-              <span className="py-1.5 pl-2 font-mono text-[11px] font-semibold text-[#6B7280]">
+              <span className="py-1.5 pl-2 font-mono text-xs font-semibold text-[#8DAA9B]">
                 {r.num}.
               </span>
               <button
@@ -266,8 +266,8 @@ export const MoveHistory = React.memo(function MoveHistory({
                   r.wPly === latestPly ? "move-chip-enter" : ""
                 } ${
                   viewPly === r.wPly
-                    ? "bg-[#22C55E]/22 ring-1 ring-[#22C55E]/50"
-                    : "hover:bg-[#22252B]"
+                    ? "bg-[#35B57C]/22 ring-1 ring-[#35B57C]/50"
+                    : "hover:bg-[#1B4A3F]"
                 }`}
               >
                 <FigurineSan san={r.wSan} color="w" isActive={viewPly === r.wPly} />
@@ -283,8 +283,8 @@ export const MoveHistory = React.memo(function MoveHistory({
                     r.bPly === latestPly ? "move-chip-enter" : ""
                   } ${
                     viewPly === r.bPly
-                      ? "bg-[#22C55E]/22 ring-1 ring-[#22C55E]/50"
-                      : "hover:bg-[#22252B]"
+                      ? "bg-[#35B57C]/22 ring-1 ring-[#35B57C]/50"
+                      : "hover:bg-[#1B4A3F]"
                   }`}
                 >
                   <FigurineSan san={r.bSan} color="b" isActive={viewPly === r.bPly} />
@@ -300,7 +300,7 @@ export const MoveHistory = React.memo(function MoveHistory({
 
       {/* Navigation controls */}
       {movesSan.length > 0 && (
-        <div className="grid grid-cols-4 border-t border-white/[0.08] bg-[#111215]">
+        <div className="grid grid-cols-4 border-t border-white/[0.08] bg-[#0C2A24]">
           {[
             { icon: ChevronFirst, label: "Start", target: 0, disabled: viewPly <= 0 },
             { icon: ChevronLeft, label: "Previous move", target: Math.max(0, viewPly - 1), disabled: viewPly <= 0 },
@@ -313,7 +313,7 @@ export const MoveHistory = React.memo(function MoveHistory({
               disabled={btn.disabled}
               onClick={() => onSelectPly(btn.target)}
               aria-label={btn.label}
-              className="py-2 flex items-center justify-center text-[#9096A2] hover:text-white hover:bg-[#22252B] disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer"
+              className="py-2 flex items-center justify-center text-[#A9C2B4] hover:text-white hover:bg-[#1B4A3F] disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer"
             >
               <btn.icon className="w-4 h-4" />
             </button>

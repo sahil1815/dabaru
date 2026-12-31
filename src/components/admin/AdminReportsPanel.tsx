@@ -887,21 +887,21 @@ export function AdminReportsPanel({
     }).length;
 
     return (
-      <div className="rounded-xl bg-[#181614] border border-[#3A3833] p-3.5 space-y-3">
+      <div className="rounded-xl bg-[#0C2A24] border border-[#2C6152] p-3.5 space-y-3">
         {/* Inspector Header */}
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#F5B731]">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#F9B233]">
               <History className="w-3.5 h-3.5" />
               Last 5 Games — {suspectName}
             </span>
 
-            <div className="flex rounded-md bg-[#262421] border border-[#3A3833] p-0.5 text-[10px] font-bold">
+            <div className="flex rounded-md bg-[#123A31] border border-[#2C6152] p-0.5 text-[11px] font-bold">
               <button
                 type="button"
                 onClick={() => switchInspectorMode(inspectorKey, playerId, "human", highlightRoomId)}
                 className={`px-2 py-0.5 rounded cursor-pointer transition-colors ${
-                  mode === "human" ? "bg-[#81B64C] text-white" : "text-[#9B9892] hover:text-white"
+                  mode === "human" ? "bg-[#35B57C] text-white" : "text-[#A9C2B4] hover:text-white"
                 }`}
               >
                 Human
@@ -910,7 +910,7 @@ export function AdminReportsPanel({
                 type="button"
                 onClick={() => switchInspectorMode(inspectorKey, playerId, "all", highlightRoomId)}
                 className={`px-2 py-0.5 rounded cursor-pointer transition-colors ${
-                  mode === "all" ? "bg-[#81B64C] text-white" : "text-[#9B9892] hover:text-white"
+                  mode === "all" ? "bg-[#35B57C] text-white" : "text-[#A9C2B4] hover:text-white"
                 }`}
               >
                 All (incl. AI)
@@ -918,7 +918,7 @@ export function AdminReportsPanel({
             </div>
 
             {entry?.recentForm && entry.recentForm.games > 0 && (
-              <span className="px-2 py-0.5 rounded bg-[#262421] border border-[#3A3833] font-mono text-[10.5px] text-[#CFCBC3]">
+              <span className="px-2 py-0.5 rounded bg-[#123A31] border border-[#2C6152] font-mono text-[11px] text-[#E3E9D8]">
                 Last {entry.recentForm.games} PvP: {entry.recentForm.wins}W-{entry.recentForm.losses}L
                 {entry.recentForm.draws > 0 ? `-${entry.recentForm.draws}D` : ""} (
                 {entry.recentForm.winRate}%)
@@ -931,7 +931,7 @@ export function AdminReportsPanel({
               <button
                 type="button"
                 onClick={handleStopBatch}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#7F1D1D] hover:bg-[#991B1B] border border-[#B91C1C] text-white text-[11px] font-bold cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#7F1D1D] hover:bg-[#991B1B] border border-[#B91C1C] text-white text-xs font-bold cursor-pointer"
               >
                 <Square className="w-3 h-3 fill-current" />
                 Stop ({batchProgress.current}/{batchProgress.total})
@@ -942,7 +942,7 @@ export function AdminReportsPanel({
                   type="button"
                   disabled={Boolean(batchProgress) || unanalyzedCount === 0}
                   onClick={() => void handleRunBatchSf19(inspectorKey, games)}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#1D2D21] hover:bg-[#253C2A] border border-[#3D6B46] text-[#86EFAC] text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#1D2D21] hover:bg-[#253C2A] border border-[#3D6B46] text-[#86EFAC] text-xs font-bold cursor-pointer disabled:opacity-50"
                 >
                   <Microscope className="w-3.5 h-3.5" />
                   {unanalyzedCount === 0
@@ -955,7 +955,7 @@ export function AdminReportsPanel({
               type="button"
               disabled={Boolean(entry?.loading)}
               onClick={() => void fetchPlayerGames(playerId, mode, highlightRoomId, true)}
-              className="p-1.5 rounded-lg bg-[#262421] hover:bg-[#302E2B] border border-[#3A3833] text-[#CFCBC3] cursor-pointer disabled:opacity-50"
+              className="p-1.5 rounded-lg bg-[#123A31] hover:bg-[#0C2A24] border border-[#2C6152] text-[#E3E9D8] cursor-pointer disabled:opacity-50"
               title="Reload games"
             >
               <RefreshCw className={`w-3 h-3 ${entry?.loading ? "animate-spin" : ""}`} />
@@ -965,7 +965,7 @@ export function AdminReportsPanel({
 
         {/* Live Batch Progress */}
         {isThisBatchRunning && (
-          <div className="rounded-lg bg-[#1D2D21]/70 border border-[#3D6B46] px-3 py-2 flex items-center gap-2 text-[11px] text-[#86EFAC] font-mono">
+          <div className="rounded-lg bg-[#1D2D21]/70 border border-[#3D6B46] px-3 py-2 flex items-center gap-2 text-xs text-[#86EFAC] font-mono">
             <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
             <span>{batchProgress.label}</span>
           </div>
@@ -982,7 +982,7 @@ export function AdminReportsPanel({
                   : "bg-[#1C2E1F]/60 border-[#355A3B]"
             }`}
           >
-            <div className="flex items-center gap-3 flex-wrap text-[11px] font-mono">
+            <div className="flex items-center gap-3 flex-wrap text-xs font-mono">
               <span className="font-bold text-white">
                 Avg SF19:{" "}
                 <span
@@ -996,31 +996,31 @@ export function AdminReportsPanel({
                 >
                   {aggregate.avgAccuracy.toFixed(1)}%
                 </span>{" "}
-                <span className="text-[#9B9892]">({aggregate.analyzedCount} games)</span>
+                <span className="text-[#A9C2B4]">({aggregate.analyzedCount} games)</span>
               </span>
               {aggregate.totalMovesSum > 0 && (
-                <span className="text-[#E5E3DE]">
+                <span className="text-[#E3E9D8]">
                   Best+: {aggregate.bestMovesSum}/{aggregate.totalMovesSum} (
                   {aggregate.bestRatePct.toFixed(1)}%)
                 </span>
               )}
-              <span className="text-[#CFCBC3]">
+              <span className="text-[#E3E9D8]">
                 ≥90%: {aggregate.highAccCount}/{aggregate.analyzedCount}
               </span>
               {aggregate.hasTelemetryCount > 0 && (
-                <span className="text-[#CFCBC3]">
+                <span className="text-[#E3E9D8]">
                   Tabs: {aggregate.totalTabSwitches} · {formatBlurDuration(aggregate.totalBlurSec)}
                 </span>
               )}
             </div>
 
             <span
-              className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
+              className={`px-2 py-0.5 rounded-full text-[11px] font-black ${
                 aggregate.risk === "high"
                   ? "bg-[#DC2626] text-white"
                   : aggregate.risk === "suspicious"
                     ? "bg-[#D97706] text-white"
-                    : "bg-[#22C55E] text-[#052010]"
+                    : "bg-[#35B57C] text-[#052010]"
               }`}
             >
               {aggregate.risk === "high"
@@ -1034,8 +1034,8 @@ export function AdminReportsPanel({
 
         {/* Game List */}
         {entry?.loading ? (
-          <div className="py-5 text-center text-xs text-[#9B9892]">
-            <Loader2 className="w-4 h-4 animate-spin mx-auto mb-1.5 text-[#81B64C]" />
+          <div className="py-5 text-center text-xs text-[#A9C2B4]">
+            <Loader2 className="w-4 h-4 animate-spin mx-auto mb-1.5 text-[#35B57C]" />
             Loading recent games...
           </div>
         ) : entry?.error ? (
@@ -1043,7 +1043,7 @@ export function AdminReportsPanel({
             {entry.error}
           </div>
         ) : games.length === 0 ? (
-          <div className="py-4 text-center text-xs text-[#9B9892]">
+          <div className="py-4 text-center text-xs text-[#A9C2B4]">
             No {mode === "human" ? "human " : ""}matches recorded yet for this player.
           </div>
         ) : (
@@ -1059,38 +1059,38 @@ export function AdminReportsPanel({
               return (
                 <div
                   key={g.matchId}
-                  className={`rounded-lg bg-[#201E1B] border p-2.5 space-y-2 ${
-                    g.isReportedRoom ? "border-[#F5B731]/65" : "border-[#32302C]"
+                  className={`rounded-lg bg-[#092019] border p-2.5 space-y-2 ${
+                    g.isReportedRoom ? "border-[#F9B233]/65" : "border-[#32302C]"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <div className="flex items-center gap-1.5 flex-wrap text-[11px]">
+                    <div className="flex items-center gap-1.5 flex-wrap text-xs">
                       {g.isReportedRoom && (
-                        <span className="px-1.5 py-0.5 rounded bg-[#F5B731] text-[#1A1405] text-[9.5px] font-black uppercase tracking-wider">
+                        <span className="px-1.5 py-0.5 rounded bg-[#F9B233] text-[#1A1405] text-[9.5px] font-black">
                           REPORTED
                         </span>
                       )}
                       <span
-                        className={`px-1.5 py-0.5 rounded text-[10px] font-black uppercase ${
+                        className={`px-1.5 py-0.5 rounded text-[11px] font-black uppercase ${
                           g.suspectOutcome === "win"
                             ? "bg-[#22391F] text-[#86EFAC]"
                             : g.suspectOutcome === "loss"
                               ? "bg-[#4A2020] text-[#FCA5A5]"
-                              : "bg-[#302E2B] text-[#CFCBC3]"
+                              : "bg-[#0C2A24] text-[#E3E9D8]"
                         }`}
                       >
                         {g.suspectOutcome}
                       </span>
-                      <span className="px-1.5 py-0.5 rounded bg-[#2B2926] border border-[#3A3833] text-[10px] font-bold text-[#CFCBC3] uppercase">
+                      <span className="px-1.5 py-0.5 rounded bg-[#2B2926] border border-[#2C6152] text-[11px] font-bold text-[#E3E9D8] uppercase">
                         {g.matchMode === "queue" ? "PvP" : g.matchMode}
                       </span>
-                      <span className="font-mono text-[#E5E3DE] font-bold">{g.timeControl}</span>
-                      <span className="text-[#9B9892]">vs</span>
+                      <span className="font-mono text-[#E3E9D8] font-bold">{g.timeControl}</span>
+                      <span className="text-[#A9C2B4]">vs</span>
                       <span className="text-white font-semibold">{g.opponentName}</span>
                       {g.opponentElo !== null && (
-                        <span className="font-mono text-[#9B9892]">({g.opponentElo})</span>
+                        <span className="font-mono text-[#A9C2B4]">({g.opponentElo})</span>
                       )}
-                      <span className="text-[#9B9892]">
+                      <span className="text-[#A9C2B4]">
                         · {g.suspectColor === "b" ? "Black" : "White"} · {fullMoves} moves ·{" "}
                         {formatTimeAgo(g.createdAt)}
                       </span>
@@ -1099,12 +1099,12 @@ export function AdminReportsPanel({
                     <div className="flex items-center gap-1.5 flex-wrap">
                       {sw !== null && (
                         <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border font-mono text-[10px] font-bold ${
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border font-mono text-[11px] font-bold ${
                             swHigh
                               ? "bg-[#4A2020] border-[#993B3B] text-[#FCA5A5]"
                               : swMed
                                 ? "bg-[#3D3118] border-[#6E5624] text-[#FCD34D]"
-                                : "bg-[#181614] border-[#3A3833] text-[#CFCBC3]"
+                                : "bg-[#0C2A24] border-[#2C6152] text-[#E3E9D8]"
                           }`}
                         >
                           <EyeOff className="w-3 h-3" />
@@ -1114,7 +1114,7 @@ export function AdminReportsPanel({
 
                       {sf?.accuracy !== undefined ? (
                         <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border font-mono text-[10.5px] font-bold ${
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border font-mono text-[11px] font-bold ${
                             sf.accuracy >= 92
                               ? "bg-[#4A2020] border-[#993B3B] text-[#FCA5A5]"
                               : sf.accuracy >= 84
@@ -1125,14 +1125,14 @@ export function AdminReportsPanel({
                           {sf.accuracy.toFixed(1)}% ({sf.bestMoves}/{sf.totalMoves})
                         </span>
                       ) : sf?.error ? (
-                        <span className="text-[10px] text-[#9B9892]">{sf.error}</span>
+                        <span className="text-[11px] text-[#A9C2B4]">{sf.error}</span>
                       ) : (
                         g.movesSan && (
                           <button
                             type="button"
                             disabled={Boolean(sf?.loading || batchProgress)}
                             onClick={() => void handleRunMatchSf19(g)}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#1D2D21] hover:bg-[#253C2A] border border-[#3D6B46] text-[#86EFAC] text-[10.5px] font-bold cursor-pointer disabled:opacity-50"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#1D2D21] hover:bg-[#253C2A] border border-[#3D6B46] text-[#86EFAC] text-[11px] font-bold cursor-pointer disabled:opacity-50"
                           >
                             {sf?.loading ? (
                               <Loader2 className="w-3 h-3 animate-spin" />
@@ -1154,14 +1154,14 @@ export function AdminReportsPanel({
                                 [g.matchId]: !prev[g.matchId],
                               }))
                             }
-                            className="px-2 py-0.5 rounded bg-[#262421] hover:bg-[#302E2B] border border-[#3A3833] text-[10px] font-semibold text-[#CFCBC3] cursor-pointer"
+                            className="px-2 py-0.5 rounded bg-[#123A31] hover:bg-[#0C2A24] border border-[#2C6152] text-[11px] font-semibold text-[#E3E9D8] cursor-pointer"
                           >
                             {movesOpen ? "Hide" : "Moves"}
                           </button>
                           <button
                             type="button"
                             onClick={() => void handleCopyPgn(suspectName, g)}
-                            className="p-1 rounded bg-[#262421] hover:bg-[#302E2B] border border-[#3A3833] text-[#CFCBC3] cursor-pointer"
+                            className="p-1 rounded bg-[#123A31] hover:bg-[#0C2A24] border border-[#2C6152] text-[#E3E9D8] cursor-pointer"
                             title="Copy PGN"
                           >
                             {copiedPgnId === g.matchId ? (
@@ -1176,7 +1176,7 @@ export function AdminReportsPanel({
                   </div>
 
                   {movesOpen && g.movesSan && (
-                    <div className="rounded bg-[#141311] border border-[#2F2D29] px-3 py-2 font-mono text-[10.5px] text-[#CFCBC3] leading-relaxed break-words">
+                    <div className="rounded bg-[#141311] border border-[#2F2D29] px-3 py-2 font-mono text-[11px] text-[#E3E9D8] leading-relaxed break-words">
                       {formatNumberedMoves(g.movesSan)}
                     </div>
                   )}
@@ -1196,60 +1196,60 @@ export function AdminReportsPanel({
         <button
           type="button"
           onClick={() => setStatusFilter("open")}
-          className="text-left rounded-xl bg-[#262421] hover:bg-[#2C2A26] border border-[#3A3833] p-4 cursor-pointer transition-colors"
+          className="text-left rounded-xl bg-[#123A31] hover:bg-[#2C2A26] border border-[#2C6152] p-4 cursor-pointer transition-colors"
         >
-          <div className="text-[10px] font-bold uppercase tracking-wider text-[#FCD34D]">
+          <div className="text-[11px] font-bold text-[#FCD34D]">
             Open Reports
           </div>
-          <div className="font-mono text-2xl sm:text-3xl font-black text-[#F5B731] mt-1">
+          <div className="font-mono text-2xl sm:text-3xl font-black text-[#F9B233] mt-1">
             {counts.open}
           </div>
-          <div className="text-[11px] text-[#9B9892] mt-0.5">Awaiting review</div>
+          <div className="text-xs text-[#A9C2B4] mt-0.5">Awaiting review</div>
         </button>
         <button
           type="button"
           onClick={() => setStatusFilter("actioned")}
-          className="text-left rounded-xl bg-[#262421] hover:bg-[#2C2A26] border border-[#3A3833] p-4 cursor-pointer transition-colors"
+          className="text-left rounded-xl bg-[#123A31] hover:bg-[#2C2A26] border border-[#2C6152] p-4 cursor-pointer transition-colors"
         >
-          <div className="text-[10px] font-bold uppercase tracking-wider text-[#81B64C]">
+          <div className="text-[11px] font-bold text-[#35B57C]">
             Actioned
           </div>
           <div className="font-mono text-2xl sm:text-3xl font-black text-white mt-1">
             {counts.actioned}
           </div>
-          <div className="text-[11px] text-[#9B9892] mt-0.5">Violations handled</div>
+          <div className="text-xs text-[#A9C2B4] mt-0.5">Violations handled</div>
         </button>
         <button
           type="button"
           onClick={() => setStatusFilter("banned")}
-          className="text-left rounded-xl bg-[#262421] hover:bg-[#2C2A26] border border-[#3A3833] hover:border-[#7F3030] p-4 cursor-pointer transition-colors"
+          className="text-left rounded-xl bg-[#123A31] hover:bg-[#2C2A26] border border-[#2C6152] hover:border-[#7F3030] p-4 cursor-pointer transition-colors"
         >
-          <div className="text-[10px] font-bold uppercase tracking-wider text-[#FCA5A5]">
+          <div className="text-[11px] font-bold text-[#FCA5A5]">
             Banned Players
           </div>
           <div className="font-mono text-2xl sm:text-3xl font-black text-[#F87171] mt-1">
             {counts.bannedPlayers}
           </div>
-          <div className="text-[11px] text-[#9B9892] mt-0.5">Click to view &amp; unban</div>
+          <div className="text-xs text-[#A9C2B4] mt-0.5">Click to view &amp; unban</div>
         </button>
         <button
           type="button"
           onClick={() => setStatusFilter("all")}
-          className="text-left rounded-xl bg-[#262421] hover:bg-[#2C2A26] border border-[#3A3833] p-4 cursor-pointer transition-colors"
+          className="text-left rounded-xl bg-[#123A31] hover:bg-[#2C2A26] border border-[#2C6152] p-4 cursor-pointer transition-colors"
         >
-          <div className="text-[10px] font-bold uppercase tracking-wider text-[#BABABA]">
+          <div className="text-[11px] font-bold text-[#E3E9D8]">
             Total Reports
           </div>
-          <div className="font-mono text-2xl sm:text-3xl font-black text-[#E5E3DE] mt-1">
+          <div className="font-mono text-2xl sm:text-3xl font-black text-[#E3E9D8] mt-1">
             {counts.total}
           </div>
-          <div className="text-[11px] text-[#9B9892] mt-0.5">All-time fair-play queue</div>
+          <div className="text-xs text-[#A9C2B4] mt-0.5">All-time fair-play queue</div>
         </button>
       </div>
 
       {/* Filter Bar */}
       <div className="flex items-center justify-between gap-3 flex-wrap">
-        <div className="flex rounded-lg bg-[#262421] border border-[#3A3833] p-0.5 flex-wrap">
+        <div className="flex rounded-lg bg-[#123A31] border border-[#2C6152] p-0.5 flex-wrap">
           {(
             [
               { id: "open", label: `Open (${counts.open})` },
@@ -1267,8 +1267,8 @@ export function AdminReportsPanel({
                 statusFilter === tab.id
                   ? tab.id === "banned"
                     ? "bg-[#DC2626] text-white"
-                    : "bg-[#81B64C] text-white"
-                  : "text-[#BABABA] hover:text-white"
+                    : "bg-[#35B57C] text-white"
+                  : "text-[#E3E9D8] hover:text-white"
               }`}
             >
               {tab.label}
@@ -1279,7 +1279,7 @@ export function AdminReportsPanel({
         <button
           type="button"
           onClick={() => void loadReports(statusFilter, { background: true })}
-          className="px-3 py-1.5 rounded-lg bg-[#262421] hover:bg-[#302E2B] border border-[#3A3833] text-xs font-bold text-[#E5E3DE] inline-flex items-center gap-1.5 cursor-pointer"
+          className="px-3 py-1.5 rounded-lg bg-[#123A31] hover:bg-[#0C2A24] border border-[#2C6152] text-xs font-bold text-[#E3E9D8] inline-flex items-center gap-1.5 cursor-pointer"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading || refreshing ? "animate-spin" : ""}`} />
           Refresh
@@ -1298,7 +1298,7 @@ export function AdminReportsPanel({
           <button
             type="button"
             onClick={() => setActionError(null)}
-            className="text-[11px] font-bold underline cursor-pointer shrink-0"
+            className="text-xs font-bold underline cursor-pointer shrink-0"
           >
             Dismiss
           </button>
@@ -1308,28 +1308,28 @@ export function AdminReportsPanel({
       {/* BANNED PLAYERS VIEW */}
       {statusFilter === "banned" ? (
         loading ? (
-          <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-10 text-center text-xs text-[#9B9892]">
+          <div className="rounded-xl bg-[#123A31] border border-[#2C6152] p-10 text-center text-xs text-[#A9C2B4]">
             <Loader2 className="w-5 h-5 animate-spin mx-auto mb-2 text-[#F87171]" />
             Loading banned players...
           </div>
         ) : (
           <div className="space-y-3">
             <div className="relative">
-              <Search className="w-4 h-4 text-[#9B9892] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-[#A9C2B4] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={bannedSearch}
                 onChange={(e) => setBannedSearch(e.target.value)}
                 placeholder="Search banned players by username, Zilla, or Appeal Ref (DBR-XXXXXX)..."
-                className="w-full pl-9 pr-3 py-2 rounded-xl bg-[#262421] border border-[#3A3833] text-xs text-white placeholder:text-[#7D7972] focus:outline-none focus:border-[#F5B731]"
+                className="w-full pl-9 pr-3 py-2 rounded-xl bg-[#123A31] border border-[#2C6152] text-xs text-white placeholder:text-[#7D7972] focus:outline-none focus:border-[#F9B233]"
               />
             </div>
 
             {filteredBannedPlayers.length === 0 ? (
-              <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-10 text-center">
-                <ShieldCheck className="w-8 h-8 text-[#81B64C] mx-auto mb-2 opacity-80" />
+              <div className="rounded-xl bg-[#123A31] border border-[#2C6152] p-10 text-center">
+                <ShieldCheck className="w-8 h-8 text-[#35B57C] mx-auto mb-2 opacity-80" />
                 <div className="text-sm font-bold text-white">No Banned Players Found</div>
-                <p className="text-xs text-[#9B9892] mt-1">
+                <p className="text-xs text-[#A9C2B4] mt-1">
                   {bannedSearch.trim()
                     ? "Try a different username, Zilla, or Appeal Ref."
                     : "No accounts are currently restricted."}
@@ -1343,27 +1343,27 @@ export function AdminReportsPanel({
                 return (
                   <div
                     key={p.id}
-                    className="rounded-xl bg-[#262421] border border-[#7F3030] p-4 space-y-3"
+                    className="rounded-xl bg-[#123A31] border border-[#7F3030] p-4 space-y-3"
                   >
                     <div className="flex items-start justify-between gap-3 flex-wrap">
                       <div className="space-y-1 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="text-sm font-black text-white">{p.nickname}</span>
-                          <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-[#302E2B] text-[#E5E3DE] border border-[#3A3833]">
+                          <span className="px-1.5 py-0.5 rounded text-[11px] font-bold bg-[#0C2A24] text-[#E3E9D8] border border-[#2C6152]">
                             {p.isRegistered ? "Account" : "Guest"}
                           </span>
-                          <span className="text-xs font-bold text-[#F5B731]">{p.zillaName}</span>
-                          <span className="font-mono text-xs text-[#9B9892]">
+                          <span className="text-xs font-bold text-[#F9B233]">{p.zillaName}</span>
+                          <span className="font-mono text-xs text-[#A9C2B4]">
                             {p.elo} ELO · {p.wins}W/{p.losses}L/{p.draws}D
                           </span>
-                          <span className="px-2 py-0.5 rounded bg-[#181614] border border-[#3A3833] font-mono text-[10px] font-bold text-[#FCD34D]">
+                          <span className="px-2 py-0.5 rounded bg-[#0C2A24] border border-[#2C6152] font-mono text-[11px] font-bold text-[#FCD34D]">
                             {p.banRef}
                           </span>
-                          <span className="px-1.5 py-0.5 rounded-full bg-[#DC2626] text-[10px] font-black uppercase tracking-wider text-white">
+                          <span className="px-1.5 py-0.5 rounded-full bg-[#DC2626] text-[11px] font-black text-white">
                             BANNED
                           </span>
                         </div>
-                        <div className="text-[11px] text-[#9B9892]">
+                        <div className="text-xs text-[#A9C2B4]">
                           {p.bannedAt ? `Banned ${formatTimeAgo(p.bannedAt)}` : "Banned"}
                           {p.reportCount > 0 ? ` · ${p.reportCount} report(s)` : ""}
                         </div>
@@ -1373,7 +1373,7 @@ export function AdminReportsPanel({
                         <button
                           type="button"
                           onClick={() => toggleInspector(inspectorKey, p.id)}
-                          className="px-3 py-1.5 rounded-lg bg-[#1C1A17] hover:bg-[#2F2D29] border border-[#3A3833] text-[#F5B731] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                          className="px-3 py-1.5 rounded-lg bg-[#1C1A17] hover:bg-[#2F2D29] border border-[#2C6152] text-[#F9B233] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                         >
                           <History className="w-3.5 h-3.5" />
                           {inspectorOpen ? "Hide Last 5 Games" : "Inspect Last 5 Games"}
@@ -1395,7 +1395,7 @@ export function AdminReportsPanel({
                     </div>
 
                     {p.banReason && (
-                      <div className="rounded-lg bg-[#181614] border border-[#3A3833] px-3 py-2 text-xs text-[#FECACA]">
+                      <div className="rounded-lg bg-[#0C2A24] border border-[#2C6152] px-3 py-2 text-xs text-[#FECACA]">
                         <span className="font-bold text-[#FCA5A5]">Reason: </span>
                         {p.banReason}
                       </div>
@@ -1409,15 +1409,15 @@ export function AdminReportsPanel({
           </div>
         )
       ) : loading ? (
-        <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-10 text-center text-xs text-[#9B9892]">
-          <Loader2 className="w-5 h-5 animate-spin mx-auto mb-2 text-[#81B64C]" />
+        <div className="rounded-xl bg-[#123A31] border border-[#2C6152] p-10 text-center text-xs text-[#A9C2B4]">
+          <Loader2 className="w-5 h-5 animate-spin mx-auto mb-2 text-[#35B57C]" />
           Loading fair-play queue...
         </div>
       ) : visibleReports.length === 0 ? (
-        <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-10 text-center">
-          <ShieldCheck className="w-8 h-8 text-[#81B64C] mx-auto mb-2 opacity-80" />
+        <div className="rounded-xl bg-[#123A31] border border-[#2C6152] p-10 text-center">
+          <ShieldCheck className="w-8 h-8 text-[#35B57C] mx-auto mb-2 opacity-80" />
           <div className="text-sm font-bold text-white">Fair Play Queue Is Clear</div>
-          <p className="text-xs text-[#9B9892] mt-1">
+          <p className="text-xs text-[#A9C2B4] mt-1">
             No {statusFilter === "all" ? "" : `${statusFilter} `}player reports right now.
           </p>
         </div>
@@ -1439,12 +1439,12 @@ export function AdminReportsPanel({
             return (
               <div
                 key={r.id}
-                className={`rounded-xl bg-[#262421] border p-4 space-y-3 ${
+                className={`rounded-xl bg-[#123A31] border p-4 space-y-3 ${
                   r.suspectIsBanned
                     ? "border-[#7F3030]"
                     : r.status === "open"
                       ? "border-[#6E5624]"
-                      : "border-[#3A3833]"
+                      : "border-[#2C6152]"
                 }`}
               >
                 {/* Header Row: Suspect + Badges */}
@@ -1452,14 +1452,14 @@ export function AdminReportsPanel({
                   <div className="space-y-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="text-sm font-black text-white">{r.reportedName}</span>
-                      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-[#302E2B] text-[#E5E3DE] border border-[#3A3833]">
+                      <span className="px-1.5 py-0.5 rounded text-[11px] font-bold bg-[#0C2A24] text-[#E3E9D8] border border-[#2C6152]">
                         {r.suspectIsRegistered ? "Account" : "Guest"}
                       </span>
-                      <span className="text-xs font-bold text-[#F5B731]">
+                      <span className="text-xs font-bold text-[#F9B233]">
                         {r.reportedZillaName}
                       </span>
                       {r.suspectElo !== null && (
-                        <span className="font-mono text-xs text-[#9B9892]">
+                        <span className="font-mono text-xs text-[#A9C2B4]">
                           {r.suspectElo} ELO
                           {r.suspectWins !== null && r.suspectLosses !== null
                             ? ` · ${r.suspectWins}W/${r.suspectLosses}L`
@@ -1467,25 +1467,25 @@ export function AdminReportsPanel({
                         </span>
                       )}
                       {r.suspectReportCount >= 2 && (
-                        <span className="px-1.5 py-0.5 rounded-full bg-[#4A2020] border border-[#7F3030] text-[10px] font-bold text-[#FCA5A5]">
+                        <span className="px-1.5 py-0.5 rounded-full bg-[#4A2020] border border-[#7F3030] text-[11px] font-bold text-[#FCA5A5]">
                           {r.suspectReportCount} reports
                         </span>
                       )}
                       {r.suspectIsBanned && (
                         <>
-                          <span className="px-1.5 py-0.5 rounded-full bg-[#DC2626] text-[10px] font-black uppercase tracking-wider text-white">
+                          <span className="px-1.5 py-0.5 rounded-full bg-[#DC2626] text-[11px] font-black text-white">
                             BANNED
                           </span>
                           {r.suspectBanRef && (
-                            <span className="px-1.5 py-0.5 rounded bg-[#181614] border border-[#3A3833] font-mono text-[10px] font-bold text-[#FCD34D]">
+                            <span className="px-1.5 py-0.5 rounded bg-[#0C2A24] border border-[#2C6152] font-mono text-[11px] font-bold text-[#FCD34D]">
                               {r.suspectBanRef}
                             </span>
                           )}
                         </>
                       )}
                     </div>
-                    <div className="text-[11px] text-[#9B9892]">
-                      Reported by <span className="text-[#E5E3DE] font-semibold">{r.reporterName}</span>
+                    <div className="text-xs text-[#A9C2B4]">
+                      Reported by <span className="text-[#E3E9D8] font-semibold">{r.reporterName}</span>
                       {r.timeControl ? ` · ${r.timeControl}` : ""}
                       {r.roomId ? ` · Room ${r.roomId}` : ""}
                       {" · "}
@@ -1496,18 +1496,18 @@ export function AdminReportsPanel({
                   {/* Right Badges: Reason + Status */}
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <span
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-bold ${meta.cls}`}
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-xs font-bold ${meta.cls}`}
                     >
                       <ReasonIcon className="w-3 h-3" />
                       {meta.label}
                     </span>
                     <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border ${
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-black border ${
                         r.status === "open"
                           ? "bg-[#3D3118] border-[#6E5624] text-[#FCD34D]"
                           : r.status === "actioned"
                             ? "bg-[#22391F] border-[#3F6B36] text-[#86EFAC]"
-                            : "bg-[#302E2B] border-[#3A3833] text-[#9B9892]"
+                            : "bg-[#0C2A24] border-[#2C6152] text-[#A9C2B4]"
                       }`}
                     >
                       {r.status}
@@ -1518,14 +1518,14 @@ export function AdminReportsPanel({
                 {/* Evidence Signals Strip (Tab Switches + Blur Time + SF19 Accuracy + Last 5 Games) */}
                 <div className="flex items-center gap-2 flex-wrap">
                   <span
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-mono text-[11px] font-bold ${
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-mono text-xs font-bold ${
                       sw === null
-                        ? "bg-[#1C1A17] border-[#3A3833] text-[#9B9892]"
+                        ? "bg-[#1C1A17] border-[#2C6152] text-[#A9C2B4]"
                         : swHigh
                           ? "bg-[#4A2020] border-[#993B3B] text-[#FCA5A5]"
                           : swMed
                             ? "bg-[#3D3118] border-[#6E5624] text-[#FCD34D]"
-                            : "bg-[#1C1A17] border-[#3A3833] text-[#E5E3DE]"
+                            : "bg-[#1C1A17] border-[#2C6152] text-[#E3E9D8]"
                     }`}
                   >
                     <EyeOff className="w-3.5 h-3.5 shrink-0" />
@@ -1537,7 +1537,7 @@ export function AdminReportsPanel({
 
                   {sf?.accuracy !== undefined ? (
                     <span
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-mono text-[11px] font-bold ${
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-mono text-xs font-bold ${
                         sf.accuracy >= 92
                           ? "bg-[#4A2020] border-[#993B3B] text-[#FCA5A5]"
                           : sf.accuracy >= 82
@@ -1552,7 +1552,7 @@ export function AdminReportsPanel({
                         : ""}
                     </span>
                   ) : sf?.error ? (
-                    <span className="px-2.5 py-1 rounded-lg bg-[#1C1A17] border border-[#3A3833] text-[11px] text-[#9B9892]">
+                    <span className="px-2.5 py-1 rounded-lg bg-[#1C1A17] border border-[#2C6152] text-xs text-[#A9C2B4]">
                       SF19: {sf.error}
                     </span>
                   ) : (
@@ -1561,7 +1561,7 @@ export function AdminReportsPanel({
                         type="button"
                         disabled={Boolean(sf?.loading || batchProgress)}
                         onClick={() => void handleRunSf19Check(r)}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#1D2D21] hover:bg-[#253C2A] border border-[#3D6B46] text-[#86EFAC] text-[11px] font-bold cursor-pointer transition-colors disabled:opacity-60"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#1D2D21] hover:bg-[#253C2A] border border-[#3D6B46] text-[#86EFAC] text-xs font-bold cursor-pointer transition-colors disabled:opacity-60"
                       >
                         {sf?.loading ? (
                           <>
@@ -1582,7 +1582,7 @@ export function AdminReportsPanel({
                       onClick={() =>
                         setExpandedMoves((prev) => ({ ...prev, [r.id]: !prev[r.id] }))
                       }
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#1C1A17] hover:bg-[#2F2D29] border border-[#3A3833] text-[11px] font-semibold text-[#BABABA] cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#1C1A17] hover:bg-[#2F2D29] border border-[#2C6152] text-xs font-semibold text-[#E3E9D8] cursor-pointer"
                     >
                       {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                       {isExpanded ? "Hide Moves" : "View Moves"}
@@ -1595,10 +1595,10 @@ export function AdminReportsPanel({
                       onClick={() =>
                         toggleInspector(inspectorKey, r.reportedPlayerId!, r.roomId)
                       }
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer transition-colors ${
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-bold cursor-pointer transition-colors ${
                         inspectorOpen
-                          ? "bg-[#3D3118] border-[#F5B731]/60 text-[#FCD34D]"
-                          : "bg-[#1C1A17] hover:bg-[#2F2D29] border-[#3A3833] text-[#F5B731]"
+                          ? "bg-[#3D3118] border-[#F9B233]/60 text-[#FCD34D]"
+                          : "bg-[#1C1A17] hover:bg-[#2F2D29] border-[#2C6152] text-[#F9B233]"
                       }`}
                     >
                       <History className="w-3.5 h-3.5" />
@@ -1609,14 +1609,14 @@ export function AdminReportsPanel({
 
                 {/* Reporter Note */}
                 {r.note && (
-                  <div className="rounded-lg bg-[#181614] border border-[#2F2D29] px-3.5 py-2.5 text-xs text-[#F1F0EC] leading-relaxed">
+                  <div className="rounded-lg bg-[#0C2A24] border border-[#2F2D29] px-3.5 py-2.5 text-xs text-[#F1F0EC] leading-relaxed">
                     {r.note}
                   </div>
                 )}
 
                 {/* Expanded Move List */}
                 {isExpanded && r.movesSan && (
-                  <div className="rounded-lg bg-[#141311] border border-[#2F2D29] px-3.5 py-2.5 font-mono text-[11px] text-[#CFCBC3] leading-relaxed break-words">
+                  <div className="rounded-lg bg-[#141311] border border-[#2F2D29] px-3.5 py-2.5 font-mono text-xs text-[#E3E9D8] leading-relaxed break-words">
                     {formatNumberedMoves(r.movesSan)}
                   </div>
                 )}
@@ -1629,7 +1629,7 @@ export function AdminReportsPanel({
                 {/* Inline Ban Reason Confirmation Bar */}
                 {isBanDraftOpen && r.reportedPlayerId && (
                   <div className="rounded-xl bg-[#2B1919] border border-[#7F3030] p-3 space-y-2">
-                    <div className="text-[11px] font-bold text-[#FCA5A5]">
+                    <div className="text-xs font-bold text-[#FCA5A5]">
                       Ban reason shown to {r.reportedName} on their appeal pop-up:
                     </div>
                     <input
@@ -1643,7 +1643,7 @@ export function AdminReportsPanel({
                       <button
                         type="button"
                         onClick={() => setBanDraftReportId(null)}
-                        className="px-3 py-1 rounded-lg bg-[#302E2B] hover:bg-[#3B3935] text-xs font-semibold text-[#CFCBC3] cursor-pointer"
+                        className="px-3 py-1 rounded-lg bg-[#0C2A24] hover:bg-[#3B3935] text-xs font-semibold text-[#E3E9D8] cursor-pointer"
                       >
                         Cancel
                       </button>
@@ -1659,7 +1659,7 @@ export function AdminReportsPanel({
                             adminNote: "Fair-play ban applied after review",
                           })
                         }
-                        className="px-3 py-1 rounded-lg bg-[#DC2626] hover:bg-[#EF4444] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        className="px-3 py-1 rounded-lg bg-[#DC2626] hover:bg-[#E8503A] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                       >
                         {isBusy ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1706,9 +1706,9 @@ export function AdminReportsPanel({
                       type="button"
                       disabled={isBusy}
                       onClick={() => void handlePatchReport(r.id, { status: "dismissed" })}
-                      className="px-3 py-1.5 rounded-lg bg-[#302E2B] hover:bg-[#3B3935] border border-[#3A3833] text-[#E5E3DE] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      className="px-3 py-1.5 rounded-lg bg-[#0C2A24] hover:bg-[#3B3935] border border-[#2C6152] text-[#E3E9D8] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
-                      <CheckCircle2 className="w-3.5 h-3.5 text-[#9B9892]" /> Dismiss
+                      <CheckCircle2 className="w-3.5 h-3.5 text-[#A9C2B4]" /> Dismiss
                     </button>
                   )}
 

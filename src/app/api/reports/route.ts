@@ -196,7 +196,7 @@ export async function POST(req: NextRequest) {
         }
         resolvedRoomId = resolvedRoomId || (m.room_id ? String(m.room_id) : null);
         timeControl = timeControl || (m.time_control ? String(m.time_control).slice(0, 12) : null);
-        if (!movesSan && m.moves_san) {
+        if (m.moves_san) {
           movesSan = String(m.moves_san).slice(0, 8000);
         }
         if (String(m.player_id) === reporterId) {

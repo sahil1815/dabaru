@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { Chess, type Color, type PieceSymbol, type Square } from "chess.js";
 import {
@@ -19,9 +20,7 @@ import {
   RotateCcw,
   RotateCw,
   Share2,
-  Shuffle,
   Swords,
-  Timer,
   Trophy,
   UserCheck,
   UserPlus,
@@ -38,33 +37,23 @@ import {
   writePremovesEnabled,
   type PremoveItem,
 } from "@/components/board/premove";
+import { DistrictBoard } from "@/components/map/DistrictBoard";
 import { EvalBar } from "@/components/board/EvalBar";
-import { BangladeshMap } from "@/components/map/BangladeshMap";
-import { ZillaLeaderboard } from "@/components/map/ZillaLeaderboard";
-import { LeaderboardSection } from "@/components/map/LeaderboardSection";
-import { AuthModal } from "@/components/auth/AuthModal";
 import { FeedbackWidget } from "@/components/feedback/FeedbackWidget";
 import {
   FeedbackResolvedModal,
   type ResolvedFeedbackItem,
 } from "@/components/feedback/FeedbackResolvedModal";
-import { GameHistoryView } from "@/components/history/GameHistoryView";
 import {
   hasSeenMyGamesAnnouncement,
   markMyGamesAnnouncementSeen,
   MyGamesAnnouncementModal,
 } from "@/components/history/MyGamesAnnouncementModal";
 import { ZillaSelectorModal } from "@/components/onboarding/ZillaSelectorModal";
-import { BannedAppealModal } from "./BannedAppealModal";
-import { ChallengeFriendModal } from "./ChallengeFriendModal";
-import { GameReviewPanel } from "./GameReviewPanel";
 import { MatchmakingOverlay } from "./MatchmakingOverlay";
 import { MoveHistory } from "./MoveHistory";
 import { PlayerClockBar, type ClockStore } from "./PlayerClockBar";
-import { PostGameModal } from "./PostGameModal";
 import { ReactionBar } from "./ReactionBar";
-import { ReportPlayerModal } from "./ReportPlayerModal";
-import { ShareCardModal } from "./ShareCardModal";
 import { TimeControlPickerModal } from "./TimeControlPickerModal";
 import { getDistrictById } from "@/data/districts";
 import { AI_OPPONENT_ZILLA_ID, pickContextualAIReaction, type ReactionChip } from "@/data/rivals";
@@ -82,6 +71,7 @@ import {
 import { stockfishBridge } from "@/engine/stockfishBridge";
 import { trackAnalysisEvent } from "@/lib/analysisTelemetry";
 import { computeCapturedMaterial, type MatchOutcome } from "@/lib/elo";
+import { resolveTimeout } from "@/lib/fairPlay";
 import {
   getLocallySeenResolvedIds,
   incrementMatchesSinceFeature,
@@ -115,6 +105,19 @@ import {
 import { soundEngine } from "@/lib/soundEngine";
 
 type GamePhase = "idle" | "searching" | "playing" | "ended";
+
+// Loaded the first time they are shown, so the lobby and board open faster
+const BangladeshMap = dynamic(() => import("@/components/map/BangladeshMap").then((m) => m.BangladeshMap));
+const LeaderboardSection = dynamic(() => import("@/components/map/LeaderboardSection").then((m) => m.LeaderboardSection));
+const ZillaLeaderboard = dynamic(() => import("@/components/map/ZillaLeaderboard").then((m) => m.ZillaLeaderboard));
+const AuthModal = dynamic(() => import("@/components/auth/AuthModal").then((m) => m.AuthModal));
+const GameHistoryView = dynamic(() => import("@/components/history/GameHistoryView").then((m) => m.GameHistoryView));
+const BannedAppealModal = dynamic(() => import("@/components/game/BannedAppealModal").then((m) => m.BannedAppealModal));
+const ChallengeFriendModal = dynamic(() => import("@/components/game/ChallengeFriendModal").then((m) => m.ChallengeFriendModal));
+const GameReviewPanel = dynamic(() => import("@/components/game/GameReviewPanel").then((m) => m.GameReviewPanel));
+const PostGameModal = dynamic(() => import("@/components/game/PostGameModal").then((m) => m.PostGameModal));
+const ReportPlayerModal = dynamic(() => import("@/components/game/ReportPlayerModal").then((m) => m.ReportPlayerModal));
+const ShareCardModal = dynamic(() => import("@/components/game/ShareCardModal").then((m) => m.ShareCardModal));
 
 const START_FEN = new Chess().fen();
 const AI_PACE_KEY = "dabaru_ai_pace_v1";
@@ -193,7 +196,6 @@ export function GameArena() {
   } = useDabaru();
 
   const playerZilla = getRankedZilla(profile.zillaId);
-  const topThreeZillas = useMemo(() => rankedZillas.slice(0, 3), [rankedZillas]);
   const recentEvents = useMemo(() => ticker.slice(0, 3), [ticker]);
 
   // UI state
@@ -456,10 +458,10 @@ export function GameArena() {
         const active = aiPace === opt.id;
         const activeCls =
           opt.id === "slow"
-            ? "bg-[#F5B731]/20 text-[#FCD34D] border-[#F5B731]/45"
+            ? "bg-[#F9B233]/20 text-[#FCD34D] border-[#F9B233]/45"
             : opt.id === "fast"
               ? "bg-[#38BDF8]/20 text-[#7DD3FC] border-[#38BDF8]/45"
-              : "bg-[#22C55E]/20 text-[#4ADE80] border-[#22C55E]/45";
+              : "bg-[#35B57C]/20 text-[#7BE0AE] border-[#35B57C]/45";
         return (
           <button
             key={opt.id}
@@ -469,9 +471,9 @@ export function GameArena() {
             title={opt.title}
             onClick={() => handleChangeAiPace(opt.id)}
             className={`${
-              compact ? "px-2 py-1 text-[10.5px]" : "px-2.5 py-1 text-[11px]"
+              compact ? "px-2 py-1 text-[11px]" : "px-2.5 py-1 text-xs"
             } rounded-md border font-bold leading-none transition-colors cursor-pointer ${
-              active ? activeCls : "border-transparent text-[#9096A2] hover:text-white"
+              active ? activeCls : "border-transparent text-[#A9C2B4] hover:text-white"
             }`}
           >
             {opt.label}
@@ -814,6 +816,9 @@ export function GameArena() {
       ]);
       if (roomIdRef.current !== matchRoomId || phaseRef.current !== "ended") return;
       setMatchImpact(impact);
+      if (impact.unrated) {
+        showToast("Unrated: you two have already played today's maximum of rated games.");
+      }
       setFeedbackClientState(incrementMatchesSinceFeature());
       setPostGameOpen(true);
 
@@ -822,7 +827,7 @@ export function GameArena() {
         if (chip) showOpponentReactionRef.current(chip);
       }
     },
-    [profile.personalElo, recordMatchResult]
+    [profile.personalElo, recordMatchResult, showToast]
   );
 
   useEffect(() => {
@@ -1365,7 +1370,8 @@ export function GameArena() {
       // Clock hit 0ms
       if (isMyTurn) {
         if (!isHuman || !rid) {
-          void finishGameRef.current("loss", "Timeout (Flagged)");
+          const timeout = resolveTimeout(chessRef.current.fen(), myColor);
+          void finishGameRef.current(timeout.winnerColor === "d" ? "draw" : "loss", timeout.reason);
           return;
         }
         if (verifyingFlagRef.current || now < nextFlagRetryAtRef.current) return;
@@ -1417,7 +1423,11 @@ export function GameArena() {
               }
               return;
             }
-            void finishGameRef.current("loss", "Timeout (Flagged)", { skipEndRoom: true });
+            void finishGameRef.current(
+              endRes.winnerColor === "d" ? "draw" : "loss",
+              endRes.endReason || "Timeout (Flagged)",
+              { skipEndRoom: true }
+            );
           } catch {
             nextFlagRetryAtRef.current = getMonoNow() + 1200;
           } finally {
@@ -1429,7 +1439,8 @@ export function GameArena() {
 
       // Opponent clock hit 0ms
       if (!isHuman || !rid) {
-        void finishGameRef.current("win", "Timeout (Flagged)");
+        const timeout = resolveTimeout(chessRef.current.fen(), myColor === "w" ? "b" : "w");
+        void finishGameRef.current(timeout.winnerColor === "d" ? "draw" : "win", timeout.reason);
         return;
       }
 
@@ -1522,7 +1533,11 @@ export function GameArena() {
             }
             return;
           }
-          void finishGameRef.current("win", "Timeout (Flagged)", { skipEndRoom: true });
+          void finishGameRef.current(
+            endRes.winnerColor === "d" ? "draw" : "win",
+            endRes.endReason || "Timeout (Flagged)",
+            { skipEndRoom: true }
+          );
         } catch {
           nextFlagRetryAtRef.current = getMonoNow() + 1200;
         } finally {
@@ -2335,9 +2350,11 @@ export function GameArena() {
             if (ack.flagged) {
               undoOptimisticMove();
               if (!gameOverLockedRef.current) {
-                void finishGameRef.current("loss", ack.endReason || "Timeout (Flagged)", {
-                  skipEndRoom: true,
-                });
+                void finishGameRef.current(
+                  ack.winnerColor === "d" ? "draw" : "loss",
+                  ack.endReason || "Timeout (Flagged)",
+                  { skipEndRoom: true }
+                );
               }
               return;
             }
@@ -2890,6 +2907,8 @@ export function GameArena() {
     if (
       !hydrated ||
       !profile.onboarded ||
+      // New players get to play first; the announcement waits until they have some games
+      profile.wins + profile.losses + profile.draws < 3 ||
       updateAvailable ||
       phase !== "idle" ||
       desktopView !== "play" ||
@@ -2921,6 +2940,9 @@ export function GameArena() {
 
     return () => window.clearTimeout(timer);
   }, [
+    profile.wins,
+    profile.losses,
+    profile.draws,
     hydrated,
     profile.onboarded,
     updateAvailable,
@@ -3229,232 +3251,124 @@ export function GameArena() {
           setSelectedTc(bestWaitingTc.tc);
           void startMatchmaking(bestWaitingTc.tc);
         }}
-        className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#22C55E]/12 hover:bg-[#22C55E]/18 border border-[#22C55E]/35 transition-colors cursor-pointer"
+        className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#35B57C]/12 hover:bg-[#35B57C]/18 border border-[#35B57C]/35 transition-colors cursor-pointer"
       >
         <span className="inline-flex items-center gap-2 min-w-0 text-xs font-semibold text-[#DCFCE7]">
           <span className="relative flex h-2 w-2 shrink-0">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#22C55E] opacity-70" />
-            <span className="relative inline-flex rounded-full h-2 w-2 bg-[#22C55E]" />
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#35B57C] opacity-70" />
+            <span className="relative inline-flex rounded-full h-2 w-2 bg-[#35B57C]" />
           </span>
           <span className="truncate">
             {bestWaitingTc.count} {bestWaitingTc.count === 1 ? "rival" : "rivals"} waiting in{" "}
             {waitLabel}
           </span>
         </span>
-        <span className="text-xs font-bold text-[#4ADE80] shrink-0 whitespace-nowrap">
-          Join →
+        <span className="text-xs font-bold text-[#7BE0AE] shrink-0 whitespace-nowrap">
+          Join
         </span>
       </button>
     );
   };
 
-  const renderTimeControlHeader = () => (
-    <div className="flex items-center justify-between gap-2">
-      <span className="text-[11px] font-semibold uppercase tracking-wider text-[#9096A2]">
-        Time Control
-      </span>
-      {selectedTc ? (
-        <span className="text-[11px] font-semibold text-[#4ADE80]">
-          Selected: {selectedTc === "any" ? "Any Format" : TIME_CONTROLS[selectedTc].shortLabel}
-        </span>
-      ) : (
-        <span className="text-[10px] font-medium text-[#6B7280]">
-          Optional · Pick or press Play
-        </span>
-      )}
-    </div>
-  );
-
   const renderTimeControlGrid = () => {
-    const modeAccent: Record<
-      TimeControlId,
-      { iconWrap: string; iconColor: string; activeBox: string; activeText: string; checkBg: string }
-    > = {
-      "1+0": {
-        iconWrap: "bg-[#F5B731]/14 border-[#F5B731]/30",
-        iconColor: "text-[#F5B731]",
-        activeBox: "bg-[#F5B731]/14 border-[#F5B731]",
-        activeText: "text-[#F5D07A]",
-        checkBg: "bg-[#F5B731] text-[#111215]",
-      },
-      "2+1": {
-        iconWrap: "bg-[#FB923C]/14 border-[#FB923C]/30",
-        iconColor: "text-[#FB923C]",
-        activeBox: "bg-[#FB923C]/14 border-[#FB923C]",
-        activeText: "text-[#FDBA74]",
-        checkBg: "bg-[#FB923C] text-[#111215]",
-      },
-      "3+0": {
-        iconWrap: "bg-[#22C55E]/14 border-[#22C55E]/30",
-        iconColor: "text-[#22C55E]",
-        activeBox: "bg-[#22C55E]/14 border-[#22C55E]",
-        activeText: "text-[#4ADE80]",
-        checkBg: "bg-[#22C55E] text-[#062010]",
-      },
-      "3+2": {
-        iconWrap: "bg-[#A3E635]/14 border-[#A3E635]/30",
-        iconColor: "text-[#A3E635]",
-        activeBox: "bg-[#A3E635]/14 border-[#A3E635]",
-        activeText: "text-[#BEF264]",
-        checkBg: "bg-[#A3E635] text-[#0F1F05]",
-      },
-      "5+0": {
-        iconWrap: "bg-[#2DD4BF]/14 border-[#2DD4BF]/30",
-        iconColor: "text-[#2DD4BF]",
-        activeBox: "bg-[#2DD4BF]/14 border-[#2DD4BF]",
-        activeText: "text-[#5EEAD4]",
-        checkBg: "bg-[#2DD4BF] text-[#042F2E]",
-      },
-      "10+0": {
-        iconWrap: "bg-[#38BDF8]/14 border-[#38BDF8]/30",
-        iconColor: "text-[#38BDF8]",
-        activeBox: "bg-[#38BDF8]/14 border-[#38BDF8]",
-        activeText: "text-[#7DD3FC]",
-        checkBg: "bg-[#38BDF8] text-[#082F49]",
-      },
-    };
-
     const anySelected = selectedTc === "any";
+    const tileClass = (active: boolean, hasWaiting: boolean) =>
+      `border transition-colors cursor-pointer min-w-0 rounded-lg ${
+        active
+          ? "bg-[#FBF3DF] border-[#FBF3DF] text-[#06251C]"
+          : hasWaiting
+            ? "bg-[#1B4A3F] border-[#F9B233] text-white hover:bg-[#235749]"
+            : "bg-[#1B4A3F] border-transparent text-white hover:bg-[#235749]"
+      }`;
     return (
-      <div className="space-y-2.5 pt-2">
-        <div className="grid grid-cols-2 gap-x-2 gap-y-3.5">
-        {TIME_CONTROL_IDS.map((id) => {
-          const cfg = TIME_CONTROLS[id];
-          const active = selectedTc === id;
-          const accent = modeAccent[id];
-          const tcAct = queueActivity[id];
-          const hasWaiting = tcAct.waiting > 0;
-          const hasPlaying = tcAct.playing > 0;
-          return (
-            <button
-              key={id}
-              type="button"
-              aria-pressed={active}
-              onClick={() => setSelectedTc((prev) => (prev === id ? null : id))}
-              className={`relative px-2.5 sm:px-3 pt-3 pb-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-2 sm:gap-2.5 min-w-0 ${
-                active
-                  ? `${accent.activeBox} text-white`
-                  : hasWaiting
-                    ? "bg-[#22252B] border-[#22C55E]/45 text-[#E5E7EB] hover:border-[#22C55E]/75 hover:bg-[#272B33]"
-                    : "bg-[#22252B] border-white/[0.08] text-[#E5E7EB] hover:border-white/[0.18] hover:bg-[#272B33]"
-              }`}
-            >
-              {(hasWaiting || hasPlaying) && (
-                <span className="pointer-events-none absolute -top-2.5 right-2 flex items-center gap-1 max-w-[calc(100%-16px)]">
-                  {hasWaiting && (
-                    <span className="inline-flex items-center gap-1 px-1.5 py-[3px] rounded-full bg-[#13291E] border border-[#22C55E]/50 text-[#4ADE80] text-[9px] font-bold leading-none shadow-sm tabular-nums whitespace-nowrap">
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E] animate-pulse shrink-0" />
-                      {tcAct.waiting} waiting
-                    </span>
-                  )}
-                  {hasPlaying && (
-                    <span className="inline-flex items-center gap-1 px-1.5 py-[3px] rounded-full bg-[#1E2127] border border-white/[0.14] text-[#D1D5DB] text-[9px] font-semibold leading-none shadow-sm tabular-nums whitespace-nowrap">
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#9096A2] shrink-0" />
-                      {tcAct.playing} live
-                    </span>
-                  )}
-                </span>
-              )}
-              <div
-                className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 ${accent.iconWrap}`}
+      <div className="space-y-2">
+        <h2 className="text-sm font-semibold text-[#E3E9D8]">Choose a time</h2>
+        <div className="grid grid-cols-3 gap-2">
+          {TIME_CONTROL_IDS.map((id) => {
+            const cfg = TIME_CONTROLS[id];
+            const active = selectedTc === id;
+            const { waiting, playing } = queueActivity[id];
+            return (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setSelectedTc((prev) => (prev === id ? null : id))}
+                className={`px-3 py-2.5 text-left ${tileClass(active, waiting > 0)}`}
               >
-                {id === "1+0" || id === "2+1" ? (
-                  <Zap className={`w-4 h-4 ${accent.iconColor}`} />
-                ) : id === "3+0" || id === "3+2" ? (
-                  <Flame className={`w-4 h-4 ${accent.iconColor}`} />
-                ) : id === "5+0" ? (
-                  <Clock className={`w-4 h-4 ${accent.iconColor}`} />
-                ) : (
-                  <Timer className={`w-4 h-4 ${accent.iconColor}`} />
-                )}
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="font-display text-sm font-bold leading-tight text-white whitespace-nowrap">
-                  {cfg.shortLabel}
-                </div>
-                <div
-                  className={`text-[10.5px] font-medium mt-0.5 leading-tight truncate ${
-                    active ? accent.activeText : "text-[#9096A2]"
+                <span className="flex items-baseline gap-1 leading-none tabular-nums">
+                  <span className="text-3xl font-extrabold">{cfg.minutes}</span>
+                  <span className="text-sm font-bold">
+                    {cfg.incrementMs > 0 ? `+${cfg.incrementMs / 1000}s` : "min"}
+                  </span>
+                </span>
+                <span
+                  className={`block text-[13px] leading-tight mt-1 truncate ${
+                    active ? "text-[#1B4A3F]" : waiting > 0 ? "text-[#F9B233] font-bold" : "text-[#A9C2B4]"
                   }`}
                 >
-                  {cfg.modeName} · {cfg.label}
-                </div>
-              </div>
-              {active && (
-                <span
-                  className={`w-4.5 h-4.5 rounded-full flex items-center justify-center shrink-0 ${accent.checkBg}`}
-                >
-                  <Check className="w-3 h-3 stroke-[3]" />
+                  {waiting > 0
+                    ? `${waiting} waiting`
+                    : playing > 0
+                      ? `${playing} playing`
+                      : cfg.modeName}
                 </span>
-              )}
-            </button>
-          );
-        })}
+              </button>
+            );
+          })}
         </div>
         <button
           type="button"
           aria-pressed={anySelected}
           onClick={() => setSelectedTc((prev) => (prev === "any" ? null : "any"))}
-          className={`w-full px-3 py-2 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between gap-2 min-w-0 ${
-            anySelected
-              ? "bg-[#22C55E]/14 border-[#22C55E] text-white"
-              : totalWaitingRivals > 0
-                ? "bg-[#22252B] border-[#22C55E]/45 text-[#E5E7EB] hover:border-[#22C55E]/75 hover:bg-[#272B33]"
-                : "bg-[#22252B] border-white/[0.08] text-[#E5E7EB] hover:border-white/[0.18] hover:bg-[#272B33]"
-          }`}
+          className={`w-full px-3 py-2.5 text-left text-sm flex items-center justify-between gap-2 ${tileClass(
+            anySelected,
+            totalWaitingRivals > 0
+          )}`}
         >
-          <span className="flex items-center gap-2 min-w-0">
-            <Shuffle className="w-3.5 h-3.5 text-[#4ADE80] shrink-0" />
-            <span className="text-xs font-bold text-white whitespace-nowrap">Any Format</span>
-            <span
-              className={`text-[10.5px] truncate ${
-                anySelected ? "text-[#86EFAC]" : "text-[#9096A2]"
-              }`}
-            >
-              · Fastest human match
-            </span>
-          </span>
-          <span className="flex items-center gap-1.5 shrink-0">
-            {totalWaitingRivals > 0 && !anySelected && (
-              <span className="inline-flex items-center gap-1 px-1.5 py-[3px] rounded-full bg-[#13291E] border border-[#22C55E]/50 text-[#4ADE80] text-[9px] font-bold leading-none tabular-nums whitespace-nowrap">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E] animate-pulse shrink-0" />
-                {totalWaitingRivals} waiting
-              </span>
-            )}
-            {anySelected && (
-              <span className="w-4.5 h-4.5 rounded-full bg-[#22C55E] text-[#062010] flex items-center justify-center shrink-0">
-                <Check className="w-3 h-3 stroke-[3]" />
-              </span>
-            )}
+          <span className="font-bold">Any time</span>
+          <span className={anySelected ? "text-[#1B4A3F]" : "text-[#A9C2B4]"}>
+            {totalWaitingRivals > 0 ? `${totalWaitingRivals} waiting` : "Fastest way to a real player"}
           </span>
         </button>
       </div>
     );
   };
 
+  const renderLobbyHeadline = () => (
+    <div>
+      <h1 className="font-bangla font-extrabold text-white text-[2.6rem] sm:text-5xl leading-[1.05]">
+        ৬৪ ঘর, ৬৪ জেলা
+      </h1>
+      <p className="text-[15px] leading-snug text-[#E3E9D8] mt-1.5">
+        Win games to move {playerZilla.name} up the board. It is now number {playerZilla.rank}.
+      </p>
+    </div>
+  );
+
   const renderHumansOnlyToggle = () => (
     <div
       className={`flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl border transition-colors ${
         humansOnly
-          ? "bg-[#22C55E]/[0.08] border-[#22C55E]/35"
-          : "bg-[#131518] border-white/[0.06]"
+          ? "bg-[#35B57C]/[0.08] border-[#35B57C]/35"
+          : "bg-[#092019] border-white/[0.06]"
       }`}
     >
       <div className="flex items-center gap-2 min-w-0">
         <Users
           className={`w-3.5 h-3.5 shrink-0 ${
-            humansOnly ? "text-[#4ADE80]" : "text-[#9096A2]"
+            humansOnly ? "text-[#7BE0AE]" : "text-[#A9C2B4]"
           }`}
         />
-        <span className="text-xs font-semibold text-[#F5F6F8] whitespace-nowrap">
-          Wait for Human
+        <span className="text-xs font-semibold text-[#FBF3DF] whitespace-nowrap">
+          Wait for a real player
         </span>
         <span
-          className={`text-[11px] truncate ${
-            humansOnly ? "text-[#4ADE80] font-medium" : "text-[#9096A2]"
+          className={`text-xs truncate ${
+            humansOnly ? "text-[#7BE0AE] font-medium" : "text-[#A9C2B4]"
           }`}
         >
-          {humansOnly ? "· No auto-AI" : "· Auto-AI if empty"}
+          {humansOnly ? "No bots" : "Bot if nobody joins"}
         </span>
       </div>
       <button
@@ -3468,8 +3382,8 @@ export function GameArena() {
           phase === "searching" ? "opacity-60 cursor-not-allowed" : "cursor-pointer"
         } ${
           humansOnly
-            ? "bg-[#22C55E] border-[#4ADE80]/60"
-            : "bg-[#22252B] border-white/[0.14]"
+            ? "bg-[#35B57C] border-[#7BE0AE]/60"
+            : "bg-[#1B4A3F] border-white/[0.14]"
         }`}
       >
         <span
@@ -3482,9 +3396,9 @@ export function GameArena() {
   );
 
   return (
-    <div className="min-h-dvh flex flex-col bg-[#111215] text-[#F5F6F8]">
+    <div className="min-h-dvh flex flex-col bg-[#0C2A24] text-[#FBF3DF]">
       {/* Slim Calm Sticky Header (Brand | 3 Desktop Tabs | Single Profile Chip + Account + Sound) */}
-      <header className="sticky top-0 z-30 bg-[#191B1F]/95 backdrop-blur border-b border-white/[0.08] h-12 sm:h-14 px-2.5 sm:px-6 flex items-center justify-between gap-2 sm:gap-3">
+      <header className="sticky top-0 z-30 bg-[#123A31] border-b border-white/[0.08] h-12 sm:h-14 px-2.5 sm:px-6 flex items-center justify-between gap-2 sm:gap-3">
         {/* Brand (click returns to Play view) */}
         <button
           type="button"
@@ -3499,14 +3413,17 @@ export function GameArena() {
           }}
           className="flex items-center gap-2 min-w-0 cursor-pointer shrink-0"
         >
-          <div className="w-7 h-7 rounded-lg bg-[#22C55E] text-[#062010] flex items-center justify-center shrink-0">
-            <Swords className="w-4 h-4" />
-          </div>
+          <span
+            aria-hidden="true"
+            className="w-8 h-8 rounded-md bg-[#E8503A] text-white font-bangla font-extrabold text-lg leading-none flex items-center justify-center shrink-0 pt-1"
+          >
+            দা
+          </span>
           <div className="flex items-baseline gap-1.5 leading-none min-w-0">
-            <span className="font-display font-bold text-base sm:text-lg tracking-wide text-white">
+            <span className="font-extrabold text-xl text-white">
               Dabaru
             </span>
-            <span className="hidden min-[400px]:inline font-bangla text-xs font-medium text-[#9096A2]">
+            <span className="hidden min-[400px]:inline font-bangla text-xs font-medium text-[#A9C2B4]">
               দাবারু
             </span>
           </div>
@@ -3520,7 +3437,7 @@ export function GameArena() {
               ...(profile.isRegistered
                 ? [{ id: "history" as const, label: "My Games", isNew: true }]
                 : []),
-              { id: "map" as const, label: "64-Zilla Map", isNew: false },
+              { id: "map" as const, label: "Map", isNew: false },
               { id: "leaderboard" as const, label: "Rankings", isNew: false },
             ] as const
           ).map((item) => {
@@ -3530,25 +3447,24 @@ export function GameArena() {
                 key={item.id}
                 type="button"
                 onClick={() => setDesktopView(item.id)}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                className={`px-4 py-2 rounded-lg text-sm font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
                   active
-                    ? "bg-[#22C55E]/14 text-[#4ADE80]"
-                    : "text-[#9096A2] hover:text-white hover:bg-white/[0.04]"
+                    ? "bg-[#FBF3DF] text-[#06251C]"
+                    : "text-[#E3E9D8] hover:bg-[#1B4A3F]"
                 }`}
               >
                 <span>{item.label}</span>
                 {item.isNew && !active && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E] animate-pulse shrink-0" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#35B57C] animate-pulse shrink-0" />
                 )}
               </button>
             );
           })}
           <Link
             href="/analyze"
-            className="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1.5 text-[#9096A2] hover:text-[#4ADE80] hover:bg-[#22C55E]/[0.08]"
+            className="px-4 py-2 rounded-lg text-sm font-semibold transition-colors inline-flex items-center gap-1.5 text-[#E3E9D8] hover:bg-[#1B4A3F]"
           >
-            <Microscope className="w-3.5 h-3.5" />
-            <span>Analyze PGN</span>
+            <span>Analyze a game</span>
           </Link>
         </nav>
 
@@ -3558,7 +3474,7 @@ export function GameArena() {
           <button
             type="button"
             onClick={() => setSelectorOpen(true)}
-            className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 rounded-full bg-[#22252B] hover:bg-[#2A2E36] border border-white/[0.08] transition-colors cursor-pointer"
+            className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 rounded-full bg-[#1B4A3F] hover:bg-[#235749] border border-white/[0.08] transition-colors cursor-pointer"
             title={
               !profile.onboarded
                 ? "Choose Your Home Zilla"
@@ -3567,19 +3483,19 @@ export function GameArena() {
                   : "Profile & Settings (1 free Zilla change left)"
             }
           >
-            <span className="w-2 h-2 rounded-full bg-[#F5B731] shrink-0" />
+            <span className="w-2 h-2 rounded-full bg-[#F9B233] shrink-0" />
             <span className="text-xs font-semibold text-white max-w-[64px] min-[400px]:max-w-[84px] sm:max-w-[110px] truncate">
               {playerZilla.name}
             </span>
-            <span className="font-mono text-[11px] font-bold text-[#F5B731]">
+            <span className="font-mono text-xs font-bold text-[#F9B233]">
               #{playerZilla.rank}
             </span>
-            <span className="hidden sm:inline font-mono text-xs text-[#9096A2] pl-1.5 border-l border-white/[0.1]">
+            <span className="hidden sm:inline font-mono text-xs text-[#A9C2B4] pl-1.5 border-l border-white/[0.1]">
               {profile.personalElo}
             </span>
             {profile.winStreak >= 2 && (
-              <span className="inline-flex items-center text-[#F5B731] text-[10px] font-bold">
-                <Flame className="w-3 h-3 fill-[#F5B731]" />
+              <span className="inline-flex items-center text-[#F9B233] text-[11px] font-bold">
+                <Flame className="w-3 h-3 fill-[#F9B233]" />
                 {profile.winStreak}
               </span>
             )}
@@ -3594,8 +3510,8 @@ export function GameArena() {
             }}
             className={`flex items-center gap-1.5 p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
               profile.isRegistered
-                ? "bg-[#22C55E]/12 border-[#22C55E]/30 text-[#4ADE80] hover:bg-[#22C55E]/20"
-                : "border-transparent text-[#9096A2] hover:text-white hover:bg-white/[0.06]"
+                ? "bg-[#35B57C]/12 border-[#35B57C]/30 text-[#7BE0AE] hover:bg-[#35B57C]/20"
+                : "border-transparent text-[#A9C2B4] hover:text-white hover:bg-white/[0.06]"
             }`}
             title={profile.isRegistered ? "Manage your saved account" : "Optional: Save your progress with a free account"}
           >
@@ -3625,14 +3541,14 @@ export function GameArena() {
                 }}
                 aria-label="Send feedback"
                 title="Send feedback"
-                className={`relative p-1.5 rounded-lg text-[#4ADE80] hover:bg-[#22C55E]/12 transition-colors cursor-pointer ${
-                  feedbackDockCue.pulse ? "feedback-dock-catch bg-[#22C55E]/15" : ""
+                className={`relative p-1.5 rounded-lg text-[#7BE0AE] hover:bg-[#35B57C]/12 transition-colors cursor-pointer ${
+                  feedbackDockCue.pulse ? "feedback-dock-catch bg-[#35B57C]/15" : ""
                 }`}
               >
                 {feedbackDockCue.pulse && (
                   <span
                     aria-hidden="true"
-                    className="feedback-dock-ripple pointer-events-none absolute inset-0 rounded-lg border-2 border-[#22C55E]"
+                    className="feedback-dock-ripple pointer-events-none absolute inset-0 rounded-lg border-2 border-[#35B57C]"
                   />
                 )}
                 <MessageSquareHeart className="w-4 h-4" />
@@ -3641,13 +3557,13 @@ export function GameArena() {
                 <button
                   type="button"
                   onClick={() => setFeedbackDockCue((prev) => ({ ...prev, showHint: false }))}
-                  className="absolute right-0 top-10 z-40 whitespace-nowrap px-3 py-1.5 rounded-xl bg-[#191B1F] border border-[#22C55E]/45 shadow-[0_10px_28px_rgba(0,0,0,0.65)] text-[11px] font-semibold text-white flex items-center gap-1.5 cursor-pointer move-chip-enter"
+                  className="absolute right-0 top-10 z-40 whitespace-nowrap px-3 py-1.5 rounded-xl bg-[#123A31] border border-[#35B57C]/45 shadow-[0_10px_28px_rgba(0,0,0,0.65)] text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer move-chip-enter"
                 >
                   <span
                     aria-hidden="true"
-                    className="absolute -top-[5px] right-2.5 w-2.5 h-2.5 bg-[#191B1F] border-l border-t border-[#22C55E]/45 rotate-45"
+                    className="absolute -top-[5px] right-2.5 w-2.5 h-2.5 bg-[#123A31] border-l border-t border-[#35B57C]/45 rotate-45"
                   />
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E] shrink-0" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#35B57C] shrink-0" />
                   <span>Feedback is always here</span>
                 </button>
               )}
@@ -3659,17 +3575,17 @@ export function GameArena() {
             type="button"
             onClick={handleToggleMute}
             aria-label={muted ? "Unmute game sounds" : "Mute game sounds"}
-            className="p-1.5 rounded-lg text-[#9096A2] hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
+            className="p-1.5 rounded-lg text-[#A9C2B4] hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
           >
-            {muted ? <VolumeX className="w-4 h-4 text-[#EF4444]" /> : <Volume2 className="w-4 h-4" />}
+            {muted ? <VolumeX className="w-4 h-4 text-[#E8503A]" /> : <Volume2 className="w-4 h-4" />}
           </button>
         </div>
       </header>
 
       {/* Toast notification */}
       {toast && (
-        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-[#191B1F] text-white font-semibold text-xs shadow-2xl border border-[#22C55E]/50 flex items-center gap-1.5">
-          <Check className="w-3.5 h-3.5 text-[#22C55E]" /> {toast}
+        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-[#123A31] text-white font-semibold text-xs shadow-2xl border border-[#35B57C]/50 flex items-center gap-1.5">
+          <Check className="w-3.5 h-3.5 text-[#35B57C]" /> {toast}
         </div>
       )}
 
@@ -3683,7 +3599,7 @@ export function GameArena() {
           <button
             type="button"
             onClick={() => setBannedModalOpen(true)}
-            className="px-3 py-1 rounded-full bg-[#DC2626] hover:bg-[#EF4444] text-white text-[11px] font-bold cursor-pointer transition-colors"
+            className="px-3 py-1 rounded-full bg-[#DC2626] hover:bg-[#E8503A] text-white text-xs font-bold cursor-pointer transition-colors"
           >
             Contact Admin / Appeal
           </button>
@@ -3696,8 +3612,8 @@ export function GameArena() {
           isPlaying
             ? "pt-2 sm:pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]"
             : mobileTab === "arena"
-              ? "pt-2 sm:pt-3 min-h-[calc(100dvh-3rem)] lg:min-h-0 pb-6 bg-[radial-gradient(ellipse_75%_45%_at_50%_-5%,rgba(34,197,94,0.08)_0%,transparent_70%)]"
-              : "justify-center py-3 pb-4 bg-[radial-gradient(ellipse_75%_45%_at_50%_-5%,rgba(34,197,94,0.08)_0%,transparent_70%)]"
+              ? "pt-2 sm:pt-3 min-h-[calc(100dvh-3rem)] lg:min-h-0 pb-6"
+              : "justify-center py-3 pb-4"
         } lg:py-6 ${desktopView === "play" ? "lg:justify-center" : "lg:justify-start"}`}
       >
         {/* DEDICATED DESKTOP MY GAMES VIEW (account-only) */}
@@ -3720,19 +3636,19 @@ export function GameArena() {
         {/* DEDICATED DESKTOP MAP VIEW */}
         {desktopView === "map" && (
           <div className="hidden lg:grid grid-cols-[minmax(0,1fr)_380px] gap-6 items-start w-full max-w-[1140px] mx-auto px-6">
-            <div className="rounded-2xl bg-[#191B1F] border border-white/[0.08] p-5 flex flex-col gap-4">
+            <div className="rounded-2xl bg-[#123A31] border border-white/[0.08] p-5 flex flex-col gap-4">
               <div>
                 <h2 className="text-lg font-bold tracking-tight text-white">64-Zilla Live Map</h2>
-                <p className="text-xs text-[#9096A2] mt-0.5">
+                <p className="text-xs text-[#A9C2B4] mt-0.5">
                   Click any district to inspect live ELO standings
                 </p>
               </div>
               <BangladeshMap />
             </div>
-            <div className="rounded-2xl bg-[#191B1F] border border-white/[0.08] p-4 flex flex-col gap-3">
+            <div className="rounded-2xl bg-[#123A31] border border-white/[0.08] p-4 flex flex-col gap-3">
               <div className="flex items-center justify-between px-0.5">
                 <h3 className="text-sm font-bold text-white">District Standings</h3>
-                <span className="text-[11px] font-mono text-[#9096A2]">64 Zillas</span>
+                <span className="text-xs font-mono text-[#A9C2B4]">64 Zillas</span>
               </div>
               <ZillaLeaderboard maxHeightClass="max-h-[520px]" />
             </div>
@@ -3742,7 +3658,7 @@ export function GameArena() {
         {/* DEDICATED DESKTOP RANKINGS VIEW (64 Zillas default + Top 50 Players secondary) */}
         {desktopView === "leaderboard" && (
           <div className="hidden lg:block w-full max-w-[780px] mx-auto px-6">
-            <div className="rounded-2xl bg-[#191B1F] border border-white/[0.08] p-5 flex flex-col gap-4">
+            <div className="rounded-2xl bg-[#123A31] border border-white/[0.08] p-5 flex flex-col gap-4">
               <LeaderboardSection
                 variant="desktop"
                 maxHeightClass="max-h-[540px]"
@@ -3759,7 +3675,7 @@ export function GameArena() {
         {/* ARENA / PLAY VIEW (Desktop: desktopView === "play"; Mobile: mobileTab === "arena") */}
         <div
           className={`grid-cols-1 lg:grid-cols-[minmax(0,1fr)_400px] xl:grid-cols-[minmax(0,1fr)_420px] gap-4 lg:gap-8 ${
-            showReviewMode ? "lg:items-start" : "items-center"
+            showReviewMode || phase === "idle" ? "lg:items-start" : "items-center"
           } w-full max-w-[1160px] mx-auto px-0 sm:px-4 lg:px-6 ${
             desktopView === "play" ? "lg:grid" : "lg:hidden"
           } ${mobileTab === "arena" ? "grid" : "hidden"}`}
@@ -3775,7 +3691,7 @@ export function GameArena() {
 
             {/* Chessboard Container (breathing padding in mobile idle, edge-to-edge in-game, EvalBar in review) */}
             <div
-              className={`relative w-full ${
+              className={`relative w-full ${phase === "idle" ? "order-2 mt-4 lg:mt-0" : ""} ${
                 showReviewMode
                   ? "px-1.5 sm:px-0"
                   : isPlaying || phase === "ended"
@@ -3793,6 +3709,15 @@ export function GameArena() {
                   />
                 )}
                 <div className={showReviewMode ? "relative flex-1 min-w-0" : "relative w-full"}>
+                  {phase === "idle" && !roomId ? (
+                    <DistrictBoard
+                      onOpenMap={() => {
+                        setDesktopView("map");
+                        setMobileTab("map");
+                        window.scrollTo({ top: 0 });
+                      }}
+                    />
+                  ) : (
                   <ChessBoard
                     key={roomId || "idle"}
                     fen={displayFen}
@@ -3811,6 +3736,7 @@ export function GameArena() {
                     onClearPremoves={clearPremoves}
                     onMove={handlePlayerMove}
                   />
+                  )}
 
                   {/* Matchmaking Queue Overlay */}
                   {phase === "searching" && (
@@ -3843,7 +3769,7 @@ export function GameArena() {
             {isPlaying && (
               <div className="mx-3 sm:mx-0 mt-1 h-[34px] flex items-center">
                 {premoves.length > 0 ? (
-                  <div className="w-full h-full flex items-center justify-between gap-2 px-3 rounded-lg bg-[#DC2626]/14 border border-[#DC2626]/35 text-[11px] font-semibold text-[#FCA5A5]">
+                  <div className="w-full h-full flex items-center justify-between gap-2 px-3 rounded-lg bg-[#DC2626]/14 border border-[#DC2626]/35 text-xs font-semibold text-[#FCA5A5]">
                     <span className="truncate">
                       {premoves.length} {premoves.length === 1 ? "premove" : "premoves"} queued
                       {premoves.length >= MAX_PREMOVES ? ` · max ${MAX_PREMOVES}` : ""}
@@ -3851,7 +3777,7 @@ export function GameArena() {
                     <button
                       type="button"
                       onClick={clearPremoves}
-                      className="shrink-0 px-2 py-0.5 rounded bg-[#DC2626]/25 hover:bg-[#DC2626]/40 text-white font-bold text-[10px] uppercase tracking-wider cursor-pointer transition-colors"
+                      className="shrink-0 px-2 py-0.5 rounded bg-[#DC2626]/25 hover:bg-[#DC2626]/40 text-white font-bold text-[11px] cursor-pointer transition-colors"
                     >
                       Cancel
                     </button>
@@ -3860,39 +3786,39 @@ export function GameArena() {
                   <button
                     type="button"
                     onClick={() => setViewPly(movesSan.length)}
-                    className="w-full h-full px-3 rounded-lg bg-[#F5B731]/15 border border-[#F5B731]/40 text-[#F5B731] text-xs font-semibold cursor-pointer text-center"
+                    className="w-full h-full px-3 rounded-lg bg-[#F9B233]/15 border border-[#F9B233]/40 text-[#F9B233] text-xs font-semibold cursor-pointer text-center"
                   >
                     Viewing move {viewPly} — tap to jump live
                   </button>
                 ) : movesSan.length < 2 && abortCountdownSec !== null ? (
-                  <div className="w-full h-full flex items-center justify-between gap-2 px-3 rounded-lg bg-[#F5B731]/12 border border-[#F5B731]/30 text-[11px] font-semibold text-[#F5D07A]">
+                  <div className="w-full h-full flex items-center justify-between gap-2 px-3 rounded-lg bg-[#F9B233]/12 border border-[#F9B233]/30 text-xs font-semibold text-[#F5D07A]">
                     <span className="truncate">
                       {currentTurn === playerColor
                         ? "Make your first move"
                         : "Waiting for opponent's first move"}
                     </span>
-                    <span className="font-mono font-bold text-[#F5B731] tabular-nums shrink-0">
+                    <span className="font-mono font-bold text-[#F9B233] tabular-nums shrink-0">
                       Auto-abort {abortCountdownSec}s
                     </span>
                   </div>
                 ) : inactivityWarning?.isMe ? (
-                  <div className="w-full h-full flex items-center justify-between gap-2 px-3 rounded-lg bg-[#EF4444]/16 border border-[#EF4444]/40 text-[11px] font-semibold text-[#FCA5A5]">
+                  <div className="w-full h-full flex items-center justify-between gap-2 px-3 rounded-lg bg-[#E8503A]/16 border border-[#E8503A]/40 text-xs font-semibold text-[#FCA5A5]">
                     <span className="truncate">Make a move!</span>
                     <span className="font-mono font-bold text-[#F87171] tabular-nums shrink-0">
                       Auto-resign {inactivityWarning.sec}s
                     </span>
                   </div>
                 ) : opponentDisconnectSec !== null ? (
-                  <div className="w-full h-full flex items-center justify-between gap-2 px-3 rounded-lg bg-[#F5B731]/14 border border-[#F5B731]/35 text-[11px] font-semibold text-[#FDE68A]">
+                  <div className="w-full h-full flex items-center justify-between gap-2 px-3 rounded-lg bg-[#F9B233]/14 border border-[#F9B233]/35 text-xs font-semibold text-[#FDE68A]">
                     <span className="truncate">Opponent disconnected</span>
-                    <span className="font-mono font-bold text-[#4ADE80] tabular-nums shrink-0">
+                    <span className="font-mono font-bold text-[#7BE0AE] tabular-nums shrink-0">
                       Auto-win in {opponentDisconnectSec}s
                     </span>
                   </div>
                 ) : inactivityWarning && !inactivityWarning.isMe ? (
-                  <div className="w-full h-full flex items-center justify-between gap-2 px-3 rounded-lg bg-[#F5B731]/14 border border-[#F5B731]/35 text-[11px] font-semibold text-[#FDE68A]">
+                  <div className="w-full h-full flex items-center justify-between gap-2 px-3 rounded-lg bg-[#F9B233]/14 border border-[#F9B233]/35 text-xs font-semibold text-[#FDE68A]">
                     <span className="truncate">Opponent inactive</span>
-                    <span className="font-mono font-bold text-[#4ADE80] tabular-nums shrink-0">
+                    <span className="font-mono font-bold text-[#7BE0AE] tabular-nums shrink-0">
                       Auto-win in {inactivityWarning.sec}s
                     </span>
                   </div>
@@ -3903,17 +3829,18 @@ export function GameArena() {
             {/* MOBILE LOBBY CARDS (below unobstructed board; pushes footer below the fold) */}
             {phase === "idle" && (
               <>
-                <div className="mx-3 sm:mx-0 mt-3 rounded-2xl bg-[#191B1F] border border-white/[0.08] p-4 space-y-3.5 lg:hidden">
+                <div className="order-1 px-3 sm:px-0 pt-2 space-y-4 lg:hidden">
+                  {!pendingChallenge && renderLobbyHeadline()}
                   {pendingChallenge ? (
                     <div className="space-y-3 text-center">
-                      <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#22C55E]/15 text-[#4ADE80] text-[10px] font-bold uppercase tracking-wider">
+                      <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#35B57C]/15 text-[#7BE0AE] text-[11px] font-bold">
                         <Link2 className="w-3 h-3" /> 1v1 Challenge Invite
                       </div>
                       <div>
                         <h2 className="text-base font-bold text-white leading-tight">
                           {pendingChallenge.hostName} challenged you!
                         </h2>
-                        <p className="text-xs text-[#9096A2] mt-1">
+                        <p className="text-xs text-[#A9C2B4] mt-1">
                           {pendingChallenge.hostZillaName} ({pendingChallenge.hostElo}) · {pendingChallenge.timeControl}
                         </p>
                       </div>
@@ -3931,7 +3858,7 @@ export function GameArena() {
                           setPendingChallenge(null);
                           clearChallengeFromUrl();
                         }}
-                        className="btn-chess-secondary w-full py-2.5 rounded-xl text-xs font-semibold text-[#9096A2] cursor-pointer"
+                        className="btn-chess-secondary w-full py-2.5 rounded-xl text-xs font-semibold text-[#A9C2B4] cursor-pointer"
                       >
                         Dismiss
                       </button>
@@ -3939,25 +3866,24 @@ export function GameArena() {
                   ) : (
                     <>
                       {challengeNotice && (
-                        <div className="px-3 py-2 rounded-lg bg-[#EF4444]/14 border border-[#EF4444]/30 text-[11px] font-medium text-[#FCA5A5]">
+                        <div className="px-3 py-2 rounded-lg bg-[#E8503A]/14 border border-[#E8503A]/30 text-xs font-medium text-[#FCA5A5]">
                           {challengeNotice}
                         </div>
                       )}
                       {queueNotice && (
-                        <div className="px-3 py-2 rounded-lg bg-[#F5B731]/14 border border-[#F5B731]/35 text-[11px] font-medium text-[#FDE68A]">
+                        <div className="px-3 py-2 rounded-lg bg-[#F9B233]/14 border border-[#F9B233]/35 text-xs font-medium text-[#FDE68A]">
                           {queueNotice}
                         </div>
                       )}
                       {renderWaitingRivalBanner()}
                       <div className="space-y-2">
-                        {renderTimeControlHeader()}
                         {renderTimeControlGrid()}
                       </div>
                       {renderHumansOnlyToggle()}
                       <button
                         type="button"
                         onClick={handlePlayClick}
-                        className="btn-chess-primary w-full py-3.5 rounded-xl font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+                        className="btn-chess-primary w-full py-4 rounded-xl font-bold text-lg leading-none flex items-center justify-center gap-2 cursor-pointer"
                       >
                         <Swords className="w-4 h-4" />
                         {selectedTc
@@ -3970,17 +3896,17 @@ export function GameArena() {
                         <button
                           type="button"
                           onClick={handleCopyChallenge}
-                          className="font-semibold text-[#F5F6F8] hover:text-[#4ADE80] transition-colors cursor-pointer"
+                          className="font-semibold text-[#FBF3DF] hover:text-[#7BE0AE] transition-colors cursor-pointer"
                         >
-                          {copiedChallenge ? "Link Copied!" : "Challenge a Friend →"}
+                          {copiedChallenge ? "Link Copied!" : "Challenge a friend"}
                         </button>
                         <span
-                          className="inline-flex items-center gap-1.5 text-[11px] text-[#9096A2]"
+                          className="inline-flex items-center gap-1.5 text-xs text-[#A9C2B4]"
                           title={dbConnected ? `Connected to live MySQL (${totalMatches} matches played)` : "Local mode"}
                         >
                           <span className="relative flex h-2 w-2">
-                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#22C55E] opacity-60" />
-                            <span className="relative inline-flex rounded-full h-2 w-2 bg-[#22C55E]" />
+                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#35B57C] opacity-60" />
+                            <span className="relative inline-flex rounded-full h-2 w-2 bg-[#35B57C]" />
                           </span>
                           <span className="font-mono">{onlineCount}</span> online
                         </span>
@@ -3990,108 +3916,65 @@ export function GameArena() {
                 </div>
 
                 {/* Card A: Your District & Top 3 */}
-                <div className="mx-3 sm:mx-0 mt-3 rounded-2xl bg-[#191B1F] border border-white/[0.08] p-4 space-y-3.5 lg:hidden">
+                <div className="order-3 mx-3 sm:mx-0 mt-3 rounded-2xl bg-[#123A31] border border-white/[0.08] p-4 space-y-3.5 lg:hidden">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-baseline gap-1.5 min-w-0">
                       <span className="font-bold text-sm text-white truncate">{playerZilla.name}</span>
-                      <span className="font-bangla text-xs text-[#9096A2] truncate">{playerZilla.bnName}</span>
-                      <span className="font-mono text-xs font-bold text-[#F5B731] shrink-0">
+                      <span className="font-bangla text-xs text-[#A9C2B4] truncate">{playerZilla.bnName}</span>
+                      <span className="font-mono text-xs font-bold text-[#F9B233] shrink-0">
                         #{playerZilla.rank}
                       </span>
                     </div>
                     <button
                       type="button"
                       onClick={() => setMobileTab("map")}
-                      className="text-xs font-semibold text-[#4ADE80] hover:underline shrink-0 cursor-pointer"
+                      className="text-xs font-semibold text-[#7BE0AE] hover:underline shrink-0 cursor-pointer"
                     >
-                      View Map →
+                      View map
                     </button>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2 rounded-xl bg-[#131518] border border-white/[0.06] px-3 py-2.5 text-center">
+                  <div className="grid grid-cols-3 gap-2 rounded-xl bg-[#092019] border border-white/[0.06] px-3 py-2.5 text-center">
                     <div>
-                      <div className="text-[10px] uppercase tracking-wider text-[#9096A2]">Zilla ELO</div>
-                      <div className="font-mono text-sm font-bold text-[#4ADE80] mt-0.5 tabular-nums">
+                      <div className="text-[11px] text-[#A9C2B4]">Zilla ELO</div>
+                      <div className="font-mono text-sm font-bold text-[#7BE0AE] mt-0.5 tabular-nums">
                         {playerZilla.elo}
                       </div>
                     </div>
                     <div>
-                      <div className="text-[10px] uppercase tracking-wider text-[#9096A2]">Record</div>
+                      <div className="text-[11px] text-[#A9C2B4]">Record</div>
                       <div className="font-mono text-sm font-bold text-white mt-0.5 tabular-nums">
                         {profile.wins}-{profile.losses}
                       </div>
                     </div>
                     <div>
-                      <div className="text-[10px] uppercase tracking-wider text-[#9096A2]">Today</div>
+                      <div className="text-[11px] text-[#A9C2B4]">Today</div>
                       <div
                         className={`font-mono text-sm font-bold mt-0.5 tabular-nums ${
                           profile.todayZillaElo > 0
-                            ? "text-[#4ADE80]"
+                            ? "text-[#7BE0AE]"
                             : profile.todayZillaElo < 0
                               ? "text-[#F87171]"
-                              : "text-[#9096A2]"
+                              : "text-[#A9C2B4]"
                         }`}
                       >
                         {profile.todayZillaElo >= 0 ? `+${profile.todayZillaElo}` : profile.todayZillaElo}
                       </div>
                     </div>
                   </div>
-
-                  <div className="border-t border-white/[0.08] pt-3 space-y-1.5">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-semibold text-[#9096A2]">Top 3 Zillas</span>
-                      <button
-                        type="button"
-                        onClick={() => setMobileTab("leaderboard")}
-                        className="font-semibold text-[#4ADE80] hover:underline cursor-pointer"
-                      >
-                        All 64 →
-                      </button>
-                    </div>
-                    <div className="space-y-1">
-                      {topThreeZillas.map((z, idx) => {
-                        const isHome = z.id === playerZilla.id;
-                        return (
-                          <div
-                            key={z.id}
-                            className={`flex items-center justify-between py-1.5 px-2.5 rounded-lg text-xs ${
-                              isHome ? "bg-[#F5B731]/10" : ""
-                            }`}
-                          >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <span
-                                className={`font-mono font-bold w-5 shrink-0 ${
-                                  idx === 0 ? "text-[#F5B731]" : "text-[#9096A2]"
-                                }`}
-                              >
-                                #{z.rank}
-                              </span>
-                              <span className="font-semibold text-white truncate">{z.name}</span>
-                              <span className="font-bangla text-[11px] text-[#9096A2] truncate">
-                                {z.bnName}
-                              </span>
-                            </div>
-                            <span className="font-mono font-bold text-[#4ADE80] shrink-0 tabular-nums">
-                              {z.elo}
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
                 </div>
 
                 {/* Card B: Live Activity */}
-                <div className="mx-3 sm:mx-0 mt-3 rounded-2xl bg-[#191B1F] border border-white/[0.08] p-4 space-y-2.5 lg:hidden">
+                <div className="order-4 mx-3 sm:mx-0 mt-3 rounded-2xl bg-[#123A31] border border-white/[0.08] p-4 space-y-2.5 lg:hidden">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="inline-flex items-center gap-1.5 font-semibold text-[#9096A2]">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-[#A9C2B4]">
                       <span className="relative flex h-2 w-2">
-                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#22C55E] opacity-60" />
-                        <span className="relative inline-flex rounded-full h-2 w-2 bg-[#22C55E]" />
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#35B57C] opacity-60" />
+                        <span className="relative inline-flex rounded-full h-2 w-2 bg-[#35B57C]" />
                       </span>
                       Live Activity
                     </span>
-                    <span className="font-mono text-[11px] text-[#6B7280]">
+                    <span className="font-mono text-xs text-[#8DAA9B]">
                       {totalMatches > 0 ? `${totalMatches.toLocaleString()} matches` : "64 Zillas"}
                     </span>
                   </div>
@@ -4100,19 +3983,19 @@ export function GameArena() {
                       {recentEvents.map((ev) => {
                         const dotColor =
                           ev.type === "overtake" || ev.type === "streak"
-                            ? "bg-[#F5B731]"
+                            ? "bg-[#F9B233]"
                             : ev.type === "match"
-                              ? "bg-[#4ADE80]"
-                              : "bg-[#9096A2]";
+                              ? "bg-[#7BE0AE]"
+                              : "bg-[#A9C2B4]";
                         const rel = formatRelativeTime(ev.timestamp);
                         return (
                           <div key={ev.id} className="flex items-center gap-2 py-2 first:pt-0.5 last:pb-0.5">
                             <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotColor}`} />
-                            <span className="font-bangla text-[11px] text-[#D1D5DB] leading-snug line-clamp-1 flex-1 min-w-0">
+                            <span className="font-bangla text-xs text-[#E3E9D8] leading-snug line-clamp-1 flex-1 min-w-0">
                               {stripLeadingEmoji(ev.text)}
                             </span>
                             {rel && (
-                              <span className="font-mono text-[10px] text-[#6B7280] shrink-0">
+                              <span className="font-mono text-[11px] text-[#8DAA9B] shrink-0">
                                 {rel}
                               </span>
                             )}
@@ -4121,7 +4004,7 @@ export function GameArena() {
                       })}
                     </div>
                   ) : (
-                    <p className="text-[11px] text-[#9096A2]">
+                    <p className="text-xs text-[#A9C2B4]">
                       64 districts open — play the first match for your Zilla.
                     </p>
                   )}
@@ -4152,8 +4035,8 @@ export function GameArena() {
                       title={premovesEnabled ? "Turn premoves off" : "Turn premoves on"}
                       className={`py-2.5 px-2.5 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer transition-colors shrink-0 ${
                         premovesEnabled
-                          ? "bg-[#22C55E]/14 border-[#22C55E]/35 text-[#4ADE80]"
-                          : "bg-[#22252B] border-white/[0.08] text-[#9096A2]"
+                          ? "bg-[#35B57C]/14 border-[#35B57C]/35 text-[#7BE0AE]"
+                          : "bg-[#1B4A3F] border-white/[0.08] text-[#A9C2B4]"
                       }`}
                     >
                       <Zap className="w-3.5 h-3.5 shrink-0" />
@@ -4162,7 +4045,7 @@ export function GameArena() {
                     <button
                       type="button"
                       onClick={() => setOrientation((o) => (o === "w" ? "b" : "w"))}
-                      className="flex-1 py-2.5 px-3 rounded-lg bg-[#22252B] hover:bg-[#2A2E36] border border-white/[0.08] text-xs font-semibold text-[#F5F6F8] flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                      className="flex-1 py-2.5 px-3 rounded-lg bg-[#1B4A3F] hover:bg-[#235749] border border-white/[0.08] text-xs font-semibold text-[#FBF3DF] flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                     >
                       <RotateCw className="w-3.5 h-3.5" /> Flip
                     </button>
@@ -4171,10 +4054,10 @@ export function GameArena() {
                       onClick={handleResign}
                       className={`flex-1 py-2.5 px-3 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
                         movesSan.length < 2
-                          ? "bg-[#F5B731]/14 hover:bg-[#F5B731]/22 border-[#F5B731]/35 text-[#F5D07A]"
+                          ? "bg-[#F9B233]/14 hover:bg-[#F9B233]/22 border-[#F9B233]/35 text-[#F5D07A]"
                           : confirmResign
-                            ? "bg-[#EF4444]/30 hover:bg-[#EF4444]/40 border-[#EF4444] text-white animate-pulse"
-                            : "bg-[#EF4444]/12 hover:bg-[#EF4444]/20 border-[#EF4444]/28 text-[#FCA5A5]"
+                            ? "bg-[#E8503A]/30 hover:bg-[#E8503A]/40 border-[#E8503A] text-white animate-pulse"
+                            : "bg-[#E8503A]/12 hover:bg-[#E8503A]/20 border-[#E8503A]/28 text-[#FCA5A5]"
                       }`}
                     >
                       <Flag className="w-3.5 h-3.5" />
@@ -4184,9 +4067,9 @@ export function GameArena() {
 
                   {/* AI Speed Control (shown ONLY in AI matches) */}
                   {opponent?.isAI && (
-                    <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-[#191B1F] border border-white/[0.08]">
-                      <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#D1D5DB]">
-                        <Gauge className="w-3.5 h-3.5 text-[#F5B731] shrink-0" />
+                    <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-[#123A31] border border-white/[0.08]">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#E3E9D8]">
+                        <Gauge className="w-3.5 h-3.5 text-[#F9B233] shrink-0" />
                         <span>AI Speed</span>
                       </span>
                       {renderAiPaceControl(true)}
@@ -4194,24 +4077,24 @@ export function GameArena() {
                   )}
 
                   {/* Calm 1-line rivalry status strip */}
-                  <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-[#191B1F] border border-white/[0.06] text-[11px] text-[#9096A2]">
+                  <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-[#123A31] border border-white/[0.06] text-xs text-[#A9C2B4]">
                     <span className="truncate font-medium">
-                      <span className="text-[#F5B731] font-semibold">{playerZilla.name} #{playerZilla.rank}</span>
+                      <span className="text-[#F9B233] font-semibold">{playerZilla.name} #{playerZilla.rank}</span>
                       {opponentZillaRanked ? (
                         <>
-                          <span className="mx-1 text-[#6B7280]">vs</span>
-                          <span className="text-[#F5F6F8] font-semibold">
+                          <span className="mx-1 text-[#8DAA9B]">vs</span>
+                          <span className="text-[#FBF3DF] font-semibold">
                             {opponentZillaRanked.name} #{opponentZillaRanked.rank}
                           </span>
                         </>
                       ) : opponent?.isAI ? (
                         <>
-                          <span className="mx-1 text-[#6B7280]">vs</span>
-                          <span className="text-[#F5F6F8] font-semibold">AI Bot</span>
+                          <span className="mx-1 text-[#8DAA9B]">vs</span>
+                          <span className="text-[#FBF3DF] font-semibold">AI Bot</span>
                         </>
                       ) : null}
                     </span>
-                    <span className="shrink-0 font-mono text-[10px] text-[#4ADE80]">
+                    <span className="shrink-0 font-mono text-[11px] text-[#7BE0AE]">
                       {TIME_CONTROLS[activeTc].label}
                       {engineBadge && opponent?.isAI ? ` · ${engineBadge}` : ""}
                     </span>
@@ -4223,10 +4106,10 @@ export function GameArena() {
                 showReviewMode ? (
                   <>
                     {canRematchNow && opponent && rematchState === "offered_by_opponent" && (
-                      <div className="rounded-xl bg-[#22C55E]/12 border border-[#22C55E]/40 p-2.5 space-y-2">
+                      <div className="rounded-xl bg-[#35B57C]/12 border border-[#35B57C]/40 p-2.5 space-y-2">
                         <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#DCFCE7]">
                           <span className="truncate">{opponent.nickname} wants a Rematch!</span>
-                          <span className="shrink-0 text-[10px] font-mono text-[#86EFAC]">
+                          <span className="shrink-0 text-[11px] font-mono text-[#86EFAC]">
                             You: {playerColor === "w" ? "Black" : "White"}
                           </span>
                         </div>
@@ -4241,7 +4124,7 @@ export function GameArena() {
                           <button
                             type="button"
                             onClick={handleDeclineRematch}
-                            className="btn-chess-secondary px-3 py-2 rounded-lg text-xs font-semibold text-[#9096A2] cursor-pointer"
+                            className="btn-chess-secondary px-3 py-2 rounded-lg text-xs font-semibold text-[#A9C2B4] cursor-pointer"
                           >
                             Decline
                           </button>
@@ -4274,24 +4157,24 @@ export function GameArena() {
                 ) : (
                   <div className="flex flex-col gap-2">
                     {!matchImpact && (
-                      <div className="rounded-lg bg-[#191B1F] border border-[#F5B731]/30 px-3 py-2 text-center">
-                        <div className="text-xs font-bold text-[#F5B731]">
+                      <div className="rounded-lg bg-[#123A31] border border-[#F9B233]/30 px-3 py-2 text-center">
+                        <div className="text-xs font-bold text-[#F9B233]">
                           {endReason || "Game Aborted"}
                         </div>
-                        <div className="text-[11px] text-[#9096A2]">No ELO change</div>
+                        <div className="text-xs text-[#A9C2B4]">No ELO change</div>
                       </div>
                     )}
                     {movesSan.length >= 4 && (
                       <button
                         type="button"
                         onClick={handleStartGameReview}
-                        className="w-full py-2.5 px-3 rounded-xl bg-[#191B1F] hover:bg-[#1E2522] border border-[#22C55E]/40 text-[#4ADE80] text-xs font-bold flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                        className="w-full py-2.5 px-3 rounded-xl bg-[#123A31] hover:bg-[#1E2522] border border-[#35B57C]/40 text-[#7BE0AE] text-xs font-bold flex items-center justify-between gap-2 cursor-pointer transition-colors"
                       >
                         <span className="inline-flex items-center gap-1.5">
                           <Microscope className="w-3.5 h-3.5" />
                           <span>Game Review</span>
                         </span>
-                        <span className="font-mono text-[10px] text-[#86EFAC]">
+                        <span className="font-mono text-[11px] text-[#86EFAC]">
                           {reviewReport
                             ? `${(playerColor === "w" ? reviewReport.white.accuracy : reviewReport.black.accuracy).toFixed(1)}%`
                             : "SF19"}
@@ -4300,10 +4183,10 @@ export function GameArena() {
                     )}
                     <div className="flex flex-col gap-2">
                       {canRematchNow && opponent && rematchState === "offered_by_opponent" && (
-                        <div className="rounded-xl bg-[#22C55E]/12 border border-[#22C55E]/40 p-2.5 space-y-2">
+                        <div className="rounded-xl bg-[#35B57C]/12 border border-[#35B57C]/40 p-2.5 space-y-2">
                           <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#DCFCE7]">
                             <span className="truncate">{opponent.nickname} wants a Rematch!</span>
-                            <span className="shrink-0 text-[10px] font-mono text-[#86EFAC]">
+                            <span className="shrink-0 text-[11px] font-mono text-[#86EFAC]">
                               You: {playerColor === "w" ? "Black" : "White"}
                             </span>
                           </div>
@@ -4318,7 +4201,7 @@ export function GameArena() {
                             <button
                               type="button"
                               onClick={handleDeclineRematch}
-                              className="btn-chess-secondary px-3 py-2 rounded-lg text-xs font-semibold text-[#9096A2] cursor-pointer"
+                              className="btn-chess-secondary px-3 py-2 rounded-lg text-xs font-semibold text-[#A9C2B4] cursor-pointer"
                             >
                               Decline
                             </button>
@@ -4339,7 +4222,7 @@ export function GameArena() {
                           <button
                             type="button"
                             onClick={handleCancelRematch}
-                            className="flex-1 py-2.5 px-3 rounded-xl bg-[#F5B731]/12 border border-[#F5B731]/35 text-[#FDE68A] text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                            className="flex-1 py-2.5 px-3 rounded-xl bg-[#F9B233]/12 border border-[#F9B233]/35 text-[#FDE68A] text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                           >
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
                             <span>
@@ -4361,7 +4244,7 @@ export function GameArena() {
                             onClick={() => setShareOpen(true)}
                             className="btn-chess-secondary px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
                           >
-                            <Share2 className="w-3.5 h-3.5 text-[#F5B731]" /> Share
+                            <Share2 className="w-3.5 h-3.5 text-[#F9B233]" /> Share
                           </button>
                         )}
                       </div>
@@ -4371,7 +4254,7 @@ export function GameArena() {
                           onClick={() => startMatchmaking(activeTc)}
                           className="btn-chess-secondary w-full py-2 rounded-xl text-xs font-semibold text-white flex items-center justify-center gap-1.5 cursor-pointer"
                         >
-                          <Swords className="w-3.5 h-3.5 text-[#4ADE80]" /> Play Next Rival
+                          <Swords className="w-3.5 h-3.5 text-[#7BE0AE]" /> Play Next Rival
                         </button>
                       )}
                     </div>
@@ -4383,7 +4266,7 @@ export function GameArena() {
                         setSelectedTc(null);
                         setPhase("idle");
                       }}
-                      className="py-1.5 text-xs font-medium text-[#9096A2] hover:text-white transition-colors cursor-pointer"
+                      className="py-1.5 text-xs font-medium text-[#A9C2B4] hover:text-white transition-colors cursor-pointer"
                     >
                       Back to Lobby
                     </button>
@@ -4392,10 +4275,10 @@ export function GameArena() {
                         type="button"
                         disabled={Boolean(roomId && reportedRoomId === roomId)}
                         onClick={() => setReportModalOpen(true)}
-                        className={`py-0.5 text-[11px] font-medium flex items-center justify-center gap-1 transition-colors ${
+                        className={`py-0.5 text-xs font-medium flex items-center justify-center gap-1 transition-colors ${
                           roomId && reportedRoomId === roomId
-                            ? "text-[#4ADE80] cursor-default"
-                            : "text-[#6B7280] hover:text-[#FCA5A5] cursor-pointer"
+                            ? "text-[#7BE0AE] cursor-default"
+                            : "text-[#8DAA9B] hover:text-[#FCA5A5] cursor-pointer"
                         }`}
                       >
                         {roomId && reportedRoomId === roomId ? (
@@ -4417,18 +4300,18 @@ export function GameArena() {
 
           {/* RIGHT COLUMN: Single Sleek Desktop Panel */}
           <aside className="hidden lg:flex flex-col w-full">
-            <div className="rounded-2xl bg-[#191B1F] border border-white/[0.08] p-5 flex flex-col gap-5">
+            <div className="rounded-2xl bg-[#123A31] border border-white/[0.08] p-5 flex flex-col gap-5">
               {phase === "idle" || phase === "searching" ? (
                 pendingChallenge ? (
                   <div className="flex flex-col gap-4">
-                    <div className="inline-flex items-center gap-1.5 self-start px-2.5 py-0.5 rounded-full bg-[#22C55E]/15 text-[#4ADE80] text-[10px] font-bold uppercase tracking-wider">
+                    <div className="inline-flex items-center gap-1.5 self-start px-2.5 py-0.5 rounded-full bg-[#35B57C]/15 text-[#7BE0AE] text-[11px] font-bold">
                       <Link2 className="w-3 h-3" /> 1v1 Challenge Invite
                     </div>
                     <div>
                       <h2 className="text-xl font-bold tracking-tight text-white leading-tight">
                         {pendingChallenge.hostName} challenged you!
                       </h2>
-                      <p className="text-xs text-[#9096A2] mt-1">
+                      <p className="text-xs text-[#A9C2B4] mt-1">
                         {pendingChallenge.hostZillaName} ({pendingChallenge.hostElo}) · {pendingChallenge.timeControl}
                       </p>
                     </div>
@@ -4447,7 +4330,7 @@ export function GameArena() {
                           setPendingChallenge(null);
                           clearChallengeFromUrl();
                         }}
-                        className="btn-chess-secondary w-full py-2.5 rounded-xl text-xs font-semibold text-[#9096A2] cursor-pointer"
+                        className="btn-chess-secondary w-full py-2.5 rounded-xl text-xs font-semibold text-[#A9C2B4] cursor-pointer"
                       >
                         Dismiss
                       </button>
@@ -4455,53 +4338,31 @@ export function GameArena() {
                   </div>
                 ) : (
                   <>
-                    <div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-[#F5B731]">
-                          Defending {playerZilla.name} · #{playerZilla.rank}
-                        </span>
-                        <span
-                          className="inline-flex items-center gap-1.5 text-xs text-[#9096A2]"
-                          title={dbConnected ? `Connected to live MySQL (${totalMatches} matches played)` : "Local mode"}
-                        >
-                          <span className="relative flex h-2 w-2">
-                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#22C55E] opacity-60" />
-                            <span className="relative inline-flex rounded-full h-2 w-2 bg-[#22C55E]" />
-                          </span>
-                          <span className="font-mono">{onlineCount}</span> online
-                        </span>
-                      </div>
-                      <h1 className="text-xl font-bold tracking-tight text-white mt-1.5">
-                        Play 64-Zilla Chess
-                      </h1>
-                      <p className="font-bangla text-xs text-[#9096A2] mt-1">
-                        ৬৪ ঘর, ৬৪ জেলা — every match moves your district.
-                      </p>
-                    </div>
+                    {renderLobbyHeadline()}
 
                     {/* Compact 3-Column District Pulse Inset Strip */}
-                    <div className="grid grid-cols-3 gap-2 rounded-xl bg-[#131518] border border-white/[0.06] px-3 py-2.5 text-center">
+                    <div className="grid grid-cols-3 gap-2 rounded-xl bg-[#092019] border border-white/[0.06] px-3 py-2.5 text-center">
                       <div>
-                        <div className="text-[10px] uppercase tracking-wider text-[#9096A2]">Zilla ELO</div>
-                        <div className="font-mono text-sm font-bold text-[#4ADE80] mt-0.5 tabular-nums">
+                        <div className="text-[11px] text-[#A9C2B4]">Zilla ELO</div>
+                        <div className="font-mono text-sm font-bold text-[#7BE0AE] mt-0.5 tabular-nums">
                           {playerZilla.elo}
                         </div>
                       </div>
                       <div>
-                        <div className="text-[10px] uppercase tracking-wider text-[#9096A2]">Your ELO</div>
+                        <div className="text-[11px] text-[#A9C2B4]">Your ELO</div>
                         <div className="font-mono text-sm font-bold text-white mt-0.5 tabular-nums">
                           {profile.personalElo}
                         </div>
                       </div>
                       <div>
-                        <div className="text-[10px] uppercase tracking-wider text-[#9096A2]">Today</div>
+                        <div className="text-[11px] text-[#A9C2B4]">Today</div>
                         <div
                           className={`font-mono text-sm font-bold mt-0.5 tabular-nums ${
                             profile.todayZillaElo > 0
-                              ? "text-[#4ADE80]"
+                              ? "text-[#7BE0AE]"
                               : profile.todayZillaElo < 0
                                 ? "text-[#F87171]"
-                                : "text-[#9096A2]"
+                                : "text-[#A9C2B4]"
                           }`}
                         >
                           {profile.todayZillaElo >= 0 ? `+${profile.todayZillaElo}` : profile.todayZillaElo}
@@ -4510,12 +4371,12 @@ export function GameArena() {
                     </div>
 
                     {challengeNotice && (
-                      <div className="px-3 py-2 rounded-lg bg-[#EF4444]/14 border border-[#EF4444]/30 text-[11px] font-medium text-[#FCA5A5]">
+                      <div className="px-3 py-2 rounded-lg bg-[#E8503A]/14 border border-[#E8503A]/30 text-xs font-medium text-[#FCA5A5]">
                         {challengeNotice}
                       </div>
                     )}
                     {queueNotice && (
-                      <div className="px-3 py-2 rounded-lg bg-[#F5B731]/14 border border-[#F5B731]/35 text-[11px] font-medium text-[#FDE68A]">
+                      <div className="px-3 py-2 rounded-lg bg-[#F9B233]/14 border border-[#F9B233]/35 text-xs font-medium text-[#FDE68A]">
                         {queueNotice}
                       </div>
                     )}
@@ -4523,7 +4384,6 @@ export function GameArena() {
                     {renderWaitingRivalBanner()}
 
                     <div className="space-y-2">
-                      {renderTimeControlHeader()}
                       {renderTimeControlGrid()}
                     </div>
 
@@ -4534,7 +4394,7 @@ export function GameArena() {
                         type="button"
                         disabled={phase === "searching"}
                         onClick={handlePlayClick}
-                        className="btn-chess-primary w-full py-3.5 rounded-xl font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+                        className="btn-chess-primary w-full py-4 rounded-xl font-bold text-lg leading-none flex items-center justify-center gap-2 cursor-pointer"
                       >
                         <Swords className="w-4 h-4" />
                         {phase === "searching"
@@ -4553,68 +4413,26 @@ export function GameArena() {
                       >
                         {copiedChallenge ? (
                           <>
-                            <Check className="w-3.5 h-3.5 text-[#22C55E]" /> Invite Link Copied!
+                            <Check className="w-3.5 h-3.5 text-[#35B57C]" /> Invite Link Copied!
                           </>
                         ) : (
                           <>
-                            <Link2 className="w-3.5 h-3.5 text-[#9096A2]" /> Challenge a Friend (1v1 Link)
+                            <Link2 className="w-3.5 h-3.5 text-[#A9C2B4]" /> Challenge a friend with a link
                           </>
                         )}
                       </button>
                     </div>
 
-                    {/* Quiet Top 3 Zillas Preview */}
-                    <div className="pt-4 border-t border-white/[0.08] space-y-2">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-semibold text-[#9096A2]">Top Zillas</span>
-                        <button
-                          type="button"
-                          onClick={() => setDesktopView("map")}
-                          className="font-semibold text-[#4ADE80] hover:underline cursor-pointer"
-                        >
-                          View Map →
-                        </button>
-                      </div>
-                      <div className="space-y-1">
-                        {topThreeZillas.map((z, idx) => {
-                          const isHome = z.id === playerZilla.id;
-                          return (
-                            <div
-                              key={z.id}
-                              className={`flex items-center justify-between py-1.5 px-2.5 rounded-lg text-xs ${
-                                isHome ? "bg-[#F5B731]/10" : ""
-                              }`}
-                            >
-                              <div className="flex items-center gap-2 min-w-0">
-                                <span
-                                  className={`font-mono font-bold w-5 shrink-0 ${
-                                    idx === 0 ? "text-[#F5B731]" : "text-[#9096A2]"
-                                  }`}
-                                >
-                                  #{z.rank}
-                                </span>
-                                <span className="font-semibold text-white truncate">{z.name}</span>
-                                <span className="font-bangla text-[11px] text-[#9096A2] truncate">
-                                  {z.bnName}
-                                </span>
-                              </div>
-                              <span className="font-mono font-bold text-[#4ADE80] shrink-0 tabular-nums">
-                                {z.elo}
-                              </span>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
+                    <p className="text-sm text-[#A9C2B4] tabular-nums -mt-2">{onlineCount} online now</p>
 
                     {/* Quiet Live Activity Feed */}
                     <div className="pt-3.5 border-t border-white/[0.08] space-y-2">
                       <div className="flex items-center justify-between text-xs">
-                        <span className="inline-flex items-center gap-1.5 font-semibold text-[#9096A2]">
-                          <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E]" />
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-[#A9C2B4]">
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#35B57C]" />
                           Live Activity
                         </span>
-                        <span className="font-mono text-[11px] text-[#6B7280]">
+                        <span className="font-mono text-xs text-[#8DAA9B]">
                           {totalMatches > 0 ? `${totalMatches.toLocaleString()} matches` : "64 Zillas"}
                         </span>
                       </div>
@@ -4623,19 +4441,19 @@ export function GameArena() {
                           {recentEvents.slice(0, 2).map((ev) => {
                             const dotColor =
                               ev.type === "overtake" || ev.type === "streak"
-                                ? "bg-[#F5B731]"
+                                ? "bg-[#F9B233]"
                                 : ev.type === "match"
-                                  ? "bg-[#4ADE80]"
-                                  : "bg-[#9096A2]";
+                                  ? "bg-[#7BE0AE]"
+                                  : "bg-[#A9C2B4]";
                             const rel = formatRelativeTime(ev.timestamp);
                             return (
                               <div key={ev.id} className="flex items-center gap-2">
                                 <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotColor}`} />
-                                <span className="font-bangla text-[11px] text-[#D1D5DB] leading-snug line-clamp-1 flex-1 min-w-0">
+                                <span className="font-bangla text-xs text-[#E3E9D8] leading-snug line-clamp-1 flex-1 min-w-0">
                                   {stripLeadingEmoji(ev.text)}
                                 </span>
                                 {rel && (
-                                  <span className="font-mono text-[10px] text-[#6B7280] shrink-0">
+                                  <span className="font-mono text-[11px] text-[#8DAA9B] shrink-0">
                                     {rel}
                                   </span>
                                 )}
@@ -4644,7 +4462,7 @@ export function GameArena() {
                           })}
                         </div>
                       ) : (
-                        <p className="text-[11px] text-[#9096A2]">
+                        <p className="text-xs text-[#A9C2B4]">
                           64 districts open — play the first match for your Zilla.
                         </p>
                       )}
@@ -4656,10 +4474,10 @@ export function GameArena() {
                 showReviewMode ? (
                   <div className="flex flex-col gap-3">
                     {canRematchNow && opponent && rematchState === "offered_by_opponent" && (
-                      <div className="rounded-xl bg-[#22C55E]/12 border border-[#22C55E]/40 p-3 space-y-2">
+                      <div className="rounded-xl bg-[#35B57C]/12 border border-[#35B57C]/40 p-3 space-y-2">
                         <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#DCFCE7]">
                           <span className="truncate">{opponent.nickname} wants a Rematch!</span>
-                          <span className="shrink-0 text-[10px] font-mono text-[#86EFAC]">
+                          <span className="shrink-0 text-[11px] font-mono text-[#86EFAC]">
                             You: {playerColor === "w" ? "Black" : "White"}
                           </span>
                         </div>
@@ -4674,7 +4492,7 @@ export function GameArena() {
                           <button
                             type="button"
                             onClick={handleDeclineRematch}
-                            className="btn-chess-secondary px-3 py-2 rounded-lg text-xs font-semibold text-[#9096A2] cursor-pointer"
+                            className="btn-chess-secondary px-3 py-2 rounded-lg text-xs font-semibold text-[#A9C2B4] cursor-pointer"
                           >
                             Decline
                           </button>
@@ -4717,23 +4535,23 @@ export function GameArena() {
                     <div className="min-w-0">
                       <div className="text-xs font-bold text-white truncate">
                         {playerZilla.name} #{playerZilla.rank}
-                        <span className="mx-1.5 text-[#6B7280] font-normal">vs</span>
+                        <span className="mx-1.5 text-[#8DAA9B] font-normal">vs</span>
                         {opponentZillaRanked
                           ? `${opponentZillaRanked.name} #${opponentZillaRanked.rank}`
                           : opponent?.isAI
                             ? "AI Bot"
                             : "Rival"}
                       </div>
-                      <div className="text-[11px] text-[#9096A2] mt-0.5 flex items-center gap-1.5">
+                      <div className="text-xs text-[#A9C2B4] mt-0.5 flex items-center gap-1.5">
                         <span>{TIME_CONTROLS[activeTc].label} {TIME_CONTROLS[activeTc].modeName}</span>
                         {engineBadge && opponent?.isAI && (
-                          <span className="font-mono text-[#4ADE80]">· {engineBadge}</span>
+                          <span className="font-mono text-[#7BE0AE]">· {engineBadge}</span>
                         )}
                       </div>
                     </div>
                     {profile.winStreak >= 2 && (
-                      <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-[#F5B731]/14 text-[#F5B731] text-[10px] font-bold shrink-0">
-                        <Flame className="w-3 h-3 fill-[#F5B731]" />
+                      <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-[#F9B233]/14 text-[#F9B233] text-[11px] font-bold shrink-0">
+                        <Flame className="w-3 h-3 fill-[#F9B233]" />
                         {profile.winStreak}
                       </span>
                     )}
@@ -4741,9 +4559,9 @@ export function GameArena() {
 
                   {/* Move History */}
                   <div className="flex flex-col gap-1.5">
-                    <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#9096A2] px-0.5">
+                    <div className="flex items-center justify-between text-xs font-semibold text-[#A9C2B4] px-0.5">
                       <span>Moves ({movesSan.length})</span>
-                      <span className="font-mono text-[#F5F6F8] normal-case">
+                      <span className="font-mono text-[#FBF3DF] normal-case">
                         {profile.personalElo} ELO
                       </span>
                     </div>
@@ -4755,7 +4573,7 @@ export function GameArena() {
                   {/* Inline Quick Reactions */}
                   {isPlaying && (
                     <div className="flex flex-col gap-1.5">
-                      <div className="text-[10px] font-semibold uppercase tracking-wider text-[#9096A2] px-0.5">
+                      <div className="text-[11px] font-semibold text-[#A9C2B4] px-0.5">
                         Quick React
                       </div>
                       <ReactionBar onSend={handleSendReaction} variant="inline" />
@@ -4778,19 +4596,19 @@ export function GameArena() {
                           onClick={handleResign}
                           className={`py-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
                             movesSan.length < 2
-                              ? "bg-[#F5B731]/14 hover:bg-[#F5B731]/22 border-[#F5B731]/35 text-[#F5D07A]"
+                              ? "bg-[#F9B233]/14 hover:bg-[#F9B233]/22 border-[#F9B233]/35 text-[#F5D07A]"
                               : confirmResign
-                                ? "bg-[#EF4444]/30 hover:bg-[#EF4444]/40 border-[#EF4444] text-white animate-pulse"
-                                : "bg-[#EF4444]/12 hover:bg-[#EF4444]/20 border-[#EF4444]/28 text-[#FCA5A5]"
+                                ? "bg-[#E8503A]/30 hover:bg-[#E8503A]/40 border-[#E8503A] text-white animate-pulse"
+                                : "bg-[#E8503A]/12 hover:bg-[#E8503A]/20 border-[#E8503A]/28 text-[#FCA5A5]"
                           }`}
                         >
                           <Flag className="w-3.5 h-3.5" />
                           {movesSan.length < 2 ? "Abort" : confirmResign ? "Confirm?" : "Resign"}
                         </button>
                       </div>
-                      <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#131518] border border-white/[0.06]">
-                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#D1D5DB]">
-                          <Zap className={`w-3.5 h-3.5 ${premovesEnabled ? "text-[#4ADE80]" : "text-[#6B7280]"}`} />
+                      <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#092019] border border-white/[0.06]">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#E3E9D8]">
+                          <Zap className={`w-3.5 h-3.5 ${premovesEnabled ? "text-[#7BE0AE]" : "text-[#8DAA9B]"}`} />
                           Premoves
                         </span>
                         <button
@@ -4801,8 +4619,8 @@ export function GameArena() {
                           onClick={() => handleTogglePremoves(!premovesEnabled)}
                           className={`relative w-10 h-5.5 rounded-full border transition-colors cursor-pointer shrink-0 ${
                             premovesEnabled
-                              ? "bg-[#22C55E] border-[#4ADE80]/60"
-                              : "bg-[#22252B] border-white/[0.14]"
+                              ? "bg-[#35B57C] border-[#7BE0AE]/60"
+                              : "bg-[#1B4A3F] border-white/[0.14]"
                           }`}
                         >
                           <span
@@ -4813,9 +4631,9 @@ export function GameArena() {
                         </button>
                       </div>
                       {opponent?.isAI && (
-                        <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#131518] border border-white/[0.06]">
-                          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#D1D5DB]">
-                            <Gauge className="w-3.5 h-3.5 text-[#F5B731] shrink-0" />
+                        <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#092019] border border-white/[0.06]">
+                          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#E3E9D8]">
+                            <Gauge className="w-3.5 h-3.5 text-[#F9B233] shrink-0" />
                             <span>AI Speed</span>
                           </span>
                           {renderAiPaceControl()}
@@ -4828,18 +4646,18 @@ export function GameArena() {
                   {phase === "ended" && (
                     <div className="flex flex-col gap-2 pt-1">
                       {!matchImpact && (
-                        <div className="rounded-lg bg-[#131518] border border-[#F5B731]/30 px-3 py-2 text-center">
-                          <div className="text-xs font-bold text-[#F5B731]">
+                        <div className="rounded-lg bg-[#092019] border border-[#F9B233]/30 px-3 py-2 text-center">
+                          <div className="text-xs font-bold text-[#F9B233]">
                             {endReason || "Game Aborted"}
                           </div>
-                          <div className="text-[11px] text-[#9096A2]">No ELO change</div>
+                          <div className="text-xs text-[#A9C2B4]">No ELO change</div>
                         </div>
                       )}
                       {canRematchNow && opponent && rematchState === "offered_by_opponent" && (
-                        <div className="rounded-xl bg-[#22C55E]/12 border border-[#22C55E]/40 p-3 space-y-2">
+                        <div className="rounded-xl bg-[#35B57C]/12 border border-[#35B57C]/40 p-3 space-y-2">
                           <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#DCFCE7]">
                             <span className="truncate">{opponent.nickname} wants a Rematch!</span>
-                            <span className="shrink-0 text-[10px] font-mono text-[#86EFAC]">
+                            <span className="shrink-0 text-[11px] font-mono text-[#86EFAC]">
                               You: {playerColor === "w" ? "Black" : "White"}
                             </span>
                           </div>
@@ -4854,7 +4672,7 @@ export function GameArena() {
                             <button
                               type="button"
                               onClick={handleDeclineRematch}
-                              className="btn-chess-secondary px-3 py-2 rounded-lg text-xs font-semibold text-[#9096A2] cursor-pointer"
+                              className="btn-chess-secondary px-3 py-2 rounded-lg text-xs font-semibold text-[#A9C2B4] cursor-pointer"
                             >
                               Decline
                             </button>
@@ -4872,12 +4690,12 @@ export function GameArena() {
                       )}
                       {canRematchNow &&
                         (rematchState === "offering" || rematchState === "offered_by_me") && (
-                          <div className="rounded-xl bg-[#F5B731]/10 border border-[#F5B731]/35 px-3 py-2.5 flex items-center justify-between gap-2">
+                          <div className="rounded-xl bg-[#F9B233]/10 border border-[#F9B233]/35 px-3 py-2.5 flex items-center justify-between gap-2">
                             <span className="inline-flex items-center gap-2 text-xs font-semibold text-[#FDE68A] min-w-0">
-                              <Loader2 className="w-3.5 h-3.5 text-[#F5B731] animate-spin shrink-0" />
+                              <Loader2 className="w-3.5 h-3.5 text-[#F9B233] animate-spin shrink-0" />
                               <span className="truncate">Waiting for rival...</span>
                               {typeof rematchCountdownSec === "number" && (
-                                <span className="font-mono text-[11px] font-bold text-[#F5B731] tabular-nums shrink-0">
+                                <span className="font-mono text-xs font-bold text-[#F9B233] tabular-nums shrink-0">
                                   {rematchCountdownSec}s
                                 </span>
                               )}
@@ -4885,14 +4703,14 @@ export function GameArena() {
                             <button
                               type="button"
                               onClick={handleCancelRematch}
-                              className="shrink-0 px-2.5 py-1 rounded-md bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-[11px] font-semibold text-[#E5E7EB] cursor-pointer"
+                              className="shrink-0 px-2.5 py-1 rounded-md bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-semibold text-[#E3E9D8] cursor-pointer"
                             >
                               Cancel
                             </button>
                           </div>
                         )}
                       {canRematchNow && (rematchState === "declined" || rematchState === "expired") && (
-                        <div className="rounded-lg bg-[#131518] border border-white/[0.08] px-3 py-1.5 text-center text-[11px] font-medium text-[#9096A2]">
+                        <div className="rounded-lg bg-[#092019] border border-white/[0.08] px-3 py-1.5 text-center text-xs font-medium text-[#A9C2B4]">
                           {rematchState === "declined"
                             ? `${opponent?.nickname ?? "Opponent"} declined the rematch`
                             : "Rematch request expired"}
@@ -4913,13 +4731,13 @@ export function GameArena() {
                         <button
                           type="button"
                           onClick={handleStartGameReview}
-                          className="w-full py-2.5 px-3.5 rounded-xl bg-[#131518] hover:bg-[#1E2522] border border-[#22C55E]/40 text-[#4ADE80] text-xs font-bold flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                          className="w-full py-2.5 px-3.5 rounded-xl bg-[#092019] hover:bg-[#1E2522] border border-[#35B57C]/40 text-[#7BE0AE] text-xs font-bold flex items-center justify-between gap-2 cursor-pointer transition-colors"
                         >
                           <span className="inline-flex items-center gap-1.5">
                             <Microscope className="w-3.5 h-3.5" />
                             <span>Game Review</span>
                           </span>
-                          <span className="font-mono text-[10px] text-[#86EFAC]">
+                          <span className="font-mono text-[11px] text-[#86EFAC]">
                             {reviewReport
                               ? `${(playerColor === "w" ? reviewReport.white.accuracy : reviewReport.black.accuracy).toFixed(1)}%`
                               : "SF19"}
@@ -4932,7 +4750,7 @@ export function GameArena() {
                           onClick={() => setShareOpen(true)}
                           className="btn-chess-secondary w-full py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
                         >
-                          <Share2 className="w-3.5 h-3.5 text-[#F5B731]" /> Share Card
+                          <Share2 className="w-3.5 h-3.5 text-[#F9B233]" /> Share Card
                         </button>
                       )}
                       <button
@@ -4943,7 +4761,7 @@ export function GameArena() {
                           setSelectedTc(null);
                           setPhase("idle");
                         }}
-                        className="py-1.5 text-xs font-medium text-[#9096A2] hover:text-white transition-colors cursor-pointer"
+                        className="py-1.5 text-xs font-medium text-[#A9C2B4] hover:text-white transition-colors cursor-pointer"
                       >
                         Back to Lobby
                       </button>
@@ -4952,10 +4770,10 @@ export function GameArena() {
                           type="button"
                           disabled={Boolean(roomId && reportedRoomId === roomId)}
                           onClick={() => setReportModalOpen(true)}
-                          className={`py-0.5 text-[11px] font-medium flex items-center justify-center gap-1 transition-colors ${
+                          className={`py-0.5 text-xs font-medium flex items-center justify-center gap-1 transition-colors ${
                             roomId && reportedRoomId === roomId
-                              ? "text-[#4ADE80] cursor-default"
-                              : "text-[#6B7280] hover:text-[#FCA5A5] cursor-pointer"
+                              ? "text-[#7BE0AE] cursor-default"
+                              : "text-[#8DAA9B] hover:text-[#FCA5A5] cursor-pointer"
                           }`}
                         >
                           {roomId && reportedRoomId === roomId ? (
@@ -4997,7 +4815,7 @@ export function GameArena() {
 
         {mobileTab !== "arena" && mobileTab !== "history" && (
           <div className="lg:hidden px-3 w-full max-w-[540px] mx-auto">
-            <div className="rounded-2xl bg-[#191B1F] border border-white/[0.08] p-3.5">
+            <div className="rounded-2xl bg-[#123A31] border border-white/[0.08] p-3.5">
               {mobileTab === "map" ? (
                 <BangladeshMap />
               ) : (
@@ -5013,28 +4831,28 @@ export function GameArena() {
 
       {/* Subtle Footer (hidden during active play) */}
       {!isPlaying && (
-        <footer className="bg-[#111215] border-t border-white/[0.06] px-4 pt-2.5 pb-[calc(4.25rem+env(safe-area-inset-bottom))] lg:py-4 text-[11px] text-[#6B7280]">
+        <footer className="bg-[#0C2A24] border-t border-white/[0.06] px-4 pt-2.5 pb-[calc(4.25rem+env(safe-area-inset-bottom))] lg:py-4 text-xs text-[#8DAA9B]">
           <div className="max-w-[1140px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
             <div className="text-center sm:text-left">
-              Built by <span className="font-semibold text-[#9096A2]">Sanzid Sahil</span> · Dabaru{" "}
-              <span className="font-bangla text-[#9096A2]">দাবারু</span>
+              Built by <span className="font-semibold text-[#A9C2B4]">Sanzid Sahil</span> · Dabaru{" "}
+              <span className="font-bangla text-[#A9C2B4]">দাবারু</span>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5">
               <a
                 href="mailto:sanzid.sahil.999@gmail.com"
-                className="inline-flex items-center gap-1.5 text-[#9096A2] hover:text-white transition-colors"
+                className="inline-flex items-center gap-1.5 text-[#A9C2B4] hover:text-white transition-colors"
               >
-                <Mail className="w-3.5 h-3.5 text-[#6B7280] shrink-0" />
+                <Mail className="w-3.5 h-3.5 text-[#8DAA9B] shrink-0" />
                 <span>sanzid.sahil.999@gmail.com</span>
               </a>
               <a
                 href="https://www.facebook.com/sanzidalam.sahil"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 text-[#9096A2] hover:text-white transition-colors"
+                className="inline-flex items-center gap-1.5 text-[#A9C2B4] hover:text-white transition-colors"
               >
                 <svg
-                  className="w-3.5 h-3.5 fill-current text-[#6B7280] shrink-0"
+                  className="w-3.5 h-3.5 fill-current text-[#8DAA9B] shrink-0"
                   viewBox="0 0 24 24"
                   aria-hidden="true"
                 >
@@ -5046,10 +4864,10 @@ export function GameArena() {
                 href="https://www.linkedin.com/in/md-sanzid-alam-sahil-a95508355/"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 text-[#9096A2] hover:text-white transition-colors"
+                className="inline-flex items-center gap-1.5 text-[#A9C2B4] hover:text-white transition-colors"
               >
                 <svg
-                  className="w-3.5 h-3.5 fill-current text-[#6B7280] shrink-0"
+                  className="w-3.5 h-3.5 fill-current text-[#8DAA9B] shrink-0"
                   viewBox="0 0 24 24"
                   aria-hidden="true"
                 >
@@ -5066,7 +4884,7 @@ export function GameArena() {
       {!isPlaying && (
         <nav
           aria-label="Mobile navigation"
-          className={`lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[#191B1F]/95 backdrop-blur border-t border-white/[0.08] grid h-14 pb-[env(safe-area-inset-bottom)] ${
+          className={`lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[#123A31] border-t border-white/[0.08] grid h-16 pb-[env(safe-area-inset-bottom)] ${
             profile.isRegistered ? "grid-cols-5" : "grid-cols-4"
           }`}
         >
@@ -5084,8 +4902,8 @@ export function GameArena() {
                 key={tab.id}
                 type="button"
                 onClick={() => setMobileTab(tab.id)}
-                className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors cursor-pointer ${
-                  active ? "text-[#22C55E]" : "text-[#9096A2] hover:text-white"
+                className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors cursor-pointer ${
+                  active ? "text-[#F9B233]" : "text-[#E3E9D8] hover:text-white"
                 }`}
               >
                 <tab.icon className="w-4 h-4" />
@@ -5096,13 +4914,13 @@ export function GameArena() {
           <Link
             href="/analyze"
             aria-label="Analyze PGN or Chess.com games"
-            className="relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-[#D1D5DB] hover:text-[#4ADE80] transition-colors"
+            className="relative flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold text-[#E3E9D8] hover:text-[#7BE0AE] transition-colors"
           >
             <span className="relative inline-flex items-center justify-center">
-              <Microscope className="w-4 h-4 text-[#4ADE80]" />
+              <Microscope className="w-4 h-4 text-[#7BE0AE]" />
               <span
                 aria-hidden="true"
-                className="absolute -top-0.5 -right-1.5 w-1.5 h-1.5 rounded-full bg-[#22C55E]"
+                className="absolute -top-0.5 -right-1.5 w-1.5 h-1.5 rounded-full bg-[#35B57C]"
               />
             </span>
             <span>Analyze</span>

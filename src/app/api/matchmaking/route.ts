@@ -17,6 +17,7 @@ import {
   getQueueFunnelConfig,
   QUEUE_WINDOW_MAX_SEC,
 } from "@/lib/elo";
+import { resolveTimeout } from "@/lib/fairPlay";
 import { checkRateLimit, getClientIpHash, rateLimitResponse } from "@/lib/rateLimit";
 import {
   clearRoomState,
@@ -307,8 +308,9 @@ async function resolveLockedIdentity(
   const auth = await resolveAuthenticatedPlayer(pool);
   const candidate = auth.playerId || reqPlayerId.trim().slice(0, 64);
   const safeFallbackElo = clampPlayerElo(fallbackElo);
+  const safeNick = fallbackNick.replace(/[^A-Za-z0-9_-]/g, "") || "Player";
   if (!candidate || (!auth.playerId && !VALID_GUEST_ID_RE.test(candidate))) {
-    return { playerId: "", nickname: fallbackNick, zillaId: fallbackZillaId, elo: safeFallbackElo };
+    return { playerId: "", nickname: safeNick, zillaId: fallbackZillaId, elo: safeFallbackElo };
   }
   const [rows] = await pool.query<RowDataPacket[]>(
     "SELECT nickname, zilla_id, personal_elo, is_registered FROM players WHERE id = ? LIMIT 1",
@@ -328,7 +330,8 @@ async function resolveLockedIdentity(
       elo: clampPlayerElo(Number(rows[0].personal_elo) || safeFallbackElo),
     };
   }
-  return { playerId: candidate, nickname: fallbackNick, zillaId: fallbackZillaId, elo: safeFallbackElo };
+  // Not in the database yet: a new player always starts at 1200, whatever the client claims
+  return { playerId: candidate, nickname: safeNick, zillaId: fallbackZillaId, elo: 1200 };
 }
 
 async function tryPairWaitingQueueRoom(
@@ -963,6 +966,12 @@ async function handlePost(req: NextRequest) {
           return NextResponse.json({ ok: false, ended: true, movesCount: moves.length });
         }
 
+        // A waiting room has no opponent yet, so no move may be stored in it
+        if (room.status !== "playing") {
+          await conn.commit();
+          return NextResponse.json({ ok: false, conflict: true, movesCount: moves.length });
+        }
+
         // Turn & order guard so out-of-order retries or wrong-turn packets can never corrupt move history
         const isHost = room.host_id === playerId;
         const isGuest = room.guest_id === playerId;
@@ -1063,15 +1072,16 @@ async function handlePost(req: NextRequest) {
 
         // Enforce server-side timeout: reject post-flag moves and atomically end the room
         if (moves.length >= 1 && finalClockMs <= 0) {
-          const timeoutWinner: "w" | "b" = senderColor === "w" ? "b" : "w";
+          chess.undo(); // the late move does not count
+          const timeout = resolveTimeout(chess.fen(), senderColor);
           await conn.query(
             `UPDATE live_rooms
              SET ${clockCol} = 0,
                  status = 'ended',
                  winner_color = COALESCE(winner_color, ?),
-                 end_reason = COALESCE(end_reason, 'Timeout (Flagged)')
+                 end_reason = COALESCE(end_reason, ?)
              WHERE room_id = ?`,
-            [timeoutWinner, roomId]
+            [timeout.winnerColor, timeout.reason, roomId]
           );
           await conn.commit();
           clearRoomState(roomId);
@@ -1079,8 +1089,8 @@ async function handlePost(req: NextRequest) {
             ok: false,
             ended: true,
             flagged: true,
-            winnerColor: timeoutWinner,
-            endReason: "Timeout (Flagged)",
+            winnerColor: timeout.winnerColor,
+            endReason: timeout.reason,
             movesCount: moves.length,
             whiteMs: senderColor === "w" ? 0 : Number(room.white_ms),
             blackMs: senderColor === "b" ? 0 : Number(room.black_ms),
@@ -1319,7 +1329,7 @@ async function handlePost(req: NextRequest) {
       try {
         await conn.beginTransaction();
         const [rows] = await conn.query<RoomRow[]>(
-          "SELECT status, host_id, guest_id, host_color FROM live_rooms WHERE room_id = ? LIMIT 1 FOR UPDATE",
+          "SELECT status, host_id, guest_id, host_color, moves_json FROM live_rooms WHERE room_id = ? LIMIT 1 FOR UPDATE",
           [roomId]
         );
         if (rows.length === 0) {
@@ -1336,6 +1346,16 @@ async function handlePost(req: NextRequest) {
         if (room.status !== "playing") {
           await conn.commit();
           return NextResponse.json({ ok: true, alreadyEnded: true });
+        }
+        // Leaving before both sides have moved is an abort, never a rated win for the other player
+        if (parseJsonArray<StoredMove>(room.moves_json).length < 2) {
+          await conn.query(
+            "UPDATE live_rooms SET status = 'ended', winner_color = 'a', end_reason = 'Game Aborted' WHERE room_id = ?",
+            [roomId]
+          );
+          await conn.commit();
+          clearRoomState(roomId);
+          return NextResponse.json({ ok: true, aborted: true });
         }
         const winnerColor = isHost
           ? room.host_color === "w" ? "b" : "w"
@@ -1375,7 +1395,7 @@ async function handlePost(req: NextRequest) {
       try {
         await conn.beginTransaction();
         const [rows] = await conn.query<RoomRow[]>(
-          "SELECT status, host_id, guest_id, host_color, moves_json, white_ms, black_ms, winner_color, end_reason FROM live_rooms WHERE room_id = ? LIMIT 1 FOR UPDATE",
+          "SELECT status, host_id, guest_id, host_color, fen, moves_json, white_ms, black_ms, winner_color, end_reason FROM live_rooms WHERE room_id = ? LIMIT 1 FOR UPDATE",
           [roomId]
         );
         if (rows.length === 0) {
@@ -1507,6 +1527,7 @@ async function handlePost(req: NextRequest) {
           });
         }
 
+        const timeout = resolveTimeout(String(room.fen || ""), turnColor);
         const flaggedClockCol = turnColor === "w" ? "white_ms" : "black_ms";
         await conn.query(
           `UPDATE live_rooms
@@ -1515,11 +1536,15 @@ async function handlePost(req: NextRequest) {
                winner_color = COALESCE(winner_color, ?),
                end_reason = COALESCE(end_reason, ?)
            WHERE room_id = ?`,
-          [winnerColor, reason, roomId]
+          [timeout.winnerColor, timeout.reason, roomId]
         );
         await conn.commit();
         clearRoomState(roomId);
-        return NextResponse.json({ ok: true, winnerColor, endReason: reason });
+        return NextResponse.json({
+          ok: true,
+          winnerColor: timeout.winnerColor,
+          endReason: timeout.reason,
+        });
       } catch (err) {
         await conn.rollback();
         throw err;

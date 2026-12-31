@@ -150,9 +150,9 @@ interface ArrowDragSession {
 
 const ARROW_COLORS: Record<AnnotationColor, string> = {
   orange: "#F59E0B",
-  green: "#22C55E",
+  green: "#35B57C",
   blue: "#38BDF8",
-  red: "#EF4444",
+  red: "#E8503A",
 };
 
 const HIGHLIGHT_COLORS: Record<AnnotationColor, string> = {
@@ -978,7 +978,7 @@ export const ChessBoard = React.memo(function ChessBoard({
                 {/* Embedded Chess.com-style coordinates */}
                 {showRankCoord && (
                   <span
-                    className="pointer-events-none absolute top-[3px] left-[4px] text-[10px] sm:text-[11px] font-bold leading-none opacity-90"
+                    className="pointer-events-none absolute top-[3px] left-[4px] text-[11px] sm:text-xs font-bold leading-none opacity-90"
                     style={{ color: coordColor }}
                   >
                     {RANKS[rIdx]}
@@ -986,7 +986,7 @@ export const ChessBoard = React.memo(function ChessBoard({
                 )}
                 {showFileCoord && (
                   <span
-                    className="pointer-events-none absolute bottom-[2px] right-[4px] text-[10px] sm:text-[11px] font-bold leading-none opacity-90"
+                    className="pointer-events-none absolute bottom-[2px] right-[4px] text-[11px] sm:text-xs font-bold leading-none opacity-90"
                     style={{ color: coordColor }}
                   >
                     {FILES[fIdx]}
@@ -1028,7 +1028,7 @@ export const ChessBoard = React.memo(function ChessBoard({
                 {/* Numbered step badge for queued multi-premoves */}
                 {canPremove && premoves.length >= 2 && pmInfo?.stepBadge && (
                   <div
-                    className="absolute top-[3px] right-[3px] z-30 w-4 h-4 sm:w-[18px] sm:h-[18px] rounded-full bg-[#DC2626] text-white font-mono text-[9px] sm:text-[10px] font-extrabold leading-none flex items-center justify-center shadow ring-1 ring-[#111215] pointer-events-none"
+                    className="absolute top-[3px] right-[3px] z-30 w-4 h-4 sm:w-[18px] sm:h-[18px] rounded-full bg-[#DC2626] text-white font-mono text-[11px] sm:text-[11px] font-extrabold leading-none flex items-center justify-center shadow ring-1 ring-[#0C2A24] pointer-events-none"
                     aria-label={`Premove step ${pmInfo.stepBadge}`}
                   >
                     {pmInfo.stepBadge}
@@ -1043,24 +1043,24 @@ export const ChessBoard = React.memo(function ChessBoard({
                   return (
                     <div
                       key={`kb-${piece.color}-${kingBadges.reason}`}
-                      className={`king-badge-anim absolute ${visRow === 0 ? "top-[4%]" : "-top-[8%]"} ${visCol === 7 ? "right-[4%]" : "-right-[8%]"} z-30 w-[40%] h-[40%] min-w-[18px] min-h-[18px] rounded-full flex items-center justify-center shadow-[0_3px_10px_rgba(0,0,0,0.55)] ring-2 ring-[#262421] pointer-events-none ${
+                      className={`king-badge-anim absolute ${visRow === 0 ? "top-[4%]" : "-top-[8%]"} ${visCol === 7 ? "right-[4%]" : "-right-[8%]"} z-30 w-[40%] h-[40%] min-w-[18px] min-h-[18px] rounded-full flex items-center justify-center shadow-[0_3px_10px_rgba(0,0,0,0.55)] ring-2 ring-[#123A31] pointer-events-none ${
                         isWinBadge
-                          ? "bg-[#81B64C] text-white"
+                          ? "bg-[#35B57C] text-white"
                           : isDrawBadge
                             ? "bg-[#6E6B66] text-white"
-                            : "bg-[#E02828] text-white"
+                            : "bg-[#E8503A] text-white"
                       }`}
                     >
                       {isWinBadge ? (
                         <Crown className="w-[62%] h-[62%] fill-white" />
                       ) : isDrawBadge ? (
-                        <span className="font-black text-[10px] sm:text-[12px] leading-none">½</span>
+                        <span className="font-black text-[11px] sm:text-[12px] leading-none">½</span>
                       ) : kingBadges.reason === "timeout" ? (
                         <Clock className="w-[60%] h-[60%]" />
                       ) : kingBadges.reason === "resign" ? (
                         <Flag className="w-[56%] h-[56%] fill-white" />
                       ) : (
-                        <span className="font-black text-[11px] sm:text-[13px] leading-none">#</span>
+                        <span className="font-black text-xs sm:text-[13px] leading-none">#</span>
                       )}
                     </div>
                   );
@@ -1075,7 +1075,7 @@ export const ChessBoard = React.memo(function ChessBoard({
                       <div
                         key={`rb-${sq}-${reviewBadge.classification}`}
                         title={meta.label}
-                        className={`king-badge-anim absolute ${visRow === 0 ? "top-[3%]" : "-top-[7%]"} ${visCol === 7 ? "right-[3%]" : "-right-[7%]"} z-30 w-[38%] h-[38%] min-w-[18px] min-h-[18px] rounded-full flex items-center justify-center font-black text-[10px] sm:text-[11px] leading-none shadow-[0_3px_10px_rgba(0,0,0,0.62)] ring-2 ring-[#111215] pointer-events-none`}
+                        className={`king-badge-anim absolute ${visRow === 0 ? "top-[3%]" : "-top-[7%]"} ${visCol === 7 ? "right-[3%]" : "-right-[7%]"} z-30 w-[38%] h-[38%] min-w-[18px] min-h-[18px] rounded-full flex items-center justify-center font-black text-[11px] sm:text-xs leading-none shadow-[0_3px_10px_rgba(0,0,0,0.62)] ring-2 ring-[#0C2A24] pointer-events-none`}
                         style={{
                           backgroundColor: meta.color,
                           color: meta.badgeTextColor,
@@ -1143,12 +1143,12 @@ export const ChessBoard = React.memo(function ChessBoard({
                   <path
                     d={arrow.pathD}
                     fill="none"
-                    stroke="#22C55E"
+                    stroke="#35B57C"
                     strokeWidth="16"
                     strokeLinecap="round"
                     strokeLinejoin="round"
                   />
-                  <polygon points={arrow.headPoints} fill="#22C55E" />
+                  <polygon points={arrow.headPoints} fill="#35B57C" />
                 </g>
               );
             })()}

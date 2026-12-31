@@ -9,6 +9,8 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --no-warnings --test tests/fairPlay.test.mjs",
+    "test:api": "node --test tests/api.test.mjs",
     "postinstall": "node scripts/copy-stockfish.mjs",
     "copy-stockfish": "node scripts/copy-stockfish.mjs"
   },

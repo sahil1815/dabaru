@@ -1,30 +1,12 @@
 import type { Metadata, Viewport } from "next";
-import { Oxanium, Exo_2, Hind_Siliguri, JetBrains_Mono } from "next/font/google";
+import { Anek_Bangla } from "next/font/google";
 import { DomainRedirectGuard } from "@/components/DomainRedirectGuard";
 import "./globals.css";
 
-const oxanium = Oxanium({
-  subsets: ["latin"],
-  variable: "--font-oxanium",
-  display: "swap",
-});
-
-const exo2 = Exo_2({
-  subsets: ["latin"],
-  variable: "--font-exo2",
-  display: "swap",
-});
-
-const hindSiliguri = Hind_Siliguri({
+// One variable family draws both Bangla and English, replacing four separate font downloads
+const anek = Anek_Bangla({
   subsets: ["bengali", "latin"],
-  variable: "--font-hind",
-  weight: ["400", "500", "600", "700"],
-  display: "swap",
-});
-
-const jetbrains = JetBrains_Mono({
-  subsets: ["latin"],
-  variable: "--font-jetbrains",
+  variable: "--font-anek",
   display: "swap",
 });
 
@@ -64,7 +46,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#111215",
+  themeColor: "#0C2A24",
 };
 
 export default function RootLayout({
@@ -75,9 +57,9 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${oxanium.variable} ${exo2.variable} ${hindSiliguri.variable} ${jetbrains.variable}`}
+      className={anek.variable}
     >
-      <body className="bg-[#111215] text-[#F5F6F8] antialiased selection:bg-[#22C55E]/30 selection:text-white min-h-dvh overflow-x-hidden">
+      <body className="bg-[#0C2A24] text-[#FBF3DF] antialiased selection:bg-[#F9B233] selection:text-[#06251C] min-h-dvh overflow-x-hidden">
         <DomainRedirectGuard>{children}</DomainRedirectGuard>
       </body>
     </html>

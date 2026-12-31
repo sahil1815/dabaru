@@ -65,7 +65,7 @@ export function PromotionPicker({
           width: "12.5%",
           ...(atTop ? { top: 0 } : { bottom: 0 }),
         }}
-        className="absolute z-50 flex flex-col bg-white rounded-md shadow-[0_12px_32px_rgba(0,0,0,0.65)] ring-2 ring-[#81B64C] overflow-hidden"
+        className="absolute z-50 flex flex-col bg-white rounded-md shadow-[0_12px_32px_rgba(0,0,0,0.65)] ring-2 ring-[#35B57C] overflow-hidden"
       >
         {!atTop && (
           <button
@@ -86,7 +86,7 @@ export function PromotionPicker({
               }
             }}
             aria-label="Cancel promotion"
-            className="h-7 flex items-center justify-center bg-[#262421] text-[#BABABA] hover:text-white hover:bg-[#383531] transition-colors cursor-pointer"
+            className="h-7 flex items-center justify-center bg-[#123A31] text-[#E3E9D8] hover:text-white hover:bg-[#1B4A3F] transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -135,7 +135,7 @@ export function PromotionPicker({
               }
             }}
             aria-label="Cancel promotion"
-            className="h-7 flex items-center justify-center bg-[#262421] text-[#BABABA] hover:text-white hover:bg-[#383531] transition-colors cursor-pointer"
+            className="h-7 flex items-center justify-center bg-[#123A31] text-[#E3E9D8] hover:text-white hover:bg-[#1B4A3F] transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>

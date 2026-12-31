@@ -69,15 +69,15 @@ function RedirectSplash({
   }, [onComputedUrl, onIsTargetOrigin]);
 
   return (
-    <div className="min-h-dvh bg-[#302E2B] text-white flex flex-col items-center justify-center p-6 text-center">
-      <div className="max-w-sm rounded-2xl bg-[#262421] border border-[#3F3D38] shadow-[0_24px_64px_rgba(0,0,0,0.55)] p-6 space-y-3">
+    <div className="min-h-dvh bg-[#0C2A24] text-white flex flex-col items-center justify-center p-6 text-center">
+      <div className="max-w-sm rounded-2xl bg-[#123A31] border border-[#2C6152] shadow-[0_24px_64px_rgba(0,0,0,0.55)] p-6 space-y-3">
         <div className="text-xl font-black tracking-tight">
-          Dabaru <span className="font-bangla text-[#F5B731]">দাবারু</span>
+          Dabaru <span className="font-bangla text-[#F9B233]">দাবারু</span>
         </div>
-        <p className="text-sm text-[#D4D2CC]">
-          Moving you to <strong className="text-[#81B64C]">dabaru.xyz</strong>...
+        <p className="text-sm text-[#E3E9D8]">
+          Moving you to <strong className="text-[#35B57C]">dabaru.xyz</strong>...
         </p>
-        <p className="text-xs text-[#9B9892]">
+        <p className="text-xs text-[#A9C2B4]">
           Your district, rating, and match history are safe.
         </p>
         <a

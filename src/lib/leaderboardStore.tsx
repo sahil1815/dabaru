@@ -105,6 +105,8 @@ export interface MatchImpact {
   opponentZillaDelta: number;
   overtakenName: string | null;
   savedToDb?: boolean;
+  /** True when this pair passed the daily rated-game limit, so ratings did not move */
+  unrated?: boolean;
 }
 
 const PLAYER_ID_KEY = "dabaru_player_id_v1";

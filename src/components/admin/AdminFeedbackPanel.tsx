@@ -66,17 +66,17 @@ const CATEGORY_META: Record<
   suggestion: {
     label: "Idea / Advice",
     icon: Lightbulb,
-    badgeCls: "bg-[#F5B731]/15 border-[#F5B731]/35 text-[#FDE68A]",
+    badgeCls: "bg-[#F9B233]/15 border-[#F9B233]/35 text-[#FDE68A]",
   },
   bug: {
     label: "Bug",
     icon: Bug,
-    badgeCls: "bg-[#E02828]/16 border-[#E02828]/40 text-[#FCA5A5]",
+    badgeCls: "bg-[#E8503A]/16 border-[#E8503A]/40 text-[#FCA5A5]",
   },
   praise: {
     label: "Love it",
     icon: Heart,
-    badgeCls: "bg-[#81B64C]/18 border-[#81B64C]/40 text-[#B8E16F]",
+    badgeCls: "bg-[#35B57C]/18 border-[#35B57C]/40 text-[#B8E16F]",
   },
   other: {
     label: "Other",
@@ -88,15 +88,15 @@ const CATEGORY_META: Record<
 const STATUS_META: Record<FeedbackStatus, { label: string; badgeCls: string }> = {
   new: {
     label: "New",
-    badgeCls: "bg-[#F5B731]/20 border-[#F5B731]/45 text-[#FDE68A]",
+    badgeCls: "bg-[#F9B233]/20 border-[#F9B233]/45 text-[#FDE68A]",
   },
   read: {
     label: "Read",
-    badgeCls: "bg-[#383531] border-[#4A4741] text-[#D4D2CC]",
+    badgeCls: "bg-[#1B4A3F] border-[#4A4741] text-[#E3E9D8]",
   },
   resolved: {
     label: "Resolved",
-    badgeCls: "bg-[#81B64C]/18 border-[#81B64C]/40 text-[#9AE05E]",
+    badgeCls: "bg-[#35B57C]/18 border-[#35B57C]/40 text-[#7BE0AE]",
   },
 };
 
@@ -292,53 +292,53 @@ export function AdminFeedbackPanel({
     <div className="space-y-4">
       {/* 4-Card KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4">
-          <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[#BABABA]">
+        <div className="rounded-xl bg-[#123A31] border border-[#2C6152] p-4">
+          <div className="flex items-center justify-between text-[11px] font-bold text-[#E3E9D8]">
             <span>Total Messages</span>
-            <MessageSquareText className="w-3.5 h-3.5 text-[#81B64C]" />
+            <MessageSquareText className="w-3.5 h-3.5 text-[#35B57C]" />
           </div>
           <div className="font-mono text-2xl sm:text-3xl font-black text-white mt-1">
             {summary?.total ?? 0}
           </div>
-          <div className="text-[11px] text-[#9B9892] mt-1">
-            <strong className="text-[#9AE05E]">+{summary?.today ?? 0}</strong> received today
+          <div className="text-xs text-[#A9C2B4] mt-1">
+            <strong className="text-[#7BE0AE]">+{summary?.today ?? 0}</strong> received today
           </div>
         </div>
 
-        <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4">
-          <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[#BABABA]">
+        <div className="rounded-xl bg-[#123A31] border border-[#2C6152] p-4">
+          <div className="flex items-center justify-between text-[11px] font-bold text-[#E3E9D8]">
             <span>Unread</span>
             <span
               className={`w-2 h-2 rounded-full ${
-                (summary?.unread ?? 0) > 0 ? "bg-[#F5B731] animate-pulse" : "bg-[#5C5953]"
+                (summary?.unread ?? 0) > 0 ? "bg-[#F9B233] animate-pulse" : "bg-[#5C5953]"
               }`}
             />
           </div>
-          <div className="font-mono text-2xl sm:text-3xl font-black text-[#F5B731] mt-1">
+          <div className="font-mono text-2xl sm:text-3xl font-black text-[#F9B233] mt-1">
             {summary?.unread ?? 0}
           </div>
-          <div className="text-[11px] text-[#9B9892] mt-1">
+          <div className="text-xs text-[#A9C2B4] mt-1">
             {summary?.read ?? 0} read · {summary?.resolved ?? 0} resolved
           </div>
         </div>
 
-        <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4">
-          <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[#BABABA]">
+        <div className="rounded-xl bg-[#123A31] border border-[#2C6152] p-4">
+          <div className="flex items-center justify-between text-[11px] font-bold text-[#E3E9D8]">
             <span>Avg Rating</span>
-            <Star className="w-3.5 h-3.5 text-[#F5B731] fill-[#F5B731]" />
+            <Star className="w-3.5 h-3.5 text-[#F9B233] fill-[#F9B233]" />
           </div>
           <div className="font-mono text-2xl sm:text-3xl font-black text-white mt-1">
             {summary?.avgRating !== null && summary?.avgRating !== undefined
               ? `${summary.avgRating.toFixed(1)}`
               : "—"}
           </div>
-          <div className="text-[11px] text-[#9B9892] mt-1">
+          <div className="text-xs text-[#A9C2B4] mt-1">
             from {summary?.ratedCount ?? 0} rated submission{summary?.ratedCount === 1 ? "" : "s"}
           </div>
         </div>
 
-        <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4">
-          <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[#BABABA]">
+        <div className="rounded-xl bg-[#123A31] border border-[#2C6152] p-4">
+          <div className="flex items-center justify-between text-[11px] font-bold text-[#E3E9D8]">
             <span>Source Split</span>
             <Lightbulb className="w-3.5 h-3.5 text-[#60A5FA]" />
           </div>
@@ -347,23 +347,23 @@ export function AdminFeedbackPanel({
             <span className="text-sm font-bold text-[#6E6B66] mx-1.5">/</span>
             {summary?.fromCornerButton ?? 0}
           </div>
-          <div className="text-[11px] text-[#9B9892] mt-1">
+          <div className="text-xs text-[#A9C2B4] mt-1">
             1st-match prompt · Corner btn
           </div>
         </div>
       </div>
 
       {/* Filters & Messages Container */}
-      <div className="rounded-xl bg-[#262421] border border-[#3A3833] p-4 space-y-3.5">
+      <div className="rounded-xl bg-[#123A31] border border-[#2C6152] p-4 space-y-3.5">
         <div className="flex items-center justify-between gap-2.5 flex-wrap">
           <div className="relative flex-1 min-w-[210px] max-w-[360px]">
-            <Search className="w-3.5 h-3.5 text-[#9B9892] absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-3.5 h-3.5 text-[#A9C2B4] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search message, username, or Zilla..."
-              className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#1A1815] border border-[#3A3833] text-xs text-white focus:outline-none focus:border-[#81B64C]"
+              className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#0C2A24] border border-[#2C6152] text-xs text-white focus:outline-none focus:border-[#35B57C]"
             />
           </div>
 
@@ -371,9 +371,9 @@ export function AdminFeedbackPanel({
             type="button"
             disabled={markingAll || !summary || summary.unread === 0}
             onClick={handleMarkAllRead}
-            className="px-3 py-1.5 rounded-lg bg-[#201E1B] hover:bg-[#33302C] disabled:opacity-45 disabled:cursor-not-allowed border border-[#3A3833] text-[11px] font-bold text-[#E5E3DE] inline-flex items-center gap-1.5 cursor-pointer"
+            className="px-3 py-1.5 rounded-lg bg-[#092019] hover:bg-[#1B4A3F] disabled:opacity-45 disabled:cursor-not-allowed border border-[#2C6152] text-xs font-bold text-[#E3E9D8] inline-flex items-center gap-1.5 cursor-pointer"
           >
-            {markingAll ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Eye className="w-3.5 h-3.5 text-[#81B64C]" />}
+            {markingAll ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Eye className="w-3.5 h-3.5 text-[#35B57C]" />}
             Mark All Read
           </button>
         </div>
@@ -386,12 +386,12 @@ export function AdminFeedbackPanel({
                 key={st}
                 type="button"
                 onClick={() => setStatusFilter(st)}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-bold capitalize cursor-pointer transition-colors ${
+                className={`px-2.5 py-1 rounded-md text-xs font-bold capitalize cursor-pointer transition-colors ${
                   statusFilter === st
                     ? st === "new"
-                      ? "bg-[#F5B731] text-[#1A1815]"
-                      : "bg-[#81B64C] text-white"
-                    : "bg-[#201E1B] text-[#BABABA] hover:text-white"
+                      ? "bg-[#F9B233] text-[#0C2A24]"
+                      : "bg-[#35B57C] text-white"
+                    : "bg-[#092019] text-[#E3E9D8] hover:text-white"
                 }`}
               >
                 {st === "all"
@@ -412,10 +412,10 @@ export function AdminFeedbackPanel({
                 key={cat}
                 type="button"
                 onClick={() => setCategoryFilter(cat)}
-                className={`px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer border transition-colors ${
+                className={`px-2 py-1 rounded-md text-xs font-semibold cursor-pointer border transition-colors ${
                   categoryFilter === cat
-                    ? "bg-[#383531] border-[#6E6B66] text-white"
-                    : "bg-transparent border-[#3A3833] text-[#9B9892] hover:text-white"
+                    ? "bg-[#1B4A3F] border-[#6E6B66] text-white"
+                    : "bg-transparent border-[#2C6152] text-[#A9C2B4] hover:text-white"
                 }`}
               >
                 {cat === "all" ? "All Topics" : CATEGORY_META[cat].label}
@@ -425,22 +425,22 @@ export function AdminFeedbackPanel({
         </div>
 
         {error && (
-          <div className="rounded-lg bg-[#E02828]/15 border border-[#E02828]/40 px-3 py-2 text-xs text-[#FCA5A5]">
+          <div className="rounded-lg bg-[#E8503A]/15 border border-[#E8503A]/40 px-3 py-2 text-xs text-[#FCA5A5]">
             {error}
           </div>
         )}
 
         {loading && items.length === 0 ? (
-          <div className="py-12 flex items-center justify-center text-[#9B9892]">
-            <Loader2 className="w-5 h-5 animate-spin text-[#81B64C]" />
+          <div className="py-12 flex items-center justify-center text-[#A9C2B4]">
+            <Loader2 className="w-5 h-5 animate-spin text-[#35B57C]" />
           </div>
         ) : filtered.length === 0 ? (
-          <div className="py-12 text-center space-y-1.5 rounded-lg bg-[#201E1B] border border-[#34322D]">
+          <div className="py-12 text-center space-y-1.5 rounded-lg bg-[#092019] border border-[#2C6152]">
             <MessageSquareText className="w-6 h-6 text-[#6E6B66] mx-auto" />
-            <p className="text-sm font-bold text-[#D4D2CC]">
+            <p className="text-sm font-bold text-[#E3E9D8]">
               {items.length === 0 ? "No feedback messages yet" : "No messages match this filter"}
             </p>
-            <p className="text-xs text-[#9B9892]">
+            <p className="text-xs text-[#A9C2B4]">
               {items.length === 0
                 ? "New players will see the feedback prompt automatically after their first match."
                 : "Try clearing your search or switching filters."}
@@ -458,8 +458,8 @@ export function AdminFeedbackPanel({
               return (
                 <article
                   key={item.id}
-                  className={`rounded-xl bg-[#201E1B] border p-4 space-y-2.5 transition-colors ${
-                    item.status === "new" ? "border-[#F5B731]/40" : "border-[#34322D]"
+                  className={`rounded-xl bg-[#092019] border p-4 space-y-2.5 transition-colors ${
+                    item.status === "new" ? "border-[#F9B233]/40" : "border-[#2C6152]"
                   }`}
                 >
                   {/* Top metadata row */}
@@ -467,34 +467,34 @@ export function AdminFeedbackPanel({
                     <div className="flex items-center gap-2 flex-wrap min-w-0">
                       <span className="font-bold text-sm text-white">{item.playerName}</span>
                       {item.isRegistered ? (
-                        <span className="px-1.5 py-0.5 rounded bg-[#81B64C]/20 text-[#9AE05E] text-[10px] font-bold">
+                        <span className="px-1.5 py-0.5 rounded bg-[#35B57C]/20 text-[#7BE0AE] text-[11px] font-bold">
                           Account
                         </span>
                       ) : (
-                        <span className="px-1.5 py-0.5 rounded bg-[#383531] text-[#BABABA] text-[10px] font-semibold">
+                        <span className="px-1.5 py-0.5 rounded bg-[#1B4A3F] text-[#E3E9D8] text-[11px] font-semibold">
                           Guest
                         </span>
                       )}
                       {item.zillaName && (
-                        <span className="text-xs font-semibold text-[#F5B731]">{item.zillaName}</span>
+                        <span className="text-xs font-semibold text-[#F9B233]">{item.zillaName}</span>
                       )}
-                      <span className="text-[11px] font-mono text-[#9B9892]">
+                      <span className="text-xs font-mono text-[#A9C2B4]">
                         {item.matchesPlayed} match{item.matchesPlayed === 1 ? "" : "es"}
                       </span>
                     </div>
 
                     <div className="flex items-center gap-1.5 flex-wrap shrink-0">
                       <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold ${cat.badgeCls}`}
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-bold ${cat.badgeCls}`}
                       >
                         <CatIcon className="w-3 h-3" />
                         {cat.label}
                       </span>
-                      <span className="px-2 py-0.5 rounded-full bg-[#2B2926] border border-[#3F3D38] text-[10px] font-semibold text-[#BABABA]">
+                      <span className="px-2 py-0.5 rounded-full bg-[#2B2926] border border-[#2C6152] text-[11px] font-semibold text-[#E3E9D8]">
                         {item.source === "auto_prompt" ? "After 1st Match" : "Corner Button"}
                       </span>
                       <span
-                        className={`px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase tracking-wider ${st.badgeCls}`}
+                        className={`px-2 py-0.5 rounded-full border text-[11px] font-bold ${st.badgeCls}`}
                       >
                         {st.label}
                       </span>
@@ -509,26 +509,26 @@ export function AdminFeedbackPanel({
                           key={s}
                           className={`w-3.5 h-3.5 ${
                             s <= item.rating!
-                              ? "text-[#F5B731] fill-[#F5B731]"
+                              ? "text-[#F9B233] fill-[#F9B233]"
                               : "text-[#4A4741]"
                           }`}
                         />
                       ))}
-                      <span className="ml-1.5 font-mono text-[11px] font-bold text-[#F5B731]">
+                      <span className="ml-1.5 font-mono text-xs font-bold text-[#F9B233]">
                         {item.rating}/5
                       </span>
                     </div>
                   )}
 
                   {/* Message Body */}
-                  <p className="font-bangla text-sm text-[#F1F0EC] leading-relaxed whitespace-pre-wrap break-words bg-[#181614] border border-[#2F2D29] rounded-lg px-3.5 py-2.5">
+                  <p className="font-bangla text-sm text-[#F1F0EC] leading-relaxed whitespace-pre-wrap break-words bg-[#0C2A24] border border-[#2F2D29] rounded-lg px-3.5 py-2.5">
                     {item.message}
                   </p>
 
                   {/* Admin reply shown to player when resolved */}
                   {item.status === "resolved" && item.adminNote && (
-                    <div className="rounded-lg bg-[#16271C] border border-[#81B64C]/35 px-3.5 py-2 text-xs text-[#D9F99D] space-y-0.5">
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#9AE05E]">
+                    <div className="rounded-lg bg-[#16271C] border border-[#35B57C]/35 px-3.5 py-2 text-xs text-[#D9F99D] space-y-0.5">
+                      <div className="text-[11px] font-bold text-[#7BE0AE]">
                         Your note to player
                       </div>
                       <p className="font-bangla whitespace-pre-wrap break-words text-[#ECFCCB]">
@@ -539,10 +539,10 @@ export function AdminFeedbackPanel({
 
                   {/* Inline Resolve & Notify panel */}
                   {resolvingId === item.id && (
-                    <div className="rounded-lg bg-[#1A241D] border border-[#81B64C]/45 p-3 space-y-2.5">
+                    <div className="rounded-lg bg-[#1A241D] border border-[#35B57C]/45 p-3 space-y-2.5">
                       <label
                         htmlFor={`resolve-note-${item.id}`}
-                        className="block text-[11px] font-bold text-[#B8E16F]"
+                        className="block text-xs font-bold text-[#B8E16F]"
                       >
                         Notify player on next visit (optional message)
                       </label>
@@ -563,7 +563,7 @@ export function AdminFeedbackPanel({
                           }
                         }}
                         placeholder='Optional reply shown to the player (e.g. "Fixed! Added ±100 ELO matchmaking")'
-                        className="font-bangla w-full px-3 py-2 rounded-lg bg-[#111512] border border-[#3E4F42] text-xs text-white placeholder:text-[#7E8C80] focus:outline-none focus:border-[#81B64C]"
+                        className="font-bangla w-full px-3 py-2 rounded-lg bg-[#111512] border border-[#3E4F42] text-xs text-white placeholder:text-[#7E8C80] focus:outline-none focus:border-[#35B57C]"
                       />
                       <div className="flex items-center justify-end gap-2">
                         <button
@@ -572,7 +572,7 @@ export function AdminFeedbackPanel({
                             setResolvingId(null);
                             setResolveNote("");
                           }}
-                          className="px-2.5 py-1.5 rounded-md bg-[#262421] hover:bg-[#35322E] border border-[#3F3D38] text-[11px] font-semibold text-[#BABABA] cursor-pointer"
+                          className="px-2.5 py-1.5 rounded-md bg-[#123A31] hover:bg-[#35322E] border border-[#2C6152] text-xs font-semibold text-[#E3E9D8] cursor-pointer"
                         >
                           Cancel
                         </button>
@@ -582,7 +582,7 @@ export function AdminFeedbackPanel({
                           onClick={() =>
                             void handleUpdateStatus(item.id, "resolved", resolveNote.trim() || null)
                           }
-                          className="px-3 py-1.5 rounded-md bg-[#81B64C] hover:bg-[#93C95D] disabled:opacity-50 text-[11px] font-extrabold text-[#111A09] inline-flex items-center gap-1.5 cursor-pointer"
+                          className="px-3 py-1.5 rounded-md bg-[#35B57C] hover:bg-[#93C95D] disabled:opacity-50 text-xs font-extrabold text-[#111A09] inline-flex items-center gap-1.5 cursor-pointer"
                         >
                           {isBusy ? (
                             <Loader2 className="w-3 h-3 animate-spin" />
@@ -597,7 +597,7 @@ export function AdminFeedbackPanel({
 
                   {/* Footer Actions */}
                   <div className="flex items-center justify-between gap-2 flex-wrap pt-0.5">
-                    <div className="flex items-center gap-2 flex-wrap text-[11px] font-mono text-[#9B9892]">
+                    <div className="flex items-center gap-2 flex-wrap text-xs font-mono text-[#A9C2B4]">
                       <span>
                         {timeAgo(item.createdAt)} · {formatBstTimestamp(item.createdAt)} BST
                         {item.pageContext && (
@@ -606,15 +606,15 @@ export function AdminFeedbackPanel({
                       </span>
                       {item.status === "resolved" && (
                         item.userNotifiedAt ? (
-                          <span className="px-2 py-0.5 rounded-full bg-[#81B64C]/18 border border-[#81B64C]/40 text-[#9AE05E] font-sans text-[10px] font-bold">
+                          <span className="px-2 py-0.5 rounded-full bg-[#35B57C]/18 border border-[#35B57C]/40 text-[#7BE0AE] font-sans text-[11px] font-bold">
                             Player saw it · {timeAgo(item.userNotifiedAt)}
                           </span>
                         ) : item.playerId ? (
-                          <span className="px-2 py-0.5 rounded-full bg-[#F5B731]/16 border border-[#F5B731]/35 text-[#FDE68A] font-sans text-[10px] font-bold">
+                          <span className="px-2 py-0.5 rounded-full bg-[#F9B233]/16 border border-[#F9B233]/35 text-[#FDE68A] font-sans text-[11px] font-bold">
                             Will notify on next visit
                           </span>
                         ) : (
-                          <span className="px-2 py-0.5 rounded-full bg-[#383531] border border-[#4A4741] text-[#9B9892] font-sans text-[10px] font-semibold">
+                          <span className="px-2 py-0.5 rounded-full bg-[#1B4A3F] border border-[#4A4741] text-[#A9C2B4] font-sans text-[11px] font-semibold">
                             No player ID
                           </span>
                         )
@@ -627,9 +627,9 @@ export function AdminFeedbackPanel({
                           type="button"
                           disabled={isBusy}
                           onClick={() => handleUpdateStatus(item.id, "read")}
-                          className="px-2.5 py-1 rounded-md bg-[#2B2926] hover:bg-[#3A3833] border border-[#45423C] text-[11px] font-bold text-[#E5E3DE] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          className="px-2.5 py-1 rounded-md bg-[#2B2926] hover:bg-[#2C6152] border border-[#45423C] text-xs font-bold text-[#E3E9D8] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                         >
-                          <Eye className="w-3 h-3 text-[#BABABA]" /> Mark Read
+                          <Eye className="w-3 h-3 text-[#E3E9D8]" /> Mark Read
                         </button>
                       )}
                       {item.status !== "resolved" ? (
@@ -645,7 +645,7 @@ export function AdminFeedbackPanel({
                               setResolveNote(item.adminNote || "");
                             }
                           }}
-                          className="px-2.5 py-1 rounded-md bg-[#81B64C]/18 hover:bg-[#81B64C]/28 border border-[#81B64C]/40 text-[11px] font-bold text-[#B8E16F] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          className="px-2.5 py-1 rounded-md bg-[#35B57C]/18 hover:bg-[#35B57C]/28 border border-[#35B57C]/40 text-xs font-bold text-[#B8E16F] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                         >
                           <CheckCircle2 className="w-3 h-3" /> Resolve
                         </button>
@@ -654,7 +654,7 @@ export function AdminFeedbackPanel({
                           type="button"
                           disabled={isBusy}
                           onClick={() => handleUpdateStatus(item.id, "new")}
-                          className="px-2.5 py-1 rounded-md bg-[#2B2926] hover:bg-[#3A3833] border border-[#45423C] text-[11px] font-bold text-[#BABABA] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          className="px-2.5 py-1 rounded-md bg-[#2B2926] hover:bg-[#2C6152] border border-[#45423C] text-xs font-bold text-[#E3E9D8] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                         >
                           <RotateCcw className="w-3 h-3" /> Reopen
                         </button>
@@ -663,7 +663,7 @@ export function AdminFeedbackPanel({
                         type="button"
                         disabled={isBusy}
                         onClick={() => handleDelete(item.id)}
-                        className={`px-2.5 py-1 rounded-md border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 transition-colors ${
+                        className={`px-2.5 py-1 rounded-md border text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 transition-colors ${
                           isDeleting
                             ? "bg-[#C92A2A] border-[#E03131] text-white"
                             : "bg-[#4A2020]/60 hover:bg-[#612929] border-[#723333] text-[#FFD0D0]"

@@ -148,10 +148,10 @@ export function TopPlayersLeaderboard({
 
   if (!loading && !serverDbConnected && !error) {
     return (
-      <div className="rounded-xl border border-white/[0.08] bg-[#131518] px-4 py-8 text-center flex flex-col items-center gap-2">
-        <Users className="w-6 h-6 text-[#6B7280]" />
+      <div className="rounded-xl border border-white/[0.08] bg-[#092019] px-4 py-8 text-center flex flex-col items-center gap-2">
+        <Users className="w-6 h-6 text-[#8DAA9B]" />
         <p className="text-sm font-semibold text-white">Live rankings unavailable offline</p>
-        <p className="text-xs text-[#9096A2] max-w-xs">
+        <p className="text-xs text-[#A9C2B4] max-w-xs">
           Top 50 player standings require the live Dabaru server database. Your 64-Zilla standings remain available.
         </p>
       </div>
@@ -161,13 +161,13 @@ export function TopPlayersLeaderboard({
   return (
     <div className="flex flex-col gap-2.5">
       {/* 1. Context Strip */}
-      <div className="flex items-center justify-between gap-2 px-0.5 text-[11px] text-[#9096A2]">
+      <div className="flex items-center justify-between gap-2 px-0.5 text-xs text-[#A9C2B4]">
         <p className="min-w-0 truncate">
           Top defenders fighting for their districts · Min. {minGames} matches · Ranked by ELO
         </p>
         <div className="flex items-center gap-1.5 shrink-0">
           {!loading && (
-            <span className="font-mono text-[10.5px] text-[#9096A2] tabular-nums">
+            <span className="font-mono text-[11px] text-[#A9C2B4] tabular-nums">
               {totalQualified} ranked
             </span>
           )}
@@ -177,9 +177,9 @@ export function TopPlayersLeaderboard({
             disabled={loading || refreshing}
             aria-label="Refresh top players"
             title="Refresh rankings"
-            className="p-1 rounded-md text-[#9096A2] hover:text-white hover:bg-white/[0.06] disabled:opacity-50 transition-colors cursor-pointer"
+            className="p-1 rounded-md text-[#A9C2B4] hover:text-white hover:bg-white/[0.06] disabled:opacity-50 transition-colors cursor-pointer"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin text-[#4ADE80]" : ""}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin text-[#7BE0AE]" : ""}`} />
           </button>
         </div>
       </div>
@@ -193,9 +193,9 @@ export function TopPlayersLeaderboard({
             const isSecond = p.rank === 2;
             const accent = isFirst
               ? {
-                  border: "border-[#F5B731]/35",
-                  bg: "bg-[#F5B731]/[0.07]",
-                  medal: "text-[#F5B731]",
+                  border: "border-[#F9B233]/35",
+                  bg: "bg-[#F9B233]/[0.07]",
+                  medal: "text-[#F9B233]",
                 }
               : isSecond
                 ? {
@@ -214,23 +214,23 @@ export function TopPlayersLeaderboard({
                 className={`rounded-xl border ${accent.border} ${accent.bg} px-2.5 ${compact ? "py-2" : "py-2.5"} flex flex-col gap-1 min-w-0`}
               >
                 <div className="flex items-center justify-between gap-1">
-                  <span className={`inline-flex items-center gap-0.5 font-mono text-[11px] font-bold ${accent.medal}`}>
+                  <span className={`inline-flex items-center gap-0.5 font-mono text-xs font-bold ${accent.medal}`}>
                     <Trophy className="w-3 h-3 shrink-0" />#{p.rank}
                   </span>
                   {p.winStreak >= 3 && (
-                    <span className="inline-flex items-center text-[10px] font-bold text-[#F5B731] tabular-nums">
-                      <Flame className="w-2.5 h-2.5 fill-[#F5B731]" />
+                    <span className="inline-flex items-center text-[11px] font-bold text-[#F9B233] tabular-nums">
+                      <Flame className="w-2.5 h-2.5 fill-[#F9B233]" />
                       {p.winStreak}
                     </span>
                   )}
                 </div>
                 <div className="flex items-center gap-1 min-w-0">
-                  <span className={`text-xs font-bold truncate ${p.isCurrentPlayer ? "text-[#F5B731]" : "text-white"}`}>
+                  <span className={`text-xs font-bold truncate ${p.isCurrentPlayer ? "text-[#F9B233]" : "text-white"}`}>
                     {p.nickname}
                   </span>
                   {p.isRegistered && (
                     <UserCheck
-                      className="w-3 h-3 text-[#4ADE80] shrink-0"
+                      className="w-3 h-3 text-[#7BE0AE] shrink-0"
                       aria-label="Registered account"
                     />
                   )}
@@ -239,12 +239,12 @@ export function TopPlayersLeaderboard({
                   <button
                     type="button"
                     onClick={() => toggleZillaFilter(p.zillaId)}
-                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#131518]/80 hover:bg-[#131518] border border-white/[0.08] text-[10px] font-semibold text-[#D1D5DB] truncate max-w-[68%] cursor-pointer transition-colors"
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#092019]/80 hover:bg-[#092019] border border-white/[0.08] text-[11px] font-semibold text-[#E3E9D8] truncate max-w-[68%] cursor-pointer transition-colors"
                     title={`Filter by ${z.name}`}
                   >
                     <span className="truncate">{z.name}</span>
                   </button>
-                  <span className="font-mono text-[11px] font-bold text-[#4ADE80] tabular-nums shrink-0">
+                  <span className="font-mono text-xs font-bold text-[#7BE0AE] tabular-nums shrink-0">
                     {p.personalElo}
                   </span>
                 </div>
@@ -257,14 +257,14 @@ export function TopPlayersLeaderboard({
       {/* 3. Search + My Zilla Filter + Jump to Me */}
       <div className="flex items-center gap-1.5 sm:gap-2">
         <div className="relative flex-1 min-w-0">
-          <Search className="w-3.5 h-3.5 text-[#9096A2] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-3.5 h-3.5 text-[#A9C2B4] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search player or Zilla..."
             aria-label="Search top 50 players or districts"
-            className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#131518] border border-white/[0.08] text-xs text-white placeholder:text-[#6B7280] focus:outline-none focus:border-[#22C55E]"
+            className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#092019] border border-white/[0.08] text-xs text-white placeholder:text-[#8DAA9B] focus:outline-none focus:border-[#35B57C]"
           />
         </div>
 
@@ -272,10 +272,10 @@ export function TopPlayersLeaderboard({
           type="button"
           onClick={() => toggleZillaFilter(profile.zillaId)}
           aria-pressed={isFilteringMyZilla}
-          className={`shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer max-w-[120px] ${
+          className={`shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer max-w-[120px] ${
             isFilteringMyZilla
-              ? "bg-[#22C55E]/18 border-[#22C55E]/50 text-[#4ADE80]"
-              : "bg-[#22252B] border-white/[0.08] text-[#D1D5DB] hover:text-white hover:border-white/[0.16]"
+              ? "bg-[#35B57C]/18 border-[#35B57C]/50 text-[#7BE0AE]"
+              : "bg-[#1B4A3F] border-white/[0.08] text-[#E3E9D8] hover:text-white hover:border-white/[0.16]"
           }`}
           title={`Show only ${homeZilla.name} players in Top 50`}
         >
@@ -287,7 +287,7 @@ export function TopPlayersLeaderboard({
           <button
             type="button"
             onClick={jumpToMe}
-            className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F5B731]/14 hover:bg-[#F5B731]/22 text-[#F5B731] border border-[#F5B731]/30 text-[11px] font-bold font-mono transition-colors cursor-pointer tabular-nums"
+            className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F9B233]/14 hover:bg-[#F9B233]/22 text-[#F9B233] border border-[#F9B233]/30 text-xs font-bold font-mono transition-colors cursor-pointer tabular-nums"
             title="Jump to your rank"
           >
             #{myStanding.rank}
@@ -297,15 +297,15 @@ export function TopPlayersLeaderboard({
 
       {/* Removable active district filter pill (when filtering a rival district) */}
       {activeFilterZilla && !isFilteringMyZilla && (
-        <div className="flex items-center gap-1.5 text-[11px]">
-          <span className="text-[#9096A2]">Filtering district:</span>
+        <div className="flex items-center gap-1.5 text-xs">
+          <span className="text-[#A9C2B4]">Filtering district:</span>
           <button
             type="button"
             onClick={() => setZillaFilter(null)}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#22C55E]/15 border border-[#22C55E]/40 text-[#4ADE80] font-semibold cursor-pointer hover:bg-[#22C55E]/22 transition-colors"
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#35B57C]/15 border border-[#35B57C]/40 text-[#7BE0AE] font-semibold cursor-pointer hover:bg-[#35B57C]/22 transition-colors"
           >
             <span>{activeFilterZilla.name}</span>
-            <span className="font-bangla text-[10px] opacity-80">{activeFilterZilla.bnName}</span>
+            <span className="font-bangla text-[11px] opacity-80">{activeFilterZilla.bnName}</span>
             <X className="w-3 h-3" />
           </button>
         </div>
@@ -316,10 +316,10 @@ export function TopPlayersLeaderboard({
         tabIndex={0}
         role="region"
         aria-label="Top 50 players leaderboard"
-        className={`rounded-xl border border-white/[0.08] bg-[#131518] overflow-y-auto dabaru-scroll focus:outline-none focus-visible:ring-1 focus-visible:ring-[#22C55E]/60 ${maxHeightClass}`}
+        className={`rounded-xl border border-white/[0.08] bg-[#092019] overflow-y-auto dabaru-scroll focus:outline-none focus-visible:ring-1 focus-visible:ring-[#35B57C]/60 ${maxHeightClass}`}
       >
         <table className="w-full text-left border-collapse text-xs">
-          <thead className="sticky top-0 z-10 bg-[#191B1F] border-b border-white/[0.08] text-[10px] uppercase tracking-wider text-[#9096A2]">
+          <thead className="sticky top-0 z-10 bg-[#123A31] border-b border-white/[0.08] text-[11px] text-[#A9C2B4]">
             <tr>
               <th scope="col" className="py-2 pl-2.5 pr-1 font-semibold w-12">Rank</th>
               <th scope="col" className="py-2 px-1.5 font-semibold">Player</th>
@@ -360,7 +360,7 @@ export function TopPlayersLeaderboard({
                   <button
                     type="button"
                     onClick={() => void fetchPlayers()}
-                    className="px-3 py-1.5 rounded-lg bg-[#22252B] hover:bg-[#2A2E36] border border-white/[0.08] text-xs font-semibold text-white cursor-pointer transition-colors"
+                    className="px-3 py-1.5 rounded-lg bg-[#1B4A3F] hover:bg-[#235749] border border-white/[0.08] text-xs font-semibold text-white cursor-pointer transition-colors"
                   >
                     Try Again
                   </button>
@@ -368,7 +368,7 @@ export function TopPlayersLeaderboard({
               </tr>
             ) : filtered.length === 0 ? (
               <tr>
-                <td colSpan={6} className="py-8 px-4 text-center text-[#9096A2]">
+                <td colSpan={6} className="py-8 px-4 text-center text-[#A9C2B4]">
                   {players.length === 0 ? (
                     <span>
                       No players have completed {minGames} matches yet. Be the first to claim #1 for{" "}
@@ -398,7 +398,7 @@ export function TopPlayersLeaderboard({
                     ref={isMe ? myRowRef : null}
                     className={`border-b border-white/[0.05] last:border-b-0 transition-colors ${
                       isMe
-                        ? "bg-[#F5B731]/10 hover:bg-[#F5B731]/16"
+                        ? "bg-[#F9B233]/10 hover:bg-[#F9B233]/16"
                         : "hover:bg-white/[0.03]"
                     }`}
                   >
@@ -406,12 +406,12 @@ export function TopPlayersLeaderboard({
                       <span
                         className={`font-mono font-bold inline-flex items-center gap-0.5 tabular-nums ${
                           p.rank === 1
-                            ? "text-[#F5B731]"
+                            ? "text-[#F9B233]"
                             : p.rank === 2
                               ? "text-[#D4D4D8]"
                               : p.rank === 3
                                 ? "text-[#CD7F32]"
-                                : "text-[#9096A2]"
+                                : "text-[#A9C2B4]"
                         }`}
                       >
                         {p.rank <= 3 && <Trophy className="w-3 h-3 shrink-0" />}
@@ -424,27 +424,27 @@ export function TopPlayersLeaderboard({
                         <div className="flex items-center gap-1 min-w-0">
                           <span
                             className={`font-semibold truncate max-w-[140px] sm:max-w-[170px] ${
-                              isMe ? "text-[#F5B731]" : "text-white"
+                              isMe ? "text-[#F9B233]" : "text-white"
                             }`}
                           >
                             {p.nickname}
                           </span>
                           {isMe && (
-                            <span className="shrink-0 px-1 py-px rounded bg-[#F5B731]/20 text-[#F5B731] text-[9px] font-bold uppercase tracking-wide leading-tight">
+                            <span className="shrink-0 px-1 py-px rounded bg-[#F9B233]/20 text-[#F9B233] text-[11px] font-bold leading-tight">
                               You
                             </span>
                           )}
                           {p.isRegistered && (
                             <span title="Registered account" className="shrink-0 inline-flex">
-                              <UserCheck className="w-3 h-3 text-[#4ADE80]" aria-label="Registered account" />
+                              <UserCheck className="w-3 h-3 text-[#7BE0AE]" aria-label="Registered account" />
                             </span>
                           )}
                           {p.winStreak >= 3 && (
                             <span
                               title={`${p.winStreak}-win streak`}
-                              className="shrink-0 inline-flex items-center text-[10px] font-bold text-[#F5B731] tabular-nums"
+                              className="shrink-0 inline-flex items-center text-[11px] font-bold text-[#F9B233] tabular-nums"
                             >
-                              <Flame className="w-2.5 h-2.5 fill-[#F5B731]" />
+                              <Flame className="w-2.5 h-2.5 fill-[#F9B233]" />
                               {p.winStreak}
                             </span>
                           )}
@@ -453,11 +453,11 @@ export function TopPlayersLeaderboard({
                         <button
                           type="button"
                           onClick={() => toggleZillaFilter(p.zillaId)}
-                          className={`sm:hidden self-start inline-flex items-center gap-1 text-[10px] font-medium cursor-pointer transition-colors ${
-                            isSameZilla ? "text-[#F5D07A]" : "text-[#9096A2] hover:text-white"
+                          className={`sm:hidden self-start inline-flex items-center gap-1 text-[11px] font-medium cursor-pointer transition-colors ${
+                            isSameZilla ? "text-[#F5D07A]" : "text-[#A9C2B4] hover:text-white"
                           }`}
                         >
-                          {isSameZilla && <span className="w-1.5 h-1.5 rounded-full bg-[#F5B731]" />}
+                          {isSameZilla && <span className="w-1.5 h-1.5 rounded-full bg-[#F9B233]" />}
                           <span>{z.name}</span>
                         </button>
                       </div>
@@ -467,37 +467,37 @@ export function TopPlayersLeaderboard({
                       <button
                         type="button"
                         onClick={() => toggleZillaFilter(p.zillaId)}
-                        className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[11px] font-medium transition-colors cursor-pointer max-w-[175px] ${
+                        className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-xs font-medium transition-colors cursor-pointer max-w-[175px] ${
                           zillaFilter === p.zillaId
-                            ? "bg-[#22C55E]/15 border-[#22C55E]/40 text-[#4ADE80]"
+                            ? "bg-[#35B57C]/15 border-[#35B57C]/40 text-[#7BE0AE]"
                             : isSameZilla
-                              ? "bg-[#F5B731]/10 border-[#F5B731]/25 text-[#F5D07A] hover:bg-[#F5B731]/16"
-                              : "bg-[#1C1F25] border-white/[0.06] text-[#D1D5DB] hover:border-white/[0.16] hover:text-white"
+                              ? "bg-[#F9B233]/10 border-[#F9B233]/25 text-[#F5D07A] hover:bg-[#F9B233]/16"
+                              : "bg-[#1C1F25] border-white/[0.06] text-[#E3E9D8] hover:border-white/[0.16] hover:text-white"
                         }`}
                         title={`Filter Top 50 by ${z.name}`}
                       >
                         {isSameZilla && (
                           <span
-                            className="w-1.5 h-1.5 rounded-full bg-[#F5B731] shrink-0"
+                            className="w-1.5 h-1.5 rounded-full bg-[#F9B233] shrink-0"
                             aria-hidden="true"
                           />
                         )}
                         <span className="truncate">{z.name}</span>
-                        <span className="font-bangla text-[10px] text-[#9096A2] shrink-0">
+                        <span className="font-bangla text-[11px] text-[#A9C2B4] shrink-0">
                           {z.bnName}
                         </span>
                       </button>
                     </td>
 
-                    <td className="py-2 px-1.5 text-right font-mono font-bold text-[#4ADE80] tabular-nums">
+                    <td className="py-2 px-1.5 text-right font-mono font-bold text-[#7BE0AE] tabular-nums">
                       {p.personalElo}
                     </td>
 
-                    <td className="py-2 px-1.5 text-right font-mono text-[#9096A2] tabular-nums hidden md:table-cell whitespace-nowrap">
+                    <td className="py-2 px-1.5 text-right font-mono text-[#A9C2B4] tabular-nums hidden md:table-cell whitespace-nowrap">
                       {formatRecord(p.wins, p.losses, p.draws)}
                     </td>
 
-                    <td className="py-2 pr-2.5 pl-1 text-right font-mono text-[#9096A2] tabular-nums">
+                    <td className="py-2 pr-2.5 pl-1 text-right font-mono text-[#A9C2B4] tabular-nums">
                       {p.totalGames > 0 ? `${p.winRate.toFixed(0)}%` : "—"}
                     </td>
                   </tr>
@@ -510,49 +510,49 @@ export function TopPlayersLeaderboard({
 
       {/* 5. Pinned "Your Standing" Footer Card */}
       {!loading && serverDbConnected && !error && (
-        <div className="rounded-xl border border-white/[0.08] bg-[#131518] px-3 py-2.5 text-xs">
+        <div className="rounded-xl border border-white/[0.08] bg-[#092019] px-3 py-2.5 text-xs">
           {myStanding?.qualified && myStanding.rank && myStanding.rank <= 50 ? (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <span className="font-mono font-bold text-[#F5B731] shrink-0">
+                <span className="font-mono font-bold text-[#F9B233] shrink-0">
                   #{myStanding.rank}
                 </span>
-                <span className="text-[#D1D5DB] truncate">
+                <span className="text-[#E3E9D8] truncate">
                   You are <span className="font-bold text-white">#{myStanding.rank}</span> of{" "}
                   <span className="font-mono text-white">{totalQualified}</span> qualified players ·
                   Fighting for <span className="font-semibold text-[#F5D07A]">{homeZilla.name}</span>
                 </span>
               </div>
-              <span className="font-mono font-bold text-[#4ADE80] tabular-nums shrink-0">
+              <span className="font-mono font-bold text-[#7BE0AE] tabular-nums shrink-0">
                 {myStanding.personalElo} ELO
               </span>
             </div>
           ) : myStanding?.qualified && myStanding.rank && myStanding.rank > 50 ? (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <span className="font-mono font-bold text-[#F5B731] shrink-0">
+                <span className="font-mono font-bold text-[#F9B233] shrink-0">
                   #{myStanding.rank}
                 </span>
                 <span className="font-semibold text-white truncate">{myStanding.nickname}</span>
-                <span className="text-[11px] text-[#9096A2] truncate">{homeZilla.name}</span>
-                <span className="font-mono text-[11px] text-[#9096A2] hidden sm:inline tabular-nums">
+                <span className="text-xs text-[#A9C2B4] truncate">{homeZilla.name}</span>
+                <span className="font-mono text-xs text-[#A9C2B4] hidden sm:inline tabular-nums">
                   {formatRecord(myStanding.wins, myStanding.losses, myStanding.draws)} ·{" "}
                   {myStanding.winRate.toFixed(0)}%
                 </span>
               </div>
               <div className="flex items-center gap-2 shrink-0">
-                <span className="font-mono font-bold text-[#4ADE80] tabular-nums">
+                <span className="font-mono font-bold text-[#7BE0AE] tabular-nums">
                   {myStanding.personalElo}
                 </span>
                 {myStanding.eloToTop50 !== null && myStanding.eloToTop50 > 0 && (
-                  <span className="px-2 py-0.5 rounded-full bg-[#F5B731]/12 border border-[#F5B731]/25 text-[#F5D07A] font-mono text-[10px] font-bold tabular-nums">
+                  <span className="px-2 py-0.5 rounded-full bg-[#F9B233]/12 border border-[#F9B233]/25 text-[#F5D07A] font-mono text-[11px] font-bold tabular-nums">
                     +{myStanding.eloToTop50} ELO to Top 50
                   </span>
                 )}
               </div>
             </div>
           ) : (
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[#9096A2]">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[#A9C2B4]">
               {(() => {
                 const remaining = myStanding ? myStanding.gamesRemaining : localGamesRemaining;
                 if (remaining === 0) {
@@ -565,7 +565,7 @@ export function TopPlayersLeaderboard({
                   </span>
                 );
               })()}
-              <span className="font-mono text-[#D1D5DB] tabular-nums">
+              <span className="font-mono text-[#E3E9D8] tabular-nums">
                 Your ELO: {myStanding ? myStanding.personalElo : profile.personalElo}
               </span>
             </div>

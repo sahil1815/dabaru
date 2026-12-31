@@ -440,13 +440,13 @@ export const FeedbackWidget = React.memo(function FeedbackWidget({
             <button
               type="button"
               onClick={() => setShowDiscoveryHint(false)}
-              className="relative px-3 py-1.5 rounded-xl bg-[#191B1F] border border-[#22C55E]/45 shadow-[0_10px_28px_rgba(0,0,0,0.65)] text-[11px] font-semibold text-white flex items-center gap-1.5 cursor-pointer move-chip-enter"
+              className="relative px-3 py-1.5 rounded-xl bg-[#123A31] border border-[#35B57C]/45 shadow-[0_10px_28px_rgba(0,0,0,0.65)] text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer move-chip-enter"
             >
-              <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E] shrink-0" />
+              <span className="w-1.5 h-1.5 rounded-full bg-[#35B57C] shrink-0" />
               <span>Feedback is always here</span>
               <span
                 aria-hidden="true"
-                className="absolute -bottom-[5px] right-6 w-2.5 h-2.5 bg-[#191B1F] border-r border-b border-[#22C55E]/45 rotate-45"
+                className="absolute -bottom-[5px] right-6 w-2.5 h-2.5 bg-[#123A31] border-r border-b border-[#35B57C]/45 rotate-45"
               />
             </button>
           )}
@@ -455,7 +455,7 @@ export const FeedbackWidget = React.memo(function FeedbackWidget({
             {dockPulse && (
               <span
                 aria-hidden="true"
-                className="feedback-dock-ripple pointer-events-none absolute inset-0 rounded-full border-2 border-[#22C55E]"
+                className="feedback-dock-ripple pointer-events-none absolute inset-0 rounded-full border-2 border-[#35B57C]"
               />
             )}
             <button
@@ -466,11 +466,11 @@ export const FeedbackWidget = React.memo(function FeedbackWidget({
                 onOpenManual();
               }}
               aria-label="Send feedback"
-              className={`group relative flex items-center gap-1.5 px-3.5 py-2.5 rounded-full bg-[#191B1F]/95 backdrop-blur-md border border-white/[0.12] hover:border-[#22C55E]/55 text-xs font-semibold text-[#F5F6F8] shadow-[0_10px_28px_rgba(0,0,0,0.55)] hover:shadow-[0_12px_32px_rgba(34,197,94,0.18)] transition-colors cursor-pointer ${
-                dockPulse ? "feedback-dock-catch border-[#22C55E]/70" : ""
+              className={`group relative flex items-center gap-1.5 px-3.5 py-2.5 rounded-full bg-[#123A31]/95 border border-white/[0.12] hover:border-[#35B57C]/55 text-xs font-semibold text-[#FBF3DF] shadow-[0_10px_28px_rgba(0,0,0,0.55)] hover:shadow-[0_12px_32px_rgba(34,197,94,0.18)] transition-colors cursor-pointer ${
+                dockPulse ? "feedback-dock-catch border-[#35B57C]/70" : ""
               }`}
             >
-              <MessageSquareHeart className="w-4 h-4 text-[#4ADE80] shrink-0 transition-transform duration-150 group-hover:scale-110" />
+              <MessageSquareHeart className="w-4 h-4 text-[#7BE0AE] shrink-0 transition-transform duration-150 group-hover:scale-110" />
               <span>Feedback</span>
             </button>
           </div>
@@ -497,7 +497,7 @@ export const FeedbackWidget = React.memo(function FeedbackWidget({
           {/* Subtle top-left ambient emerald glow */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -top-12 -left-12 w-56 h-56 rounded-full bg-[#22C55E]/[0.12] blur-3xl"
+            className="pointer-events-none absolute -top-12 -left-12 w-56 h-56 rounded-full bg-[#35B57C]/[0.12] blur-3xl"
           />
 
           {submitted ? (
@@ -510,7 +510,7 @@ export const FeedbackWidget = React.memo(function FeedbackWidget({
                 <h2 id="feedback-dialog-title" className="font-display text-xl font-bold text-white tracking-tight">
                   Thank you! <span className="font-bangla text-[#6EE7A8] font-semibold">ধন্যবাদ!</span>
                 </h2>
-                <p className="text-xs text-[#94A0AD] leading-relaxed max-w-[320px] mx-auto">
+                <p className="text-xs text-[#A9C2B4] leading-relaxed max-w-[320px] mx-auto">
                   Your feedback helps make Dabaru better for all 64 Zillas. You can always reach us anytime from the Feedback button.
                 </p>
               </div>
@@ -540,7 +540,7 @@ export const FeedbackWidget = React.memo(function FeedbackWidget({
                     >
                       Share your feedback
                     </h2>
-                    <p className="text-xs text-[#94A0AD] mt-0.5 leading-snug">
+                    <p className="text-xs text-[#A9C2B4] mt-0.5 leading-snug">
                       Tell us how to sharpen your match experience
                     </p>
                   </div>
@@ -550,7 +550,7 @@ export const FeedbackWidget = React.memo(function FeedbackWidget({
                   type="button"
                   onClick={triggerDockClose}
                   aria-label="Close feedback"
-                  className="p-1.5 rounded-lg text-[#94A0AD] hover:text-white hover:bg-white/[0.07] transition-colors cursor-pointer shrink-0"
+                  className="p-1.5 rounded-lg text-[#A9C2B4] hover:text-white hover:bg-white/[0.07] transition-colors cursor-pointer shrink-0"
                 >
                   <X className="w-4.5 h-4.5" />
                 </button>
@@ -611,7 +611,7 @@ export const FeedbackWidget = React.memo(function FeedbackWidget({
                             }`}
                           />
                           <span
-                            className={`text-[10.5px] sm:text-xs leading-none tracking-tight whitespace-nowrap ${
+                            className={`text-[11px] sm:text-xs leading-none tracking-tight whitespace-nowrap ${
                               isSelected ? "font-bold text-white" : "font-medium text-[#C5CFD9]"
                             }`}
                           >
@@ -625,7 +625,7 @@ export const FeedbackWidget = React.memo(function FeedbackWidget({
 
                 {/* Topic Pills */}
                 <div className="space-y-2">
-                  <span className="block text-[11px] font-bold uppercase tracking-[0.08em] text-[#94A0AD]">
+                  <span className="block text-xs font-bold text-[#A9C2B4]">
                     Topic
                   </span>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -638,7 +638,7 @@ export const FeedbackWidget = React.memo(function FeedbackWidget({
                           type="button"
                           aria-pressed={active}
                           onClick={() => setCategory(cat.id)}
-                          className={`px-2 py-2.5 rounded-xl border text-[11.5px] font-semibold flex items-center justify-center gap-1.5 transition-all duration-150 cursor-pointer whitespace-nowrap ${
+                          className={`px-2 py-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all duration-150 cursor-pointer whitespace-nowrap ${
                             active
                               ? "bg-[#163226] border-[#6EE7A8] text-white shadow-[0_0_16px_rgba(74,222,128,0.34),inset_0_0_12px_rgba(74,222,128,0.12)]"
                               : "bg-[#1C2229] border-white/[0.1] text-[#C5CFD9] hover:text-white hover:border-[#5EE89A]/45 hover:bg-[#222A33]"
@@ -646,7 +646,7 @@ export const FeedbackWidget = React.memo(function FeedbackWidget({
                         >
                           <Icon
                             className={`w-3.5 h-3.5 shrink-0 ${
-                              active ? "text-[#6EE7A8]" : "text-[#94A0AD]"
+                              active ? "text-[#6EE7A8]" : "text-[#A9C2B4]"
                             }`}
                           />
                           <span>{cat.label}</span>
@@ -660,7 +660,7 @@ export const FeedbackWidget = React.memo(function FeedbackWidget({
                 <div className="space-y-2">
                   <label
                     htmlFor="feedback-message"
-                    className="block text-[11px] font-bold uppercase tracking-[0.08em] text-[#94A0AD]"
+                    className="block text-xs font-bold text-[#A9C2B4]"
                   >
                     Message
                   </label>
@@ -681,19 +681,19 @@ export const FeedbackWidget = React.memo(function FeedbackWidget({
                       placeholder="Got an idea, spotted a bug, or just want to say hi?"
                       className={`font-bangla w-full min-h-[104px] px-3.5 sm:px-4 py-3 pb-7 rounded-xl bg-[#1C2229] border text-sm text-white placeholder:text-[#7B8794] focus:outline-none focus:ring-2 transition-colors resize-none leading-relaxed ${
                         validationError || submitError
-                          ? "border-[#EF4444]/75 focus:border-[#EF4444] focus:ring-[#EF4444]/20"
-                          : "border-white/[0.11] focus:border-[#6EE7A8]/85 focus:ring-[#4ADE80]/20"
+                          ? "border-[#E8503A]/75 focus:border-[#E8503A] focus:ring-[#E8503A]/20"
+                          : "border-white/[0.11] focus:border-[#6EE7A8]/85 focus:ring-[#7BE0AE]/20"
                       }`}
                     />
                     <span
                       aria-hidden="true"
-                      className="pointer-events-none absolute right-3 bottom-2 font-mono text-[10.5px] text-[#7B8794]"
+                      className="pointer-events-none absolute right-3 bottom-2 font-mono text-[11px] text-[#7B8794]"
                     >
                       {message.length} / {MAX_MESSAGE_LEN}
                     </span>
                   </div>
                   {(validationError || submitError) && (
-                    <p id="feedback-error" role="alert" className="text-[11px] font-medium text-[#FCA5A5]">
+                    <p id="feedback-error" role="alert" className="text-xs font-medium text-[#FCA5A5]">
                       {submitError || validationError}
                     </p>
                   )}
@@ -717,7 +717,7 @@ export const FeedbackWidget = React.memo(function FeedbackWidget({
                       clipPath:
                         "polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px)",
                     }}
-                    className="px-6 py-2.5 bg-gradient-to-r from-[#5EE89A] to-[#7AF0AD] hover:from-[#6EEFA5] hover:to-[#8CF5B9] disabled:opacity-55 text-[#062010] font-display text-xs sm:text-[13px] font-extrabold tracking-wide flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                    className="px-6 py-2.5 bg-gradient-to-r from-[#5EE89A] to-[#7AF0AD] hover:from-[#6EEFA5] hover:to-[#8CF5B9] disabled:opacity-55 text-[#06251C] font-display text-xs sm:text-[13px] font-extrabold tracking-wide flex items-center justify-center gap-2 cursor-pointer transition-colors"
                   >
                     {submitting ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
