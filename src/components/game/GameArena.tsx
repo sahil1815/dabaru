@@ -3361,7 +3361,7 @@ export function GameArena() {
           }`}
         />
         <span className="text-xs font-semibold text-[#FBF3DF] whitespace-nowrap">
-          Wait for a real player
+          Wait for Human
         </span>
         <span
           className={`text-xs truncate ${

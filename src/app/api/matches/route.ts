@@ -445,9 +445,9 @@ async function handlePost(req: NextRequest) {
     const pZilla = dRows.find((d) => d.id === lockedPlayerZillaId) ?? dRows[0];
     // AI opponents NEVER represent any district
     const oZilla = isAI ? null : (dRows.find((d) => d.id === authoritativeOpponentZillaId) ?? dRows[1]);
+    const isSameZillaMatch = !isAI && Boolean(oZilla) && oZilla!.id === pZilla.id;
     // Same-Zilla and unrated games leave the district table untouched
-    const isSameZillaMatch =
-      !isAI && (isUnrated || (Boolean(oZilla) && oZilla!.id === pZilla.id));
+    const skipDistrictUpdate = isSameZillaMatch || isUnrated;
 
     const oldRank = beforeRanks.get(pZilla.id) ?? 1;
     const prevStreak = Number(player.win_streak);
@@ -487,7 +487,7 @@ async function handlePost(req: NextRequest) {
       : Math.max(400, prevPersonalElo + personalDelta);
 
     let zillaDelta =
-      alreadyRecordedForPlayer || isSameZillaMatch
+      alreadyRecordedForPlayer || skipDistrictUpdate
         ? 0
         : calculateZillaEloDelta(
             Number(pZilla.elo),
@@ -500,7 +500,7 @@ async function handlePost(req: NextRequest) {
             }
           );
     let oppZillaDelta =
-      alreadyRecordedForPlayer || isSameZillaMatch
+      alreadyRecordedForPlayer || skipDistrictUpdate
         ? 0
         : oZilla
           ? computeOppZillaDelta(authoritativeOutcome, zillaDelta)
@@ -508,7 +508,7 @@ async function handlePost(req: NextRequest) {
 
     // When Player 2 records after Player 1 already settled the districts, align Player 2's today_zilla_elo
     // with the actual delta applied to Player 2's district during Player 1's write.
-    if (!shouldWriteSharedMatch && !alreadyRecordedForPlayer && !isSameZillaMatch && !isAI && rawRoomId) {
+    if (!shouldWriteSharedMatch && !alreadyRecordedForPlayer && !skipDistrictUpdate && !isAI && rawRoomId) {
       const [firstMatchRows] = await conn.query<RowDataPacket[]>(
         "SELECT outcome, zilla_delta FROM matches WHERE room_id = ? LIMIT 1",
         [rawRoomId]
@@ -562,7 +562,7 @@ async function handlePost(req: NextRequest) {
     let afterRows: DbDistrictRow[] = dRows;
 
     if (shouldWriteSharedMatch) {
-      if (!isSameZillaMatch) {
+      if (!skipDistrictUpdate) {
         // Lock ONLY the 1–2 affected district rows (sorted alphabetically to avoid deadlocks)
         const targetIds =
           !isAI && oZilla && oZilla.id !== pZilla.id
@@ -695,6 +695,10 @@ async function handlePost(req: NextRequest) {
       let tickerType = "match";
       if (isSameZillaMatch) {
         tickerText = `🤝 Friendly ${pZilla.name} duel: ${effectivePlayerName} vs ${opponentName} in ${recordedTc}!`;
+      } else if (isUnrated) {
+        tickerText = oZilla
+          ? `🤝 Friendly duel: ${effectivePlayerName} (${pZilla.name}) vs ${opponentName} (${oZilla.name}) in ${recordedTc}!`
+          : `🤝 Friendly duel: ${effectivePlayerName} (${pZilla.name}) vs ${opponentName} in ${recordedTc}!`;
       } else if (overtakenName) {
         tickerText = `🚨 ${pZilla.name} just passed ${overtakenName} for #${newRank} after ${effectivePlayerName}'s win!`;
         tickerType = "overtake";

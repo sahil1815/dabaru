@@ -24,22 +24,30 @@ export const VALID_GUEST_ID_RE = /^[a-zA-Z0-9_-]{6,64}$/;
 const GUEST_COOKIE_TTL_SEC = 365 * 86400;
 
 let cachedGuestSecret: string | Buffer | null = null;
+let cachedDerivedGuestSecret: Buffer | null | undefined = undefined;
 
-// Without GUEST_SESSION_SECRET, derive a key slowly (scrypt) from the server's own secrets, so a
-// guest cookie can no longer be used to guess ADMIN_PASSWORD offline.
-function getGuestSigningSecret(): string | Buffer {
-  if (cachedGuestSecret) return cachedGuestSecret;
+// Derived slowly (scrypt) from the server's own secrets, so a guest cookie can no longer be used
+// to guess ADMIN_PASSWORD offline when GUEST_SESSION_SECRET is missing.
+function getDerivedGuestSecret(): Buffer | null {
+  if (cachedDerivedGuestSecret !== undefined) return cachedDerivedGuestSecret;
   const serverSecrets = [
     process.env.DATABASE_URL,
     process.env.DB_PASSWORD,
     process.env.ADMIN_PASSWORD,
   ].filter(Boolean);
+  cachedDerivedGuestSecret =
+    serverSecrets.length > 0
+      ? crypto.scryptSync(serverSecrets.join("\n"), "dabaru-guest-cookie-v2", 32)
+      : null;
+  return cachedDerivedGuestSecret;
+}
+
+function getGuestSigningSecret(): string | Buffer {
+  if (cachedGuestSecret) return cachedGuestSecret;
   if (process.env.GUEST_SESSION_SECRET) {
     cachedGuestSecret = process.env.GUEST_SESSION_SECRET;
-  } else if (serverSecrets.length > 0) {
-    cachedGuestSecret = crypto.scryptSync(serverSecrets.join("\n"), "dabaru-guest-cookie-v2", 32);
   } else {
-    cachedGuestSecret = crypto.randomBytes(32);
+    cachedGuestSecret = getDerivedGuestSecret() ?? crypto.randomBytes(32);
   }
   return cachedGuestSecret;
 }
@@ -70,6 +78,13 @@ function verifyGuestToken(token: string | undefined | null): string | null {
   const sigBuf = Buffer.from(sigHex, "hex");
   if (crypto.timingSafeEqual(sigBuf, guestSignature(playerId, getGuestSigningSecret()))) {
     return playerId;
+  }
+  // If the app ever ran briefly before GUEST_SESSION_SECRET was set, keep those guest cookies valid too.
+  if (process.env.GUEST_SESSION_SECRET) {
+    const derivedSecret = getDerivedGuestSecret();
+    if (derivedSecret && crypto.timingSafeEqual(sigBuf, guestSignature(playerId, derivedSecret))) {
+      return playerId;
+    }
   }
   const legacySecret = getLegacyGuestSecret();
   if (legacySecret && crypto.timingSafeEqual(sigBuf, guestSignature(playerId, legacySecret))) {
