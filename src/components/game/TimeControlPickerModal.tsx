@@ -223,21 +223,21 @@ export function TimeControlPickerModal({
                 }`}
               />
               <span className="text-xs font-semibold text-[#F5F6F8] whitespace-nowrap">
-                Humans Only
+                Wait for Human
               </span>
               <span
                 className={`text-[11px] truncate ${
                   humansOnly ? "text-[#4ADE80] font-medium" : "text-[#9096A2]"
                 }`}
               >
-                {humansOnly ? "· No bots" : "· Fast AI fallback"}
+                {humansOnly ? "· No auto-AI" : "· Auto-AI if empty"}
               </span>
             </div>
             <button
               type="button"
               role="switch"
               aria-checked={humansOnly}
-              aria-label="Toggle humans only matchmaking"
+              aria-label="Toggle wait for human matchmaking"
               onClick={() => onToggleHumansOnly(!humansOnly)}
               className={`relative w-10 h-5.5 rounded-full border transition-colors cursor-pointer shrink-0 ${
                 humansOnly

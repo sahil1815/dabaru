@@ -627,9 +627,9 @@ export function ZillaSelectorModal({
                   <Users className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-sm font-bold text-white leading-tight">Humans Only</div>
+                  <div className="text-sm font-bold text-white leading-tight">Wait for Human</div>
                   <div className="text-[11px] text-[#9096A2] leading-snug truncate">
-                    {humansOnly ? "No bots — wait for a real rival" : "Allow AI fallback after 15s"}
+                    {humansOnly ? "No auto-AI — wait for a real rival" : "Auto-AI if queue is empty"}
                   </div>
                 </div>
               </div>
@@ -637,7 +637,7 @@ export function ZillaSelectorModal({
                 type="button"
                 role="switch"
                 aria-checked={humansOnly}
-                aria-label="Toggle humans only matchmaking"
+                aria-label="Toggle wait for human matchmaking"
                 onClick={() => onToggleHumansOnly(!humansOnly)}
                 className={`relative w-12 h-6.5 rounded-full border transition-colors cursor-pointer shrink-0 ${
                   humansOnly

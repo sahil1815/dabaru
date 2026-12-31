@@ -120,7 +120,7 @@ export function MatchmakingOverlay({
             <span className="text-white/25" aria-hidden="true">
               ·
             </span>
-            <span className="text-[#4ADE80]">Humans Only</span>
+            <span className="text-[#4ADE80]">Wait for Human</span>
           </>
         )}
       </div>
