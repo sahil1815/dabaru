@@ -103,6 +103,11 @@ import {
   type RematchState,
 } from "@/lib/matchmaking";
 import { soundEngine } from "@/lib/soundEngine";
+import {
+  hasSeenNewYear2027Popup,
+  isNewYear2027WindowActive,
+  markNewYear2027PopupSeen,
+} from "@/lib/newYearPopup";
 
 type GamePhase = "idle" | "searching" | "playing" | "ended";
 
@@ -118,6 +123,9 @@ const GameReviewPanel = dynamic(() => import("@/components/game/GameReviewPanel"
 const PostGameModal = dynamic(() => import("@/components/game/PostGameModal").then((m) => m.PostGameModal));
 const ReportPlayerModal = dynamic(() => import("@/components/game/ReportPlayerModal").then((m) => m.ReportPlayerModal));
 const ShareCardModal = dynamic(() => import("@/components/game/ShareCardModal").then((m) => m.ShareCardModal));
+const NewYearUiFeedbackModal = dynamic(() =>
+  import("@/components/feedback/NewYearUiFeedbackModal").then((m) => m.NewYearUiFeedbackModal)
+);
 
 const START_FEN = new Chess().fen();
 const AI_PACE_KEY = "dabaru_ai_pace_v1";
@@ -321,9 +329,20 @@ export function GameArena() {
   });
   const [feedbackModalOpen, setFeedbackModalOpen] = useState(false);
   const [feedbackSource, setFeedbackSource] = useState<"auto_prompt" | "corner_button">("auto_prompt");
-  const [feedbackDockCue, setFeedbackDockCue] = useState({ pulse: false, showHint: false });
+  const [feedbackDockCue, setFeedbackDockCue] = useState<{
+    pulse: boolean;
+    showHint: boolean;
+    hintText?: string;
+  }>({ pulse: false, showHint: false });
+  const desktopFeedbackBtnRef = useRef<HTMLButtonElement | null>(null);
   const mobileFeedbackBtnRef = useRef<HTMLButtonElement | null>(null);
   const autoFeedbackScheduledRef = useRef(false);
+
+  // One-time 7-day New Year 2027 Bangla UI feedback modal
+  const [nyPopupOpen, setNyPopupOpen] = useState(false);
+  const nyPopupScheduledRef = useRef(false);
+  const nyDockPulseTimerRef = useRef<number | null>(null);
+  const nyDockHintTimerRef = useRef<number | null>(null);
 
   // Returning-player resolved feedback notification state
   const [pendingResolvedItems, setPendingResolvedItems] = useState<ResolvedFeedbackItem[]>([]);
@@ -2420,6 +2439,47 @@ export function GameArena() {
     setFeedbackClientState(recordFeedbackSubmitted());
   }, []);
 
+  const handleFeedbackWidgetDockCue = useCallback((cue: { pulse: boolean; showHint: boolean }) => {
+    setFeedbackDockCue((prev) =>
+      cue.pulse || cue.showHint
+        ? { pulse: cue.pulse, showHint: cue.showHint, hintText: undefined }
+        : prev.hintText
+          ? prev
+          : { pulse: false, showHint: false }
+    );
+  }, []);
+
+  const handleDismissFeedbackHint = useCallback(() => {
+    setFeedbackDockCue((prev) => ({ ...prev, showHint: false, hintText: undefined }));
+  }, []);
+
+  const handleNyDockCatch = useCallback(() => {
+    if (nyDockPulseTimerRef.current) window.clearTimeout(nyDockPulseTimerRef.current);
+    if (nyDockHintTimerRef.current) window.clearTimeout(nyDockHintTimerRef.current);
+    setFeedbackDockCue({
+      pulse: true,
+      showHint: true,
+      hintText: "যেকোনো সময় এখানে মতামত দিতে পারবেন",
+    });
+    nyDockPulseTimerRef.current = window.setTimeout(() => {
+      setFeedbackDockCue((prev) => ({ ...prev, pulse: false }));
+    }, 720);
+    nyDockHintTimerRef.current = window.setTimeout(() => {
+      setFeedbackDockCue((prev) => ({ ...prev, showHint: false, hintText: undefined }));
+    }, 4200);
+  }, []);
+
+  const handleCloseNyPopup = useCallback(() => {
+    setNyPopupOpen(false);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (nyDockPulseTimerRef.current) window.clearTimeout(nyDockPulseTimerRef.current);
+      if (nyDockHintTimerRef.current) window.clearTimeout(nyDockHintTimerRef.current);
+    };
+  }, []);
+
   useEffect(() => {
     handlePlayerMoveRef.current = handlePlayerMove;
   }, [handlePlayerMove]);
@@ -2849,6 +2909,8 @@ export function GameArena() {
       pendingChallenge ||
       feedbackModalOpen ||
       resolvedModalOpen ||
+      nyPopupOpen ||
+      (isNewYear2027WindowActive() && !hasSeenNewYear2027Popup()) ||
       feedbackClientState.matchesSinceFeature < 1 ||
       feedbackClientState.promptShown ||
       profile.feedbackPromptSeen ||
@@ -2887,9 +2949,81 @@ export function GameArena() {
     pendingChallenge,
     feedbackModalOpen,
     resolvedModalOpen,
+    nyPopupOpen,
     feedbackClientState.matchesSinceFeature,
     feedbackClientState.promptShown,
     playerId,
+  ]);
+
+  // One-time 7-day New Year 2027 Bangla UI feedback popup (visitors & post-game lobby return)
+  useEffect(() => {
+    if (!hydrated || nyPopupScheduledRef.current || nyPopupOpen) return;
+
+    const isPreview =
+      typeof window !== "undefined" &&
+      new URLSearchParams(window.location.search).get("preview_ny2027") === "1";
+
+    if (isPreview) {
+      const previewTimer = window.setTimeout(() => {
+        nyPopupScheduledRef.current = true;
+        setSelectorOpen(false);
+        setNyPopupOpen(true);
+      }, 400);
+      return () => window.clearTimeout(previewTimer);
+    }
+
+    if (
+      !profile.onboarded ||
+      updateAvailable ||
+      phase !== "idle" ||
+      desktopView !== "play" ||
+      mobileTab !== "arena" ||
+      selectorOpen ||
+      authModalOpen ||
+      tcPickerOpen ||
+      challengeModalOpen ||
+      postGameOpen ||
+      shareOpen ||
+      pendingChallenge ||
+      feedbackModalOpen ||
+      resolvedModalOpen ||
+      myGamesAnnouncementOpen ||
+      bannedModalOpen
+    ) {
+      return;
+    }
+
+    if (!isNewYear2027WindowActive() || hasSeenNewYear2027Popup()) {
+      nyPopupScheduledRef.current = true;
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      nyPopupScheduledRef.current = true;
+      markNewYear2027PopupSeen();
+      setNyPopupOpen(true);
+    }, 650);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    hydrated,
+    profile.onboarded,
+    updateAvailable,
+    phase,
+    desktopView,
+    mobileTab,
+    selectorOpen,
+    authModalOpen,
+    tcPickerOpen,
+    challengeModalOpen,
+    postGameOpen,
+    shareOpen,
+    pendingChallenge,
+    feedbackModalOpen,
+    resolvedModalOpen,
+    myGamesAnnouncementOpen,
+    bannedModalOpen,
+    nyPopupOpen,
   ]);
 
   // Redirect guests cleanly if they sign out while viewing the account-only My Games room
@@ -2922,6 +3056,8 @@ export function GameArena() {
       pendingChallenge ||
       feedbackModalOpen ||
       resolvedModalOpen ||
+      nyPopupOpen ||
+      (isNewYear2027WindowActive() && !hasSeenNewYear2027Popup()) ||
       pendingResolvedItems.length > 0 ||
       myGamesAnnouncementOpen ||
       myGamesAnnouncementScheduledRef.current
@@ -2958,6 +3094,7 @@ export function GameArena() {
     pendingChallenge,
     feedbackModalOpen,
     resolvedModalOpen,
+    nyPopupOpen,
     pendingResolvedItems.length,
     myGamesAnnouncementOpen,
   ]);
@@ -2996,6 +3133,7 @@ export function GameArena() {
       pendingChallenge ||
       feedbackModalOpen ||
       resolvedModalOpen ||
+      nyPopupOpen ||
       myGamesAnnouncementOpen
     ) {
       return;
@@ -3014,6 +3152,7 @@ export function GameArena() {
     pendingChallenge,
     feedbackModalOpen,
     resolvedModalOpen,
+    nyPopupOpen,
     myGamesAnnouncementOpen,
     applyPendingUpdate,
   ]);
@@ -3628,15 +3767,15 @@ export function GameArena() {
               {feedbackDockCue.showHint && (
                 <button
                   type="button"
-                  onClick={() => setFeedbackDockCue((prev) => ({ ...prev, showHint: false }))}
-                  className="absolute right-0 top-10 z-40 whitespace-nowrap px-3 py-1.5 rounded-xl bg-[#123A31] border border-[#35B57C]/45 shadow-[0_10px_28px_rgba(0,0,0,0.65)] text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer move-chip-enter"
+                  onClick={handleDismissFeedbackHint}
+                  className="font-bangla absolute right-0 top-10 z-40 whitespace-nowrap px-3 py-1.5 rounded-xl bg-[#123A31] border border-[#35B57C]/45 shadow-[0_10px_28px_rgba(0,0,0,0.65)] text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer move-chip-enter"
                 >
                   <span
                     aria-hidden="true"
                     className="absolute -top-[5px] right-2.5 w-2.5 h-2.5 bg-[#123A31] border-l border-t border-[#35B57C]/45 rotate-45"
                   />
                   <span className="w-1.5 h-1.5 rounded-full bg-[#35B57C] shrink-0" />
-                  <span>Feedback is always here</span>
+                  <span>{feedbackDockCue.hintText || "Feedback is always here"}</span>
                 </button>
               )}
             </div>
@@ -5203,12 +5342,30 @@ export function GameArena() {
         />
       )}
 
+      {nyPopupOpen && (
+        <NewYearUiFeedbackModal
+          open={nyPopupOpen}
+          desktopTargetRef={desktopFeedbackBtnRef}
+          mobileTargetRef={mobileFeedbackBtnRef}
+          onDockCatch={handleNyDockCatch}
+          playerId={playerId}
+          playerName={profile.nickname}
+          zillaId={profile.zillaId}
+          matchesPlayed={profile.wins + profile.losses + profile.draws}
+          onClose={handleCloseNyPopup}
+          onSubmitted={handleFeedbackSubmitted}
+        />
+      )}
+
       <FeedbackWidget
         open={feedbackModalOpen}
         source={feedbackSource}
         hideCornerButton={isPlaying}
+        desktopTargetRef={desktopFeedbackBtnRef}
         mobileTargetRef={mobileFeedbackBtnRef}
-        onDockCueChange={setFeedbackDockCue}
+        externalDockCue={feedbackDockCue}
+        onDismissExternalHint={handleDismissFeedbackHint}
+        onDockCueChange={handleFeedbackWidgetDockCue}
         playerId={playerId}
         playerName={profile.nickname}
         zillaId={profile.zillaId}

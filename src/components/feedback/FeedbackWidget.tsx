@@ -19,7 +19,10 @@ interface FeedbackWidgetProps {
   open: boolean;
   source: "auto_prompt" | "corner_button";
   hideCornerButton: boolean;
+  desktopTargetRef?: React.RefObject<HTMLButtonElement | null>;
   mobileTargetRef?: React.RefObject<HTMLButtonElement | null>;
+  externalDockCue?: { pulse: boolean; showHint: boolean; hintText?: string };
+  onDismissExternalHint?: () => void;
   onDockCueChange?: (cue: { pulse: boolean; showHint: boolean }) => void;
   playerId: string;
   playerName: string;
@@ -186,7 +189,10 @@ export const FeedbackWidget = React.memo(function FeedbackWidget({
   open,
   source,
   hideCornerButton,
+  desktopTargetRef,
   mobileTargetRef,
+  externalDockCue,
+  onDismissExternalHint,
   onDockCueChange,
   playerId,
   playerName,
@@ -219,6 +225,12 @@ export const FeedbackWidget = React.memo(function FeedbackWidget({
 
   const [dockPulse, setDockPulse] = useState(false);
   const [showDiscoveryHint, setShowDiscoveryHint] = useState(false);
+  const effectivePulse = dockPulse || Boolean(externalDockCue?.pulse);
+  const effectiveShowHint = showDiscoveryHint || Boolean(externalDockCue?.showHint);
+  const activeHintText =
+    externalDockCue?.showHint && externalDockCue.hintText
+      ? externalDockCue.hintText
+      : "Feedback is always here";
 
   useEffect(() => {
     onDockCueChange?.({ pulse: dockPulse, showHint: showDiscoveryHint });
@@ -436,14 +448,17 @@ export const FeedbackWidget = React.memo(function FeedbackWidget({
       {/* Persistent Desktop Corner Feedback Button (hidden on mobile where it lives in bottom nav, and during active play) */}
       {!hideCornerButton && (
         <div className="hidden lg:flex fixed right-5 bottom-5 z-40 flex-col items-end gap-2">
-          {showDiscoveryHint && (
+          {effectiveShowHint && (
             <button
               type="button"
-              onClick={() => setShowDiscoveryHint(false)}
-              className="relative px-3 py-1.5 rounded-xl bg-[#123A31] border border-[#35B57C]/45 shadow-[0_10px_28px_rgba(0,0,0,0.65)] text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer move-chip-enter"
+              onClick={() => {
+                setShowDiscoveryHint(false);
+                onDismissExternalHint?.();
+              }}
+              className="font-bangla relative px-3 py-1.5 rounded-xl bg-[#123A31] border border-[#35B57C]/45 shadow-[0_10px_28px_rgba(0,0,0,0.65)] text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer move-chip-enter whitespace-nowrap"
             >
               <span className="w-1.5 h-1.5 rounded-full bg-[#35B57C] shrink-0" />
-              <span>Feedback is always here</span>
+              <span>{activeHintText}</span>
               <span
                 aria-hidden="true"
                 className="absolute -bottom-[5px] right-6 w-2.5 h-2.5 bg-[#123A31] border-r border-b border-[#35B57C]/45 rotate-45"
@@ -452,22 +467,28 @@ export const FeedbackWidget = React.memo(function FeedbackWidget({
           )}
 
           <div className="relative">
-            {dockPulse && (
+            {effectivePulse && (
               <span
                 aria-hidden="true"
                 className="feedback-dock-ripple pointer-events-none absolute inset-0 rounded-full border-2 border-[#35B57C]"
               />
             )}
             <button
-              ref={cornerBtnRef}
+              ref={(el) => {
+                cornerBtnRef.current = el;
+                if (desktopTargetRef) {
+                  desktopTargetRef.current = el;
+                }
+              }}
               type="button"
               onClick={() => {
                 setShowDiscoveryHint(false);
+                onDismissExternalHint?.();
                 onOpenManual();
               }}
               aria-label="Send feedback"
               className={`group relative flex items-center gap-1.5 px-3.5 py-2.5 rounded-full bg-[#123A31]/95 border border-white/[0.12] hover:border-[#35B57C]/55 text-xs font-semibold text-[#FBF3DF] shadow-[0_10px_28px_rgba(0,0,0,0.55)] hover:shadow-[0_12px_32px_rgba(34,197,94,0.18)] transition-colors cursor-pointer ${
-                dockPulse ? "feedback-dock-catch border-[#35B57C]/70" : ""
+                effectivePulse ? "feedback-dock-catch border-[#35B57C]/70" : ""
               }`}
             >
               <MessageSquareHeart className="w-4 h-4 text-[#7BE0AE] shrink-0 transition-transform duration-150 group-hover:scale-110" />
