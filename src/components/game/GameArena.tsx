@@ -3441,22 +3441,16 @@ export function GameArena() {
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-2 min-w-0">
           <h2 className="text-sm font-semibold text-[#E3E9D8] shrink-0">Choose a time</h2>
-          {(totalWaitingRivals > 0 || totalPlaying > 0) && (
-            <div className="flex items-center gap-1.5 min-w-0 flex-wrap justify-end">
-              {totalWaitingRivals > 0 && (
-                <span className={waitingPillClass(false)}>
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#F9B233] animate-pulse shrink-0" />
-                  {totalWaitingRivals} waiting
-                </span>
-              )}
-              {totalPlaying > 0 && (
-                <span className={livePillClass(false)}>
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#35B57C] shrink-0" />
-                  {totalPlaying} live
-                </span>
-              )}
-            </div>
-          )}
+          <span
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#A9C2B4] shrink-0"
+            title={dbConnected ? `Connected to live MySQL (${totalMatches} matches played)` : "Local mode"}
+          >
+            <span className="relative flex h-2 w-2">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#35B57C] opacity-60" />
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-[#35B57C]" />
+            </span>
+            <span className="font-mono text-[#E3E9D8] font-semibold">{onlineCount}</span> online
+          </span>
         </div>
         <div className="grid grid-cols-3 gap-2">
           {TIME_CONTROL_IDS.map((id) => {
@@ -4111,16 +4105,6 @@ export function GameArena() {
                         >
                           {copiedChallenge ? "Link Copied!" : "Challenge a friend"}
                         </button>
-                        <span
-                          className="inline-flex items-center gap-1.5 text-xs text-[#A9C2B4]"
-                          title={dbConnected ? `Connected to live MySQL (${totalMatches} matches played)` : "Local mode"}
-                        >
-                          <span className="relative flex h-2 w-2">
-                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#35B57C] opacity-60" />
-                            <span className="relative inline-flex rounded-full h-2 w-2 bg-[#35B57C]" />
-                          </span>
-                          <span className="font-mono">{onlineCount}</span> online
-                        </span>
                       </div>
                     </>
                   )}
@@ -4633,8 +4617,6 @@ export function GameArena() {
                         )}
                       </button>
                     </div>
-
-                    <p className="text-sm text-[#A9C2B4] tabular-nums -mt-2">{onlineCount} online now</p>
 
                     {/* Quiet Live Activity Feed */}
                     <div className="pt-3.5 border-t border-white/[0.08] space-y-2">
