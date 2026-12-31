@@ -3272,17 +3272,53 @@ export function GameArena() {
 
   const renderTimeControlGrid = () => {
     const anySelected = selectedTc === "any";
-    const tileClass = (active: boolean, hasWaiting: boolean) =>
+    const totalPlaying = TIME_CONTROL_IDS.reduce(
+      (sum, id) => sum + (queueActivity[id]?.playing ?? 0),
+      0
+    );
+    const tileClass = (active: boolean, hasWaiting: boolean, hasPlaying: boolean) =>
       `border transition-colors cursor-pointer min-w-0 rounded-lg ${
         active
           ? "bg-[#FBF3DF] border-[#FBF3DF] text-[#06251C]"
           : hasWaiting
-            ? "bg-[#1B4A3F] border-[#F9B233] text-white hover:bg-[#235749]"
-            : "bg-[#1B4A3F] border-transparent text-white hover:bg-[#235749]"
+            ? "bg-[#1B4A3F] border-[#F9B233]/80 text-white hover:bg-[#235749]"
+            : hasPlaying
+              ? "bg-[#1B4A3F] border-[#35B57C]/45 text-white hover:bg-[#235749]"
+              : "bg-[#1B4A3F] border-white/[0.06] text-white hover:bg-[#235749]"
+      }`;
+    const waitingPillClass = (active: boolean) =>
+      `inline-flex items-center gap-1 px-1.5 py-[3px] rounded-full border text-[10.5px] font-bold leading-none tabular-nums whitespace-nowrap ${
+        active
+          ? "bg-[#B36A12]/15 border-[#B36A12]/40 text-[#7A4407]"
+          : "bg-[#092019]/80 border-[#F9B233]/60 text-[#FCD34D]"
+      }`;
+    const livePillClass = (active: boolean) =>
+      `inline-flex items-center gap-1 px-1.5 py-[3px] rounded-full border text-[10.5px] font-semibold leading-none tabular-nums whitespace-nowrap ${
+        active
+          ? "bg-[#1B4A3F]/12 border-[#1B4A3F]/30 text-[#123A31]"
+          : "bg-[#092019]/75 border-[#35B57C]/45 text-[#7BE0AE]"
       }`;
     return (
       <div className="space-y-2">
-        <h2 className="text-sm font-semibold text-[#E3E9D8]">Choose a time</h2>
+        <div className="flex items-center justify-between gap-2 min-w-0">
+          <h2 className="text-sm font-semibold text-[#E3E9D8] shrink-0">Choose a time</h2>
+          {(totalWaitingRivals > 0 || totalPlaying > 0) && (
+            <div className="flex items-center gap-1.5 min-w-0 flex-wrap justify-end">
+              {totalWaitingRivals > 0 && (
+                <span className={waitingPillClass(false)}>
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#F9B233] animate-pulse shrink-0" />
+                  {totalWaitingRivals} waiting
+                </span>
+              )}
+              {totalPlaying > 0 && (
+                <span className={livePillClass(false)}>
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#35B57C] shrink-0" />
+                  {totalPlaying} live
+                </span>
+              )}
+            </div>
+          )}
+        </div>
         <div className="grid grid-cols-3 gap-2">
           {TIME_CONTROL_IDS.map((id) => {
             const cfg = TIME_CONTROLS[id];
@@ -3294,25 +3330,43 @@ export function GameArena() {
                 type="button"
                 aria-pressed={active}
                 onClick={() => setSelectedTc((prev) => (prev === id ? null : id))}
-                className={`px-3 py-2.5 text-left ${tileClass(active, waiting > 0)}`}
+                className={`flex flex-col justify-between px-2.5 sm:px-3 py-2.5 text-left ${tileClass(
+                  active,
+                  waiting > 0,
+                  playing > 0
+                )}`}
               >
-                <span className="flex items-baseline gap-1 leading-none tabular-nums">
-                  <span className="text-3xl font-extrabold">{cfg.minutes}</span>
-                  <span className="text-sm font-bold">
-                    {cfg.incrementMs > 0 ? `+${cfg.incrementMs / 1000}s` : "min"}
+                <div className="min-w-0">
+                  <span className="flex items-baseline gap-1 leading-none tabular-nums">
+                    <span className="text-2xl sm:text-3xl font-extrabold">{cfg.minutes}</span>
+                    <span className="text-xs sm:text-sm font-bold">
+                      {cfg.incrementMs > 0 ? `+${cfg.incrementMs / 1000}s` : "min"}
+                    </span>
                   </span>
-                </span>
-                <span
-                  className={`block text-[13px] leading-tight mt-1 truncate ${
-                    active ? "text-[#1B4A3F]" : waiting > 0 ? "text-[#F9B233] font-bold" : "text-[#A9C2B4]"
-                  }`}
-                >
-                  {waiting > 0
-                    ? `${waiting} waiting`
-                    : playing > 0
-                      ? `${playing} playing`
-                      : cfg.modeName}
-                </span>
+                  <span
+                    className={`block text-[13px] leading-tight mt-1 truncate ${
+                      active ? "text-[#1B4A3F]" : "text-[#A9C2B4]"
+                    }`}
+                  >
+                    {cfg.modeName}
+                  </span>
+                </div>
+                {(waiting > 0 || playing > 0) && (
+                  <div className="mt-2 flex flex-wrap items-center gap-1">
+                    {waiting > 0 && (
+                      <span className={waitingPillClass(active)}>
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#F9B233] animate-pulse shrink-0" />
+                        {waiting} waiting
+                      </span>
+                    )}
+                    {playing > 0 && (
+                      <span className={livePillClass(active)}>
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#35B57C] shrink-0" />
+                        {playing} live
+                      </span>
+                    )}
+                  </div>
+                )}
               </button>
             );
           })}
@@ -3323,13 +3377,31 @@ export function GameArena() {
           onClick={() => setSelectedTc((prev) => (prev === "any" ? null : "any"))}
           className={`w-full px-3 py-2.5 text-left text-sm flex items-center justify-between gap-2 ${tileClass(
             anySelected,
-            totalWaitingRivals > 0
+            totalWaitingRivals > 0,
+            totalPlaying > 0
           )}`}
         >
-          <span className="font-bold">Any time</span>
-          <span className={anySelected ? "text-[#1B4A3F]" : "text-[#A9C2B4]"}>
-            {totalWaitingRivals > 0 ? `${totalWaitingRivals} waiting` : "Fastest way to a real player"}
-          </span>
+          <span className="font-bold shrink-0">Any time</span>
+          {totalWaitingRivals > 0 || totalPlaying > 0 ? (
+            <span className="flex flex-wrap items-center justify-end gap-1.5 min-w-0">
+              {totalWaitingRivals > 0 && (
+                <span className={waitingPillClass(anySelected)}>
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#F9B233] animate-pulse shrink-0" />
+                  {totalWaitingRivals} waiting
+                </span>
+              )}
+              {totalPlaying > 0 && (
+                <span className={livePillClass(anySelected)}>
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#35B57C] shrink-0" />
+                  {totalPlaying} live
+                </span>
+              )}
+            </span>
+          ) : (
+            <span className={anySelected ? "text-[#1B4A3F]" : "text-[#A9C2B4]"}>
+              Fastest way to a real player
+            </span>
+          )}
         </button>
       </div>
     );

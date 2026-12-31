@@ -163,51 +163,103 @@ export function TimeControlPickerModal({
           </div>
         )}
 
-        <div className="grid grid-cols-2 gap-2.5">
-          {TIME_CONTROL_IDS.map((id, idx) => {
-            const cfg = TIME_CONTROLS[id];
-            const waiting = queueActivity?.[id]?.waiting ?? 0;
-            const playing = queueActivity?.[id]?.playing ?? 0;
-            return (
+        {(() => {
+          const totalPlaying = TIME_CONTROL_IDS.reduce(
+            (sum, id) => sum + (queueActivity?.[id]?.playing ?? 0),
+            0
+          );
+          const waitingPillClass =
+            "inline-flex items-center gap-1 px-1.5 py-[3px] rounded-full border text-[11px] font-bold leading-none tabular-nums whitespace-nowrap bg-[#092019]/80 border-[#F9B233]/60 text-[#FCD34D] group-hover:bg-[#B36A12]/15 group-hover:border-[#B36A12]/40 group-hover:text-[#7A4407] group-active:bg-[#06251C]/12 group-active:border-[#06251C]/25 group-active:text-[#06251C]";
+          const livePillClass =
+            "inline-flex items-center gap-1 px-1.5 py-[3px] rounded-full border text-[11px] font-semibold leading-none tabular-nums whitespace-nowrap bg-[#092019]/75 border-[#35B57C]/45 text-[#7BE0AE] group-hover:bg-[#1B4A3F]/12 group-hover:border-[#1B4A3F]/30 group-hover:text-[#123A31] group-active:bg-[#06251C]/12 group-active:border-[#06251C]/25 group-active:text-[#06251C]";
+
+          return (
+            <>
+              <div className="grid grid-cols-2 gap-2.5">
+                {TIME_CONTROL_IDS.map((id, idx) => {
+                  const cfg = TIME_CONTROLS[id];
+                  const waiting = queueActivity?.[id]?.waiting ?? 0;
+                  const playing = queueActivity?.[id]?.playing ?? 0;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      autoFocus={idx === 0}
+                      onClick={() => onSelect(id)}
+                      className={`group flex flex-col justify-between px-4 py-3.5 rounded-lg border text-left bg-[#1B4A3F] text-white transition-colors cursor-pointer hover:bg-[#FBF3DF] hover:text-[#06251C] active:bg-[#F9B233] active:text-[#06251C] min-w-0 ${
+                        waiting > 0
+                          ? "border-[#F9B233]/80"
+                          : playing > 0
+                            ? "border-[#35B57C]/45"
+                            : "border-white/[0.06]"
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <span className="flex items-baseline gap-1.5 leading-none tabular-nums">
+                          <span className="text-4xl font-extrabold">{cfg.minutes}</span>
+                          <span className="text-base font-bold">
+                            {cfg.incrementMs > 0 ? `min +${cfg.incrementMs / 1000}s` : "min"}
+                          </span>
+                        </span>
+                        <span className="block mt-1.5 text-sm leading-tight opacity-80 truncate">
+                          {cfg.tagline}
+                        </span>
+                      </div>
+                      {(waiting > 0 || playing > 0) && (
+                        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                          {waiting > 0 && (
+                            <span className={waitingPillClass}>
+                              <span className="w-1.5 h-1.5 rounded-full bg-[#F9B233] animate-pulse shrink-0" />
+                              {waiting} waiting
+                            </span>
+                          )}
+                          {playing > 0 && (
+                            <span className={livePillClass}>
+                              <span className="w-1.5 h-1.5 rounded-full bg-[#35B57C] shrink-0" />
+                              {playing} live
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
               <button
-                key={id}
                 type="button"
-                autoFocus={idx === 0}
-                onClick={() => onSelect(id)}
-                className={`px-4 py-3.5 rounded-lg border text-left bg-[#1B4A3F] text-white transition-colors cursor-pointer hover:bg-[#FBF3DF] hover:text-[#06251C] active:bg-[#F9B233] active:text-[#06251C] ${
-                  waiting > 0 ? "border-[#F9B233]" : "border-transparent"
+                onClick={() => onSelect("any")}
+                className={`group w-full px-4 py-3.5 rounded-lg border text-left bg-[#1B4A3F] text-white transition-colors cursor-pointer hover:bg-[#FBF3DF] hover:text-[#06251C] flex items-center justify-between gap-3 ${
+                  totalWaitingRivals > 0
+                    ? "border-[#F9B233]/80"
+                    : totalPlaying > 0
+                      ? "border-[#35B57C]/45"
+                      : "border-white/[0.06]"
                 }`}
               >
-                <span className="flex items-baseline gap-1.5 leading-none tabular-nums">
-                  <span className="text-4xl font-extrabold">{cfg.minutes}</span>
-                  <span className="text-base font-bold">
-                    {cfg.incrementMs > 0 ? `min +${cfg.incrementMs / 1000}s` : "min"}
+                <span className="text-base font-bold shrink-0">Any time</span>
+                {totalWaitingRivals > 0 || totalPlaying > 0 ? (
+                  <span className="flex flex-wrap items-center justify-end gap-1.5 min-w-0">
+                    {totalWaitingRivals > 0 && (
+                      <span className={waitingPillClass}>
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#F9B233] animate-pulse shrink-0" />
+                        {totalWaitingRivals} waiting
+                      </span>
+                    )}
+                    {totalPlaying > 0 && (
+                      <span className={livePillClass}>
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#35B57C] shrink-0" />
+                        {totalPlaying} live
+                      </span>
+                    )}
                   </span>
-                </span>
-                <span className="block mt-1.5 text-sm leading-tight opacity-80">
-                  {waiting > 0
-                    ? `${waiting} waiting`
-                    : playing > 0
-                      ? `${playing} playing`
-                      : cfg.tagline}
-                </span>
+                ) : (
+                  <span className="text-sm opacity-80">Fastest way to a real player</span>
+                )}
               </button>
-            );
-          })}
-        </div>
-
-        <button
-          type="button"
-          onClick={() => onSelect("any")}
-          className={`w-full px-4 py-3.5 rounded-lg border text-left bg-[#1B4A3F] text-white transition-colors cursor-pointer hover:bg-[#FBF3DF] hover:text-[#06251C] flex items-center justify-between gap-3 ${
-            totalWaitingRivals > 0 ? "border-[#F9B233]" : "border-transparent"
-          }`}
-        >
-          <span className="text-base font-bold">Any time</span>
-          <span className="text-sm opacity-80">
-            {totalWaitingRivals > 0 ? `${totalWaitingRivals} waiting` : "Fastest way to a real player"}
-          </span>
-        </button>
+            </>
+          );
+        })()}
       </div>
     </dialog>
   );
