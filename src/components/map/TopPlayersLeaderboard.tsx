@@ -59,7 +59,7 @@ export function TopPlayersLeaderboard({
         const res = await fetch("/api/friends", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "request", targetUsername: p.nickname }),
+          body: JSON.stringify({ action: "request", targetUsername: p.nickname, source: "top_players" }),
         });
         const data = (await res.json().catch(() => ({}))) as {
           ok?: boolean;

@@ -3,6 +3,7 @@ import { type ResultSetHeader, type RowDataPacket } from "mysql2/promise";
 import { DISTRICT_MAP } from "@/data/districts";
 import { resolveAuthenticatedPlayer, toPublicPlayerId } from "@/lib/auth";
 import { ensureSchema, getPool, hasPlayersTotalGamesColumn, isDbConfigured } from "@/lib/db";
+import { logFriendEvent, normalizeFriendRequestSource } from "@/lib/friendEvents";
 import { checkRateLimit, rateLimitResponse } from "@/lib/rateLimit";
 
 export const runtime = "nodejs";
@@ -227,6 +228,7 @@ async function handlePost(req: NextRequest) {
     targetUsername?: unknown;
     requestId?: unknown;
     roomId?: unknown;
+    source?: unknown;
   };
   try {
     const parsed: unknown = await req.json();
@@ -280,12 +282,29 @@ async function handlePost(req: NextRequest) {
       if (!roomId) {
         return jsonNoStore({ ok: false, error: "Missing roomId." }, 400);
       }
-      await pool.query(
+      const [inviteRows] = await pool.query<RowDataPacket[]>(
+        `SELECT host_id, time_control
+         FROM live_rooms
+         WHERE room_id = ? AND target_player_id = ? AND status = 'waiting'
+         LIMIT 1`,
+        [roomId, me]
+      );
+      const [dismissRes] = await pool.query<ResultSetHeader>(
         `UPDATE live_rooms
          SET target_player_id = NULL
          WHERE room_id = ? AND target_player_id = ? AND status = 'waiting'`,
         [roomId, me]
       );
+      if (dismissRes.affectedRows > 0 && inviteRows.length > 0) {
+        await logFriendEvent(pool, {
+          eventType: "direct_challenge_dismissed",
+          actorId: me,
+          targetId: String(inviteRows[0].host_id),
+          source: "direct_invite",
+          roomId,
+          timeControl: inviteRows[0].time_control ? String(inviteRows[0].time_control) : null,
+        });
+      }
       return jsonNoStore({ ok: true });
     }
 
@@ -302,6 +321,12 @@ async function handlePost(req: NextRequest) {
       if (Number(cntRows[0]?.cnt ?? 0) >= MAX_ACCEPTED_FRIENDS) {
         return jsonNoStore({ ok: false, error: `You can have up to ${MAX_ACCEPTED_FRIENDS} friends.` }, 400);
       }
+      const [reqRows] = await pool.query<RowDataPacket[]>(
+        `SELECT requester_id FROM friendships
+         WHERE id = ? AND addressee_id = ? AND status = 'pending'
+         LIMIT 1`,
+        [requestId, me]
+      );
       const [res] = await pool.query<ResultSetHeader>(
         `UPDATE friendships
          SET status = 'accepted', updated_at = NOW()
@@ -311,6 +336,13 @@ async function handlePost(req: NextRequest) {
       if (res.affectedRows === 0) {
         return jsonNoStore({ ok: false, error: "Friend request not found." }, 404);
       }
+      if (reqRows.length > 0) {
+        await logFriendEvent(pool, {
+          eventType: "request_accepted",
+          actorId: me,
+          targetId: String(reqRows[0].requester_id),
+        });
+      }
       return jsonNoStore({ ok: true, status: "accepted" });
     }
 
@@ -319,10 +351,23 @@ async function handlePost(req: NextRequest) {
       if (!Number.isInteger(requestId) || requestId <= 0) {
         return jsonNoStore({ ok: false, error: "Invalid request ID." }, 400);
       }
-      await pool.query(
+      const [reqRows] = await pool.query<RowDataPacket[]>(
+        `SELECT requester_id FROM friendships
+         WHERE id = ? AND addressee_id = ? AND status = 'pending'
+         LIMIT 1`,
+        [requestId, me]
+      );
+      const [delRes] = await pool.query<ResultSetHeader>(
         "DELETE FROM friendships WHERE id = ? AND addressee_id = ? AND status = 'pending'",
         [requestId, me]
       );
+      if (delRes.affectedRows > 0 && reqRows.length > 0) {
+        await logFriendEvent(pool, {
+          eventType: "request_declined",
+          actorId: me,
+          targetId: String(reqRows[0].requester_id),
+        });
+      }
       return jsonNoStore({ ok: true, status: "declined" });
     }
 
@@ -331,10 +376,23 @@ async function handlePost(req: NextRequest) {
       if (!Number.isInteger(requestId) || requestId <= 0) {
         return jsonNoStore({ ok: false, error: "Invalid request ID." }, 400);
       }
-      await pool.query(
+      const [reqRows] = await pool.query<RowDataPacket[]>(
+        `SELECT addressee_id FROM friendships
+         WHERE id = ? AND requester_id = ? AND status = 'pending'
+         LIMIT 1`,
+        [requestId, me]
+      );
+      const [delRes] = await pool.query<ResultSetHeader>(
         "DELETE FROM friendships WHERE id = ? AND requester_id = ? AND status = 'pending'",
         [requestId, me]
       );
+      if (delRes.affectedRows > 0 && reqRows.length > 0) {
+        await logFriendEvent(pool, {
+          eventType: "request_cancelled",
+          actorId: me,
+          targetId: String(reqRows[0].addressee_id),
+        });
+      }
       return jsonNoStore({ ok: true, status: "cancelled" });
     }
 
@@ -370,12 +428,19 @@ async function handlePost(req: NextRequest) {
     }
 
     if (action === "remove") {
-      await pool.query(
+      const [delRes] = await pool.query<ResultSetHeader>(
         `DELETE FROM friendships
          WHERE status = 'accepted'
            AND ((requester_id = ? AND addressee_id = ?) OR (requester_id = ? AND addressee_id = ?))`,
         [me, targetId, targetId, me]
       );
+      if (delRes.affectedRows > 0) {
+        await logFriendEvent(pool, {
+          eventType: "friend_removed",
+          actorId: me,
+          targetId,
+        });
+      }
       return jsonNoStore({ ok: true, status: "removed" });
     }
 
@@ -390,10 +455,16 @@ async function handlePost(req: NextRequest) {
          ON DUPLICATE KEY UPDATE status = 'blocked', updated_at = NOW()`,
         [me, targetId]
       );
+      await logFriendEvent(pool, {
+        eventType: "player_blocked",
+        actorId: me,
+        targetId,
+      });
       return jsonNoStore({ ok: true, status: "blocked" });
     }
 
     if (action === "request") {
+      const reqSource = normalizeFriendRequestSource(body.source);
       const [pairRows] = await pool.query<RowDataPacket[]>(
         `SELECT id, requester_id, addressee_id, status
          FROM friendships
@@ -416,6 +487,18 @@ async function handlePost(req: NextRequest) {
               "UPDATE friendships SET status = 'accepted', updated_at = NOW() WHERE id = ?",
               [Number(row.id)]
             );
+            await logFriendEvent(pool, {
+              eventType: "request_sent",
+              actorId: me,
+              targetId,
+              source: reqSource,
+            });
+            await logFriendEvent(pool, {
+              eventType: "request_accepted",
+              actorId: me,
+              targetId,
+              source: "auto_mutual",
+            });
             return jsonNoStore({ ok: true, status: "accepted", autoAccepted: true });
           }
           return jsonNoStore({ ok: true, status: "pending" });
@@ -441,6 +524,12 @@ async function handlePost(req: NextRequest) {
         "INSERT INTO friendships (requester_id, addressee_id, status) VALUES (?, ?, 'pending')",
         [me, targetId]
       );
+      await logFriendEvent(pool, {
+        eventType: "request_sent",
+        actorId: me,
+        targetId,
+        source: reqSource,
+      });
       return jsonNoStore({ ok: true, status: "pending" });
     }
 

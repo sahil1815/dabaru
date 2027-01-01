@@ -174,6 +174,7 @@ async function runSchemaBootstrap(): Promise<void> {
          (SELECT status FROM player_reports LIMIT 1) AS pr_chk,
          (SELECT source FROM analysis_events LIMIT 1) AS ae_chk,
          (SELECT status FROM friendships LIMIT 1) AS fr_chk,
+         (SELECT event_type FROM friend_events LIMIT 1) AS fe_chk,
          (SELECT target_player_id FROM live_rooms LIMIT 1) AS r_tgt_chk,
          (SELECT COLUMN_TYPE FROM INFORMATION_SCHEMA.COLUMNS
           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'live_rooms' AND COLUMN_NAME = 'recorded'
@@ -467,6 +468,58 @@ async function runSchemaBootstrap(): Promise<void> {
       INDEX idx_friend_requester_status (requester_id, status)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
   `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS friend_events (
+      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      event_type ENUM(
+        'request_sent',
+        'request_accepted',
+        'request_declined',
+        'request_cancelled',
+        'friend_removed',
+        'player_blocked',
+        'direct_challenge_sent',
+        'direct_challenge_joined',
+        'direct_challenge_dismissed'
+      ) NOT NULL,
+      actor_id VARCHAR(64) NOT NULL,
+      target_id VARCHAR(64) NOT NULL,
+      source VARCHAR(24) NULL,
+      room_id VARCHAR(32) NULL,
+      time_control VARCHAR(12) NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_fe_created (created_at),
+      INDEX idx_fe_type_created (event_type, created_at),
+      INDEX idx_fe_actor (actor_id, created_at),
+      INDEX idx_fe_target (target_id, created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  `);
+
+  // One-time safe historical backfill of friend_events from existing friendships
+  const [feCntRows] = await pool.query<RowDataPacket[]>(
+    "SELECT COUNT(*) AS cnt FROM friend_events"
+  );
+  if (Number(feCntRows[0]?.cnt ?? 0) === 0) {
+    await pool.query(
+      `INSERT INTO friend_events (event_type, actor_id, target_id, source, created_at)
+       SELECT 'request_sent', requester_id, addressee_id, 'legacy', created_at
+       FROM friendships
+       WHERE status IN ('pending', 'accepted')`
+    );
+    await pool.query(
+      `INSERT INTO friend_events (event_type, actor_id, target_id, source, created_at)
+       SELECT 'request_accepted', addressee_id, requester_id, 'legacy', updated_at
+       FROM friendships
+       WHERE status = 'accepted'`
+    );
+    await pool.query(
+      `INSERT INTO friend_events (event_type, actor_id, target_id, source, created_at)
+       SELECT 'player_blocked', requester_id, addressee_id, 'legacy', updated_at
+       FROM friendships
+       WHERE status = 'blocked'`
+    );
+  }
 
   await ensureColumn(pool, "live_rooms", "target_player_id", "VARCHAR(64) NULL");
   await ensureIndex(

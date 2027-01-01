@@ -33,6 +33,7 @@ import {
   TrendingUp,
   Trophy,
   UserCheck,
+  UserPlus,
   Users,
   Zap,
 } from "lucide-react";
@@ -40,6 +41,7 @@ import { TIME_CONTROL_IDS, type TimeControlId } from "@/lib/timeControls";
 import { AdminFeedbackPanel } from "./AdminFeedbackPanel";
 import { AdminReportsPanel } from "./AdminReportsPanel";
 import { AdminAnalysisPanel } from "./AdminAnalysisPanel";
+import { AdminFriendsPanel } from "./AdminFriendsPanel";
 
 interface OutcomeCounters {
   checkmate: number;
@@ -106,6 +108,23 @@ interface AdminOverview {
     combinedGamesTotal: number;
     combinedGamesToday: number;
     ingameReviewRatePct: number;
+  };
+  friendsSummary?: {
+    totalRequestsSent: number;
+    requestsSentToday: number;
+    totalAccepted: number;
+    totalDeclined: number;
+    totalCancelled: number;
+    totalRemoved: number;
+    totalBlocked: number;
+    pendingNow: number;
+    activeFriendships: number;
+    activeBlocks: number;
+    playersWithFriends: number;
+    socialAdoptionPct: number;
+    acceptanceRatePct: number;
+    directChallengesSent: number;
+    directChallengesJoined: number;
   };
   live: {
     onlineNow: number;
@@ -484,8 +503,13 @@ export function AdminDashboard() {
   const [matchesLoading, setMatchesLoading] = useState(false);
   const [matchesError, setMatchesError] = useState<string | null>(null);
 
-  const [activeTab, setActiveTab] = useState<"overview" | "users" | "matches" | "analysis" | "feedback" | "reports">("overview");
+  const [activeTab, setActiveTab] = useState<"overview" | "users" | "matches" | "friends" | "analysis" | "feedback" | "reports">("overview");
   const [analysisRealTotal, setAnalysisRealTotal] = useState<number | null>(null);
+  const [friendsCounts, setFriendsCounts] = useState<{
+    totalRequestsSent: number;
+    activeFriendships: number;
+    pendingNow: number;
+  }>({ totalRequestsSent: 0, activeFriendships: 0, pendingNow: 0 });
   const [reportCounts, setReportCounts] = useState<{ total: number; open: number }>({
     total: 0,
     open: 0,
@@ -544,6 +568,13 @@ export function AdminDashboard() {
       if (json.analysisSummary) {
         setAnalysisRealTotal(json.analysisSummary.realAnalyses);
       }
+      if (json.friendsSummary) {
+        setFriendsCounts({
+          totalRequestsSent: json.friendsSummary.totalRequestsSent,
+          activeFriendships: json.friendsSummary.activeFriendships,
+          pendingNow: json.friendsSummary.pendingNow,
+        });
+      }
     } catch {
       setOverviewError("Network error while loading admin overview.");
     } finally {
@@ -578,6 +609,19 @@ export function AdminDashboard() {
   const handleAnalysisSummaryChange = useCallback((realTotal: number) => {
     setAnalysisRealTotal((prev) => (prev !== realTotal ? realTotal : prev));
   }, []);
+
+  const handleFriendsSummaryChange = useCallback(
+    (next: { totalRequestsSent: number; activeFriendships: number; pendingNow: number }) => {
+      setFriendsCounts((prev) =>
+        prev.totalRequestsSent !== next.totalRequestsSent ||
+        prev.activeFriendships !== next.activeFriendships ||
+        prev.pendingNow !== next.pendingNow
+          ? next
+          : prev
+      );
+    },
+    []
+  );
 
   useEffect(() => {
     checkSession();
@@ -974,11 +1018,12 @@ export function AdminDashboard() {
         )}
         {/* Sub-Navigation */}
         <div className="flex items-center justify-between gap-3 flex-wrap">
-          <div className="flex rounded-lg bg-[#123A31] border border-[#2C6152] p-0.5">
+          <div className="flex flex-wrap rounded-lg bg-[#123A31] border border-[#2C6152] p-0.5">
             {[
               { id: "overview" as const, label: "Overview & Peak Hours", icon: Activity, unread: 0 },
               { id: "users" as const, label: `Users (${formatNumber(data?.usersSummary.totalUsers ?? 0)})`, icon: Users, unread: 0 },
               { id: "matches" as const, label: `Matches (${formatNumber(data?.matchesSummary.totalMatches ?? 0)})`, icon: Gamepad2, unread: 0 },
+              { id: "friends" as const, label: `Friends (${formatNumber(friendsCounts.totalRequestsSent)})`, icon: UserPlus, unread: 0 },
               { id: "analysis" as const, label: `Analyzer (${formatNumber(analysisRealTotal ?? data?.analysisSummary?.realAnalyses ?? 0)})`, icon: Microscope, unread: 0 },
               { id: "feedback" as const, label: `Feedback (${formatNumber(feedbackCounts.total)})`, icon: MessageSquareText, unread: feedbackCounts.unread },
               { id: "reports" as const, label: `Fair Play (${formatNumber(reportCounts.total)})`, icon: ShieldAlert, unread: reportCounts.open },
@@ -1166,6 +1211,73 @@ export function AdminDashboard() {
                     <div className="text-[11px] text-[#A9C2B4]">
                       {formatNumber(data.analysisSummary.chesscomAnalyses)} Chess.com ·{" "}
                       {formatNumber(data.analysisSummary.otherImportedAnalyses)} other
+                    </div>
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {/* Compact Friends & Social Snapshot */}
+            {data.friendsSummary && (
+              <section className="rounded-xl bg-[#123A31] border border-[#2C6152] p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <h2 className="font-extrabold text-sm text-white flex items-center gap-2">
+                    <UserPlus className="w-4 h-4 text-[#60A5FA]" />
+                    Friends &amp; Social Snapshot
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("friends")}
+                    className="text-xs font-bold text-[#7BE0AE] hover:text-white cursor-pointer"
+                  >
+                    Open Friends Tab →
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+                  <div className="rounded-lg bg-[#092019] border border-[#60A5FA]/30 p-3">
+                    <div className="text-[11px] font-bold text-[#93C5FD]">Requests Sent</div>
+                    <div className="font-mono text-xl font-black text-[#60A5FA] mt-0.5">
+                      {formatNumber(data.friendsSummary.totalRequestsSent)}
+                    </div>
+                    <div className="text-[11px] text-[#A9C2B4]">
+                      +{formatNumber(data.friendsSummary.requestsSentToday)} today
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-[#092019] border border-[#2C6152] p-3">
+                    <div className="text-[11px] font-bold text-[#E3E9D8]">Accepted</div>
+                    <div className="font-mono text-xl font-black text-[#35B57C] mt-0.5">
+                      {formatNumber(data.friendsSummary.totalAccepted)}
+                    </div>
+                    <div className="text-[11px] text-[#A9C2B4]">
+                      {data.friendsSummary.acceptanceRatePct}% accept rate
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-[#092019] border border-[#2C6152] p-3">
+                    <div className="text-[11px] font-bold text-[#E3E9D8]">Pending Now</div>
+                    <div className="font-mono text-xl font-black text-[#F9B233] mt-0.5">
+                      {formatNumber(data.friendsSummary.pendingNow)}
+                    </div>
+                    <div className="text-[11px] text-[#A9C2B4]">
+                      {formatNumber(data.friendsSummary.activeFriendships)} pairs active
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-[#092019] border border-[#2C6152] p-3">
+                    <div className="text-[11px] font-bold text-[#E3E9D8]">Rejected / Cancel</div>
+                    <div className="font-mono text-xl font-black text-[#FCA5A5] mt-0.5">
+                      {formatNumber(data.friendsSummary.totalDeclined)}
+                    </div>
+                    <div className="text-[11px] text-[#A9C2B4]">
+                      {formatNumber(data.friendsSummary.totalCancelled)} cancelled ·{" "}
+                      {formatNumber(data.friendsSummary.activeBlocks)} blocks
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-[#092019] border border-[#2C6152] p-3 col-span-2 sm:col-span-1">
+                    <div className="text-[11px] font-bold text-[#E3E9D8]">Social Adoption</div>
+                    <div className="font-mono text-xl font-black text-[#C084FC] mt-0.5">
+                      {data.friendsSummary.socialAdoptionPct}%
+                    </div>
+                    <div className="text-[11px] text-[#A9C2B4]">
+                      {formatNumber(data.friendsSummary.playersWithFriends)} players connected
                     </div>
                   </div>
                 </div>
@@ -2455,6 +2567,16 @@ export function AdminDashboard() {
               </div>
             </div>
           </div>
+        )}
+
+        {/* FRIENDS TAB */}
+        {activeTab === "friends" && (
+          <AdminFriendsPanel
+            refreshKey={feedbackRefreshKey}
+            onUnauthorized={handleFeedbackUnauthorized}
+            onInspectUser={handleInspectUser}
+            onSummaryChange={handleFriendsSummaryChange}
+          />
         )}
 
         {/* ANALYZER TAB */}

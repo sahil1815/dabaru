@@ -261,7 +261,7 @@ export function ChallengeFriendModal({
       const res = await fetch("/api/friends", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "request", targetUsername }),
+        body: JSON.stringify({ action: "request", targetUsername, source: "friends_modal" }),
       });
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;

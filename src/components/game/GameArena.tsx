@@ -2827,7 +2827,7 @@ export function GameArena() {
     const res = await fetch("/api/friends", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "request", targetUsername: opponent.nickname }),
+      body: JSON.stringify({ action: "request", targetUsername: opponent.nickname, source: "post_game" }),
     });
     const data = (await res.json().catch(() => ({}))) as {
       ok?: boolean;

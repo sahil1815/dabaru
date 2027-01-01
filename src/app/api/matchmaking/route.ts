@@ -18,6 +18,7 @@ import {
   QUEUE_WINDOW_MAX_SEC,
 } from "@/lib/elo";
 import { resolveTimeout } from "@/lib/fairPlay";
+import { logFriendEvent } from "@/lib/friendEvents";
 import { checkRateLimit, getClientIpHash, rateLimitResponse } from "@/lib/rateLimit";
 import {
   clearRoomState,
@@ -74,6 +75,7 @@ interface RoomRow extends RowDataPacket {
   rematch_offered_by: string | null;
   rematch_declined_by: string | null;
   rematch_room_id: string | null;
+  target_player_id?: string | null;
   created_at?: Date | string;
   wait_sec?: number;
 }
@@ -811,6 +813,16 @@ async function handlePost(req: NextRequest) {
            status = IF(host_id = VALUES(host_id) AND status = 'cancelled', 'created', status)`,
         [allocatedRoomId, playerId, nickname, zillaId, tc]
       );
+      if (targetPlayerId) {
+        await logFriendEvent(pool, {
+          eventType: "direct_challenge_sent",
+          actorId: playerId,
+          targetId: targetPlayerId,
+          source: "friends_tab",
+          roomId: allocatedRoomId,
+          timeControl: tc,
+        });
+      }
       return NextResponse.json({ ok: true, roomId: allocatedRoomId, hostColor, timeControl: tc });
     }
 
@@ -902,6 +914,16 @@ async function handlePost(req: NextRequest) {
             [playerId, nickname, zillaId, roomId]
           );
           await conn.commit();
+          if (room.target_player_id && String(room.target_player_id) === playerId) {
+            await logFriendEvent(pool, {
+              eventType: "direct_challenge_joined",
+              actorId: playerId,
+              targetId: String(room.host_id),
+              source: "direct_invite",
+              roomId,
+              timeControl: normalizeTimeControl(room.time_control),
+            });
+          }
           notifyRoomChange(roomId);
           const hostDistrict = getDistrictById(room.host_zilla_id);
           return NextResponse.json({

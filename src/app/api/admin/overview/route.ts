@@ -879,12 +879,65 @@ async function handleGet() {
       ingameReviewRatePct: pct(ingameAnalyses, totalMatches),
     };
 
+    const [feSummaryRows] = await pool.query<RowDataPacket[]>(
+      `SELECT
+         SUM(CASE WHEN event_type = 'request_sent' THEN 1 ELSE 0 END) AS total_requests_sent,
+         SUM(CASE WHEN event_type = 'request_sent' AND DATE(DATE_ADD(created_at, INTERVAL 6 HOUR)) = ? THEN 1 ELSE 0 END) AS requests_sent_today,
+         SUM(CASE WHEN event_type = 'request_accepted' THEN 1 ELSE 0 END) AS total_accepted,
+         SUM(CASE WHEN event_type = 'request_declined' THEN 1 ELSE 0 END) AS total_declined,
+         SUM(CASE WHEN event_type = 'request_cancelled' THEN 1 ELSE 0 END) AS total_cancelled,
+         SUM(CASE WHEN event_type = 'friend_removed' THEN 1 ELSE 0 END) AS total_removed,
+         SUM(CASE WHEN event_type = 'player_blocked' THEN 1 ELSE 0 END) AS total_blocked,
+         SUM(CASE WHEN event_type = 'direct_challenge_sent' THEN 1 ELSE 0 END) AS dc_sent,
+         SUM(CASE WHEN event_type = 'direct_challenge_joined' THEN 1 ELSE 0 END) AS dc_joined
+       FROM friend_events`,
+      [todayBst]
+    );
+    const feSum = feSummaryRows[0] ?? {};
+    const [fsSummaryRows] = await pool.query<RowDataPacket[]>(
+      `SELECT
+         SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending_now,
+         SUM(CASE WHEN status = 'accepted' THEN 1 ELSE 0 END) AS active_friendships,
+         SUM(CASE WHEN status = 'blocked' THEN 1 ELSE 0 END) AS active_blocks
+       FROM friendships`
+    );
+    const fsSum = fsSummaryRows[0] ?? {};
+    const [connUsersRows] = await pool.query<RowDataPacket[]>(
+      `SELECT COUNT(*) AS players_with_friends
+       FROM (
+         SELECT requester_id AS pid FROM friendships WHERE status = 'accepted'
+         UNION
+         SELECT addressee_id AS pid FROM friendships WHERE status = 'accepted'
+       ) u`
+    );
+    const frTotalAccepted = Number(feSum.total_accepted ?? 0);
+    const frTotalDeclined = Number(feSum.total_declined ?? 0);
+    const playersWithFriends = Number(connUsersRows[0]?.players_with_friends ?? 0);
+    const friendsSummary = {
+      totalRequestsSent: Number(feSum.total_requests_sent ?? 0),
+      requestsSentToday: Number(feSum.requests_sent_today ?? 0),
+      totalAccepted: frTotalAccepted,
+      totalDeclined: frTotalDeclined,
+      totalCancelled: Number(feSum.total_cancelled ?? 0),
+      totalRemoved: Number(feSum.total_removed ?? 0),
+      totalBlocked: Number(feSum.total_blocked ?? 0),
+      pendingNow: Number(fsSum.pending_now ?? 0),
+      activeFriendships: Number(fsSum.active_friendships ?? 0),
+      activeBlocks: Number(fsSum.active_blocks ?? 0),
+      playersWithFriends,
+      socialAdoptionPct: pct(playersWithFriends, registeredUsers),
+      acceptanceRatePct: pct(frTotalAccepted, frTotalAccepted + frTotalDeclined),
+      directChallengesSent: Number(feSum.dc_sent ?? 0),
+      directChallengesJoined: Number(feSum.dc_joined ?? 0),
+    };
+
     return NextResponse.json({
       ok: true,
       generatedAt: new Date().toISOString(),
       timezone: "Asia/Dhaka (BST, UTC+6)",
       feedbackSummary,
       analysisSummary,
+      friendsSummary,
       live: {
         onlineNow: activeRows.length,
         playingNow,

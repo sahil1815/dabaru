@@ -62,6 +62,8 @@ async function handlePost(req: NextRequest) {
 
       await conn.query("DELETE FROM matches");
       await conn.query("DELETE FROM analysis_events");
+      await conn.query("DELETE FROM friend_events");
+      await conn.query("DELETE FROM friendships");
       await conn.query("DELETE FROM ticker_events");
       await conn.query("DELETE FROM live_rooms");
       await conn.query("DELETE FROM friend_room_logs");
