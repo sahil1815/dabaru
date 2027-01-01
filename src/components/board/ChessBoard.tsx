@@ -22,6 +22,7 @@ interface PendingPromotion {
   color: Color;
   colIndex: number;
   atTop: boolean;
+  isPremove?: boolean;
 }
 
 interface DragSession {
@@ -542,6 +543,37 @@ export const ChessBoard = React.memo(function ChessBoard({
     [containerRef, displayFiles, displayRanks]
   );
 
+  const enqueuePremoveOrPickPromotion = useCallback(
+    (from: Square, to: Square) => {
+      const { rankIdx: fromRank, fileIdx: fromFile } = squareToIndices(from);
+      const piece = displayBoard[fromRank]?.[fromFile];
+      const isPawnPromo =
+        piece?.type === "p" &&
+        piece.color === playerColor &&
+        ((playerColor === "w" && to[1] === "8") || (playerColor === "b" && to[1] === "1"));
+
+      if (isPawnPromo) {
+        const { fileIdx, rankIdx } = squareToIndices(to);
+        const colIndex = orientation === "w" ? fileIdx : 7 - fileIdx;
+        const atTop = orientation === "w" ? rankIdx === 0 : rankIdx === 7;
+        setPromotion({
+          from,
+          to,
+          color: playerColor,
+          colIndex,
+          atTop,
+          isPremove: true,
+        });
+        setSelectedSquare(null);
+        return;
+      }
+
+      onEnqueuePremove?.({ from, to });
+      setSelectedSquare(null);
+    },
+    [displayBoard, playerColor, orientation, setPromotion, setSelectedSquare, onEnqueuePremove]
+  );
+
   const attemptMove = useCallback(
     (from: Square, to: Square, viaDrag = false) => {
       const moves = chess.moves({ square: from, verbose: true }).filter((m) => m.to === to);
@@ -667,9 +699,9 @@ export const ChessBoard = React.memo(function ChessBoard({
 
       // Opponent's turn: Chess.com-style Multi-Premove selection / drag / cancel
       if (selectedSquare && premoveTargets.has(sq)) {
+        e.preventDefault();
         boardRectRef.current = null;
-        onEnqueuePremove?.({ from: selectedSquare, to: sq });
-        setSelectedSquare(null);
+        enqueuePremoveOrPickPromotion(selectedSquare, sq);
         return;
       }
 
@@ -712,7 +744,7 @@ export const ChessBoard = React.memo(function ChessBoard({
       legalTargetMap,
       premoveTargets,
       attemptMove,
-      onEnqueuePremove,
+      enqueuePremoveOrPickPromotion,
       onClearPremoves,
       playerColor,
       chess,
@@ -823,11 +855,11 @@ export const ChessBoard = React.memo(function ChessBoard({
           } else if (canPremove) {
             const validTargets = getPremoveTargetsFromBoard(displayBoard, from, playerColor, fen);
             if (validTargets.includes(dropSq)) {
-              onEnqueuePremove?.({ from, to: dropSq });
+              enqueuePremoveOrPickPromotion(from, dropSq);
             } else {
               onClearPremoves?.();
+              setSelectedSquare(null);
             }
-            setSelectedSquare(null);
           }
         }
       } else {
@@ -842,7 +874,7 @@ export const ChessBoard = React.memo(function ChessBoard({
       playerColor,
       fen,
       attemptMove,
-      onEnqueuePremove,
+      enqueuePremoveOrPickPromotion,
       onClearPremoves,
       setActiveDrag,
       setHoverSquare,
@@ -1209,7 +1241,11 @@ export const ChessBoard = React.memo(function ChessBoard({
           colIndex={promotion.colIndex}
           atTop={promotion.atTop}
           onSelect={(piece) => {
-            onMove(promotion.from, promotion.to, piece);
+            if (promotion.isPremove) {
+              onEnqueuePremove?.({ from: promotion.from, to: promotion.to, promotion: piece });
+            } else {
+              onMove(promotion.from, promotion.to, piece);
+            }
             setPromotion(null);
           }}
           onCancel={() => setPromotion(null)}

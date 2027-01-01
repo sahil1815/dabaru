@@ -47,6 +47,32 @@ export function PromotionPicker({
     }
   };
 
+  const renderCancelButton = () => (
+    <button
+      type="button"
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        pressedActionRef.current = "cancel";
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          pressedActionRef.current = "cancel";
+        }
+      }}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (pressedActionRef.current === "cancel") {
+          pressedActionRef.current = null;
+          onCancel();
+        }
+      }}
+      aria-label="Cancel promotion"
+      className="h-7 flex items-center justify-center bg-[#123A31] text-[#E3E9D8] hover:text-white hover:bg-[#1B4A3F] transition-colors cursor-pointer"
+    >
+      <X className="w-4 h-4" />
+    </button>
+  );
+
   return (
     <>
       {/* Full-screen click-outside backdrop */}
@@ -67,30 +93,7 @@ export function PromotionPicker({
         }}
         className="absolute z-50 flex flex-col bg-white rounded-md shadow-[0_12px_32px_rgba(0,0,0,0.65)] ring-2 ring-[#35B57C] overflow-hidden"
       >
-        {!atTop && (
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              pressedActionRef.current = "cancel";
-            }}
-            onClick={(e) => {
-              e.stopPropagation();
-              if (
-                pressedActionRef.current === "cancel" ||
-                e.detail === 0 ||
-                (pressedActionRef.current === null && Date.now() - mountedAtRef.current > 120)
-              ) {
-                pressedActionRef.current = null;
-                onCancel();
-              }
-            }}
-            aria-label="Cancel promotion"
-            className="h-7 flex items-center justify-center bg-[#123A31] text-[#E3E9D8] hover:text-white hover:bg-[#1B4A3F] transition-colors cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        )}
+        {!atTop && renderCancelButton()}
         {orderedPieces.map((piece) => (
           <button
             key={piece}
@@ -99,13 +102,14 @@ export function PromotionPicker({
               e.stopPropagation();
               pressedActionRef.current = piece;
             }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                pressedActionRef.current = piece;
+              }
+            }}
             onClick={(e) => {
               e.stopPropagation();
-              if (
-                pressedActionRef.current === piece ||
-                e.detail === 0 ||
-                (pressedActionRef.current === null && Date.now() - mountedAtRef.current > 120)
-              ) {
+              if (pressedActionRef.current === piece) {
                 pressedActionRef.current = null;
                 onSelect(piece);
               }
@@ -116,30 +120,7 @@ export function PromotionPicker({
             <StauntonPiece color={color} type={piece} className="w-full h-full drop-shadow-sm" />
           </button>
         ))}
-        {atTop && (
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              pressedActionRef.current = "cancel";
-            }}
-            onClick={(e) => {
-              e.stopPropagation();
-              if (
-                pressedActionRef.current === "cancel" ||
-                e.detail === 0 ||
-                (pressedActionRef.current === null && Date.now() - mountedAtRef.current > 120)
-              ) {
-                pressedActionRef.current = null;
-                onCancel();
-              }
-            }}
-            aria-label="Cancel promotion"
-            className="h-7 flex items-center justify-center bg-[#123A31] text-[#E3E9D8] hover:text-white hover:bg-[#1B4A3F] transition-colors cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        )}
+        {atTop && renderCancelButton()}
       </div>
     </>
   );
