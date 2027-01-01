@@ -14,18 +14,12 @@ import {
   Shield,
   Swords,
   Timer,
-  Users,
-  Volume1,
-  Volume2,
-  VolumeX,
   X,
   Zap,
 } from "lucide-react";
 import { getDistrictById, POPULAR_DISTRICT_IDS, searchDistricts } from "@/data/districts";
 import { generateDefaultHandle } from "@/data/rivals";
 import { TIME_CONTROLS, TIME_CONTROL_IDS, useDabaru, type TimeControlId } from "@/lib/leaderboardStore";
-import { BOARD_THEMES, BOARD_THEME_IDS, useBoardTheme } from "@/lib/boardThemes";
-import { soundEngine, useSoundSettings } from "@/lib/soundEngine";
 
 interface ZillaSelectorModalProps {
   open: boolean;
@@ -34,10 +28,6 @@ interface ZillaSelectorModalProps {
   challengeBanner?: { hostName: string; hostZillaName: string; timeControl: TimeControlId } | null;
   onOpenAuth?: () => void;
   onConfirmAndPlay?: (zillaId: string, nickname: string, tc: TimeControlId) => void;
-  premovesEnabled?: boolean;
-  onTogglePremoves?: (enabled: boolean) => void;
-  humansOnly?: boolean;
-  onToggleHumansOnly?: (enabled: boolean) => void;
 }
 
 export function ZillaSelectorModal({
@@ -47,15 +37,8 @@ export function ZillaSelectorModal({
   challengeBanner = null,
   onOpenAuth,
   onConfirmAndPlay,
-  premovesEnabled,
-  onTogglePremoves,
-  humansOnly,
-  onToggleHumansOnly,
 }: ZillaSelectorModalProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
-  const [boardTheme, setBoardTheme] = useBoardTheme();
-  const { theme: soundTheme, muted: soundMuted, setTheme: setSoundTheme, setMuted: setSoundMuted } =
-    useSoundSettings();
   const { profile, playerId, rankedZillas, completeOnboarding } = useDabaru();
 
   const [selectedZillaId, setSelectedZillaId] = useState(profile.zillaId);
@@ -588,176 +571,6 @@ export function ZillaSelectorModal({
                       )}
                       <span>{cfg.label}</span>
                       <span className="text-xs font-normal opacity-80">{cfg.modeName}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* Premoves ON/OFF Toggle — shown in Settings (after onboarding) */}
-          {isOnboarded && typeof premovesEnabled === "boolean" && onTogglePremoves && (
-            <div className="flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl bg-[#1B4A3F] border border-white/[0.08]">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div
-                  className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 transition-colors ${
-                    premovesEnabled
-                      ? "bg-[#35B57C]/14 border-[#35B57C]/35 text-[#7BE0AE]"
-                      : "bg-white/[0.04] border-white/[0.1] text-[#8DAA9B]"
-                  }`}
-                >
-                  <Zap className="w-4 h-4" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-sm font-bold text-white leading-tight">Premoves</div>
-                  <div className="text-xs text-[#A9C2B4] leading-snug truncate">
-                    Queue moves during opponent&apos;s turn
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={premovesEnabled}
-                aria-label="Toggle premoves"
-                onClick={() => onTogglePremoves(!premovesEnabled)}
-                className={`relative w-12 h-6.5 rounded-full border transition-colors cursor-pointer shrink-0 ${
-                  premovesEnabled
-                    ? "bg-[#35B57C] border-[#7BE0AE]/60"
-                    : "bg-[#092019] border-white/[0.16]"
-                }`}
-              >
-                <span
-                  className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform duration-150 ${
-                    premovesEnabled ? "left-[24px]" : "left-0.5"
-                  }`}
-                />
-              </button>
-            </div>
-          )}
-
-          {/* Humans Only (No Bot Matches) ON/OFF Toggle — shown in Settings (after onboarding) */}
-          {isOnboarded && typeof humansOnly === "boolean" && onToggleHumansOnly && (
-            <div className="flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl bg-[#1B4A3F] border border-white/[0.08]">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div
-                  className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 transition-colors ${
-                    humansOnly
-                      ? "bg-[#35B57C]/14 border-[#35B57C]/35 text-[#7BE0AE]"
-                      : "bg-white/[0.04] border-white/[0.1] text-[#8DAA9B]"
-                  }`}
-                >
-                  <Users className="w-4 h-4" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-sm font-bold text-white leading-tight">Wait for Human</div>
-                  <div className="text-xs text-[#A9C2B4] leading-snug truncate">
-                    {humansOnly ? "No auto-AI — wait for a real rival" : "Auto-AI if queue is empty"}
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={humansOnly}
-                aria-label="Toggle wait for human matchmaking"
-                onClick={() => onToggleHumansOnly(!humansOnly)}
-                className={`relative w-12 h-6.5 rounded-full border transition-colors cursor-pointer shrink-0 ${
-                  humansOnly
-                    ? "bg-[#35B57C] border-[#7BE0AE]/60"
-                    : "bg-[#092019] border-white/[0.16]"
-                }`}
-              >
-                <span
-                  className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform duration-150 ${
-                    humansOnly ? "left-[24px]" : "left-0.5"
-                  }`}
-                />
-              </button>
-            </div>
-          )}
-
-          {/* Board Theme Picker — shown in Settings (after onboarding) */}
-          {isOnboarded && (
-            <div className="space-y-2 pt-0.5">
-              <div className="text-xs font-semibold text-[#A9C2B4]">
-                Board Theme
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                {BOARD_THEME_IDS.map((id) => {
-                  const t = BOARD_THEMES[id];
-                  const active = boardTheme === id;
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => setBoardTheme(id)}
-                      className={`flex items-center gap-2.5 px-3 py-2 rounded-xl border text-left transition-all cursor-pointer ${
-                        active
-                          ? "bg-[#35B57C]/12 border-[#35B57C] text-white"
-                          : "bg-[#1B4A3F] border-white/[0.08] text-[#E3E9D8] hover:border-white/[0.18] hover:text-white"
-                      }`}
-                    >
-                      <span
-                        className="w-7 h-7 rounded-md overflow-hidden grid grid-cols-2 grid-rows-2 border border-black/40 shrink-0 shadow-sm"
-                        aria-hidden="true"
-                      >
-                        <span style={{ backgroundColor: t.light }} />
-                        <span style={{ backgroundColor: t.dark }} />
-                        <span style={{ backgroundColor: t.dark }} />
-                        <span style={{ backgroundColor: t.light }} />
-                      </span>
-                      <span className="text-xs font-semibold truncate flex-1">{t.name}</span>
-                      {active && (
-                        <CheckCircle2 className="w-3.5 h-3.5 text-[#7BE0AE] shrink-0" />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* Sound Style Picker — shown in Settings (after onboarding) */}
-          {isOnboarded && (
-            <div className="space-y-2 pt-0.5">
-              <div className="text-xs font-semibold text-[#A9C2B4]">
-                Sound Style
-              </div>
-              <div className="grid grid-cols-3 gap-2">
-                {(
-                  [
-                    { id: "wood", label: "Real Wood", Icon: Volume2 },
-                    { id: "soft", label: "Soft Wood", Icon: Volume1 },
-                    { id: "muted", label: "Muted", Icon: VolumeX },
-                  ] as const
-                ).map(({ id, label, Icon }) => {
-                  const active =
-                    id === "muted" ? soundMuted : !soundMuted && soundTheme === id;
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => {
-                        if (id === "muted") {
-                          setSoundMuted(true);
-                        } else {
-                          setSoundTheme(id);
-                          setSoundMuted(false);
-                          soundEngine.unlock();
-                          soundEngine.play("move");
-                        }
-                      }}
-                      className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
-                        active
-                          ? "bg-[#35B57C]/12 border-[#35B57C] text-white"
-                          : "bg-[#1B4A3F] border-white/[0.08] text-[#E3E9D8] hover:border-white/[0.18] hover:text-white"
-                      }`}
-                    >
-                      <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? "text-[#7BE0AE]" : "text-[#A9C2B4]"}`} />
-                      <span className="truncate">{label}</span>
                     </button>
                   );
                 })}

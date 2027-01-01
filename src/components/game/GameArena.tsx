@@ -19,6 +19,7 @@ import {
   Microscope,
   RotateCcw,
   RotateCw,
+  Settings,
   Share2,
   Swords,
   Trophy,
@@ -54,6 +55,7 @@ import { MatchmakingOverlay } from "./MatchmakingOverlay";
 import { MoveHistory } from "./MoveHistory";
 import { PlayerClockBar, type ClockStore } from "./PlayerClockBar";
 import { ReactionBar } from "./ReactionBar";
+import { SettingsModal } from "./SettingsModal";
 import { TimeControlPickerModal } from "./TimeControlPickerModal";
 import { getDistrictById } from "@/data/districts";
 import { AI_OPPONENT_ZILLA_ID, pickContextualAIReaction, type ReactionChip } from "@/data/rivals";
@@ -209,6 +211,7 @@ export function GameArena() {
   // UI state
   const [phase, setPhase] = useState<GamePhase>("idle");
   const [selectorOpen, setSelectorOpen] = useState(false);
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authInitialTab, setAuthInitialTab] = useState<"signup" | "login">("signup");
   const [muted, setMuted] = useState(false);
@@ -2748,6 +2751,7 @@ export function GameArena() {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (
         selectorOpen ||
+        settingsModalOpen ||
         postGameOpen ||
         shareOpen ||
         tcPickerOpen ||
@@ -2775,6 +2779,7 @@ export function GameArena() {
   }, [
     movesSan.length,
     selectorOpen,
+    settingsModalOpen,
     postGameOpen,
     shareOpen,
     tcPickerOpen,
@@ -2838,6 +2843,7 @@ export function GameArena() {
       desktopView !== "play" ||
       mobileTab !== "arena" ||
       selectorOpen ||
+      settingsModalOpen ||
       authModalOpen ||
       tcPickerOpen ||
       challengeModalOpen ||
@@ -2864,6 +2870,7 @@ export function GameArena() {
     desktopView,
     mobileTab,
     selectorOpen,
+    settingsModalOpen,
     authModalOpen,
     tcPickerOpen,
     challengeModalOpen,
@@ -2906,6 +2913,7 @@ export function GameArena() {
       desktopView !== "play" ||
       mobileTab !== "arena" ||
       selectorOpen ||
+      settingsModalOpen ||
       authModalOpen ||
       tcPickerOpen ||
       challengeModalOpen ||
@@ -2946,6 +2954,7 @@ export function GameArena() {
     desktopView,
     mobileTab,
     selectorOpen,
+    settingsModalOpen,
     authModalOpen,
     tcPickerOpen,
     challengeModalOpen,
@@ -2984,6 +2993,7 @@ export function GameArena() {
       desktopView !== "play" ||
       mobileTab !== "arena" ||
       selectorOpen ||
+      settingsModalOpen ||
       authModalOpen ||
       tcPickerOpen ||
       challengeModalOpen ||
@@ -3018,6 +3028,7 @@ export function GameArena() {
     desktopView,
     mobileTab,
     selectorOpen,
+    settingsModalOpen,
     authModalOpen,
     tcPickerOpen,
     challengeModalOpen,
@@ -3053,6 +3064,7 @@ export function GameArena() {
       desktopView !== "play" ||
       mobileTab !== "arena" ||
       selectorOpen ||
+      settingsModalOpen ||
       authModalOpen ||
       tcPickerOpen ||
       challengeModalOpen ||
@@ -3091,6 +3103,7 @@ export function GameArena() {
     desktopView,
     mobileTab,
     selectorOpen,
+    settingsModalOpen,
     authModalOpen,
     tcPickerOpen,
     challengeModalOpen,
@@ -3130,6 +3143,7 @@ export function GameArena() {
       !updateAvailable ||
       phase !== "idle" ||
       selectorOpen ||
+      settingsModalOpen ||
       authModalOpen ||
       tcPickerOpen ||
       challengeModalOpen ||
@@ -3149,6 +3163,7 @@ export function GameArena() {
     updateAvailable,
     phase,
     selectorOpen,
+    settingsModalOpen,
     authModalOpen,
     tcPickerOpen,
     challengeModalOpen,
@@ -3621,19 +3636,19 @@ export function GameArena() {
             setDesktopView("play");
             setMobileTab("arena");
           }}
-          className="flex items-center gap-2 min-w-0 cursor-pointer shrink-0"
+          className="flex items-center gap-1.5 sm:gap-2 min-w-0 cursor-pointer shrink-0"
         >
           <span
             aria-hidden="true"
-            className="w-8 h-8 rounded-md bg-[#E8503A] text-white font-bangla font-extrabold text-lg leading-none flex items-center justify-center shrink-0 pt-1"
+            className="w-7 h-7 sm:w-8 sm:h-8 rounded-md bg-[#E8503A] text-white font-bangla font-extrabold text-base sm:text-lg leading-none flex items-center justify-center shrink-0 pt-0.5 sm:pt-1"
           >
             দা
           </span>
           <div className="flex items-baseline gap-1.5 leading-none min-w-0">
-            <span className="font-extrabold text-xl text-white">
+            <span className="font-extrabold text-[17px] sm:text-xl text-white tracking-tight">
               Dabaru
             </span>
-            <span className="hidden min-[400px]:inline font-bangla text-xs font-medium text-[#A9C2B4]">
+            <span className="hidden min-[430px]:inline font-bangla text-[11px] sm:text-xs font-medium text-[#A9C2B4]">
               দাবারু
             </span>
           </div>
@@ -3678,34 +3693,34 @@ export function GameArena() {
           </Link>
         </nav>
 
-        {/* Right: Compact 3-Control Cluster (+ mobile Feedback trigger) */}
-        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+        {/* Right: Balanced Control Cluster (Mobile: Zilla Pill | Account | Feedback | Settings; Desktop adds Mute) */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           {/* Unified Profile / Zilla Pill */}
           <button
             type="button"
             onClick={() => setSelectorOpen(true)}
-            className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 rounded-full bg-[#1B4A3F] hover:bg-[#235749] border border-white/[0.08] transition-colors cursor-pointer"
+            className="flex items-center gap-1 sm:gap-2 px-2 sm:px-3 py-1 sm:py-1.5 rounded-full bg-[#1B4A3F] hover:bg-[#235749] border border-white/[0.08] transition-colors cursor-pointer"
             title={
               !profile.onboarded
                 ? "Choose Your Home Zilla"
                 : (profile.zillaChangesUsed ?? 0) >= 1
-                  ? "Your Locked Home Zilla & Settings"
-                  : "Profile & Settings (1 free Zilla change left)"
+                  ? "Your Locked Home Zilla & Profile"
+                  : "Profile & Home Zilla (1 free change left)"
             }
           >
-            <span className="w-2 h-2 rounded-full bg-[#F9B233] shrink-0" />
-            <span className="text-xs font-semibold text-white max-w-[64px] min-[400px]:max-w-[84px] sm:max-w-[110px] truncate">
+            <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-[#F9B233] shrink-0" />
+            <span className="text-[11px] sm:text-xs font-semibold text-white max-w-[56px] min-[390px]:max-w-[74px] sm:max-w-[110px] truncate">
               {playerZilla.name}
             </span>
-            <span className="font-mono text-xs font-bold text-[#F9B233]">
+            <span className="font-mono text-[11px] sm:text-xs font-bold text-[#F9B233]">
               #{playerZilla.rank}
             </span>
             <span className="hidden sm:inline font-mono text-xs text-[#A9C2B4] pl-1.5 border-l border-white/[0.1]">
               {profile.personalElo}
             </span>
             {profile.winStreak >= 2 && (
-              <span className="inline-flex items-center text-[#F9B233] text-[11px] font-bold">
-                <Flame className="w-3 h-3 fill-[#F9B233]" />
+              <span className="inline-flex items-center text-[#F9B233] text-[10.5px] sm:text-[11px] font-bold">
+                <Flame className="w-2.5 h-2.5 sm:w-3 sm:h-3 fill-[#F9B233]" />
                 {profile.winStreak}
               </span>
             )}
@@ -3727,18 +3742,18 @@ export function GameArena() {
           >
             {profile.isRegistered ? (
               <>
-                <UserCheck className="w-3.5 h-3.5 shrink-0" />
+                <UserCheck className="w-[15px] h-[15px] sm:w-3.5 sm:h-3.5 shrink-0" />
                 <span className="hidden sm:inline max-w-[84px] truncate">{profile.nickname}</span>
               </>
             ) : (
               <>
-                <UserPlus className="w-3.5 h-3.5 shrink-0" />
+                <UserPlus className="w-[15px] h-[15px] sm:w-3.5 sm:h-3.5 shrink-0" />
                 <span className="hidden sm:inline">Sign in</span>
               </>
             )}
           </button>
 
-          {/* Mobile Feedback Icon Trigger (hidden while in-game) */}
+          {/* Mobile Feedback Icon Trigger (kept 1-tap in header per Option B; hidden while in-game) */}
           {!isPlaying && (
             <div className="relative lg:hidden">
               <button
@@ -3761,7 +3776,7 @@ export function GameArena() {
                     className="feedback-dock-ripple pointer-events-none absolute inset-0 rounded-lg border-2 border-[#35B57C]"
                   />
                 )}
-                <MessageSquareHeart className="w-4 h-4" />
+                <MessageSquareHeart className="w-[15px] h-[15px]" />
               </button>
               {feedbackDockCue.showHint && (
                 <button
@@ -3780,14 +3795,31 @@ export function GameArena() {
             </div>
           )}
 
-          {/* Ghost Mute Toggle */}
+          {/* Ghost Mute Toggle (desktop keeps 1-tap inline mute; mobile uses Settings drawer) */}
           <button
             type="button"
             onClick={handleToggleMute}
             aria-label={muted ? "Unmute game sounds" : "Mute game sounds"}
-            className="p-1.5 rounded-lg text-[#A9C2B4] hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
+            className="hidden sm:inline-flex p-1.5 rounded-lg text-[#A9C2B4] hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
           >
             {muted ? <VolumeX className="w-4 h-4 text-[#E8503A]" /> : <Volume2 className="w-4 h-4" />}
+          </button>
+
+          {/* Dedicated Settings Gear Button (always reachable, even mid-game) */}
+          <button
+            type="button"
+            onClick={() => setSettingsModalOpen(true)}
+            aria-label={muted ? "Open game settings (sound muted)" : "Open game settings"}
+            title="Settings (Sound, Board Theme & Gameplay)"
+            className="relative p-1.5 rounded-lg text-[#A9C2B4] hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
+          >
+            <Settings className="w-[15px] h-[15px] sm:w-4 sm:h-4" />
+            {muted && (
+              <span
+                aria-hidden="true"
+                className="sm:hidden absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[#E8503A] ring-1 ring-[#123A31]"
+              />
+            )}
           </button>
         </div>
       </header>
@@ -5132,10 +5164,6 @@ export function GameArena() {
           open={selectorOpen}
           canClose={profile.onboarded}
           onClose={() => setSelectorOpen(false)}
-          premovesEnabled={premovesEnabled}
-          onTogglePremoves={handleTogglePremoves}
-          humansOnly={humansOnly}
-          onToggleHumansOnly={handleToggleHumansOnly}
           challengeBanner={
             pendingChallenge
               ? {
@@ -5156,6 +5184,26 @@ export function GameArena() {
               pendingLaunchRef.current = { zillaId, nickname };
               setTcPickerOpen(true);
             }
+          }}
+        />
+      )}
+
+      {settingsModalOpen && (
+        <SettingsModal
+          open={settingsModalOpen}
+          onClose={() => setSettingsModalOpen(false)}
+          premovesEnabled={premovesEnabled}
+          onTogglePremoves={handleTogglePremoves}
+          humansOnly={humansOnly}
+          onToggleHumansOnly={handleToggleHumansOnly}
+          onOpenProfile={() => {
+            setSettingsModalOpen(false);
+            setSelectorOpen(true);
+          }}
+          onOpenFeedback={() => {
+            setSettingsModalOpen(false);
+            setFeedbackSource("corner_button");
+            setFeedbackModalOpen(true);
           }}
         />
       )}
