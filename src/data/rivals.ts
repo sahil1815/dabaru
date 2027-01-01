@@ -1,21 +1,67 @@
+import { DISTRICTS } from "@/data/districts";
 import { INITIAL_AI_RATING, MAX_AI_RATING, MIN_AI_RATING } from "@/lib/elo";
 
 export const AI_OPPONENT_ZILLA_ID = "ai";
 
-const AI_BOT_PREFIXES = [
+// Kept for backward-compatible server validation of in-flight legacy matches
+const LEGACY_AI_BOT_PREFIXES = [
   "DabaruAI", "BlitzBot", "BulletAI", "GambitBot", "TacticsAI",
   "KnightBot", "RookAI", "MasterBot", "EndgameAI", "CheckmateBot",
 ];
 
+// Rating-tiered chess personas (no redundant "AI"/"Bot" suffix or random numbers)
+export const AI_PERSONA_TIERS = {
+  warmup: ["Chaalbaaz", "BhorerChaal", "PawnWalker", "QuietRook", "OpeningScout", "PadmaPawn"],
+  club: ["SilentFork", "PadmaBlitz", "IronBishop", "BengalKnight", "RoyalGambit", "TacticalTiger"],
+  sharp: ["Kistimaat", "ShadowCastle", "VelvetCheck", "StormRook", "CrimsonQueen", "MidnightPin"],
+  master: ["ShatranjSage", "CrownBreaker", "ObsidianKing", "GrandTempo", "ApexKnight", "VajraMaster"],
+} as const;
+
+export const ALL_AI_PERSONA_NAMES: readonly string[] = [
+  ...AI_PERSONA_TIERS.warmup,
+  ...AI_PERSONA_TIERS.club,
+  ...AI_PERSONA_TIERS.sharp,
+  ...AI_PERSONA_TIERS.master,
+];
+
+const AI_PERSONA_SET = new Set<string>(ALL_AI_PERSONA_NAMES);
+
+let lastPickedAiName = "";
+
 export function isAiBotName(name: string): boolean {
-  return AI_BOT_PREFIXES.some((p) => name.startsWith(p) && /^\d{2}$/.test(name.slice(p.length)));
+  if (AI_PERSONA_SET.has(name)) return true;
+  return LEGACY_AI_BOT_PREFIXES.some(
+    (p) => name.startsWith(p) && /^\d{2}$/.test(name.slice(p.length))
+  );
 }
 
-const CHESS_SUFFIXES = [
-  "Knight", "Gambit", "Blitz", "Rook", "Dabaru", "Mate", "King", "Queen",
-  "Fork", "Pin", "Tactics", "Pawn", "Bishop", "Master", "Tiger", "Shark",
-  "Bullet", "Storm", "Pro", "BD", "GM", "Endgame", "Check", "Wizard",
+const HANDLE_ADJECTIVES = [
+  "Swift", "Silent", "Sharp", "Royal", "Bold", "Neon", "Dark", "Gold",
+  "Storm", "Iron", "Frost", "Blaze", "Prime", "Rapid", "Clever", "Grand",
+  "Noble", "Velvet",
 ];
+
+const HANDLE_NOUNS = [
+  "Knight", "Gambit", "Blitz", "Rook", "King", "Queen", "Bishop", "Tiger",
+  "Ace", "Hawk", "Viper", "Shadow", "Spark", "Legend", "Striker", "Wizard",
+  "Crown", "Tempo", "Hunter", "Falcon",
+];
+
+const DISTRICT_CODE_BY_KEY = new Map<string, string>();
+for (const d of DISTRICTS) {
+  DISTRICT_CODE_BY_KEY.set(d.id.toLowerCase(), d.code);
+  DISTRICT_CODE_BY_KEY.set(d.name.toLowerCase(), d.code);
+  DISTRICT_CODE_BY_KEY.set(d.name.replace(/[^A-Za-z]/g, "").toLowerCase(), d.code);
+}
+
+function lookupDistrictCode(districtName: string): string | undefined {
+  const trimmed = districtName.trim().toLowerCase();
+  if (!trimmed) return undefined;
+  return (
+    DISTRICT_CODE_BY_KEY.get(trimmed) ??
+    DISTRICT_CODE_BY_KEY.get(trimmed.replace(/[^a-z]/g, ""))
+  );
+}
 
 export interface ReactionChip {
   id: string;
@@ -33,11 +79,26 @@ export const REACTION_CHIPS: ReactionChip[] = [
   { id: "mate", label: "Checkmate আসছে! 👑", shortLabel: "Mate!", category: "mate" },
 ];
 
-export function generateDefaultHandle(districtName: string): string {
+export function generateDefaultHandle(districtName: string, widerDigits = false): string {
   const clean = districtName.replace(/[^A-Za-z]/g, "");
-  const suffix = CHESS_SUFFIXES[Math.floor(Math.random() * CHESS_SUFFIXES.length)];
-  const num = Math.floor(10 + Math.random() * 89);
-  return `${clean}${suffix}${num}`;
+  const adj = HANDLE_ADJECTIVES[Math.floor(Math.random() * HANDLE_ADJECTIVES.length)];
+  const noun = HANDLE_NOUNS[Math.floor(Math.random() * HANDLE_NOUNS.length)];
+  const digits = widerDigits
+    ? Math.floor(100 + Math.random() * 8999)
+    : Math.floor(10 + Math.random() * 89);
+
+  if (clean.length >= 3 && clean.length <= 8) {
+    if (Math.random() < 0.6) {
+      return `${clean}${noun}${digits}`.slice(0, 22);
+    }
+    return `${adj}${noun}${digits}`.slice(0, 22);
+  }
+
+  const code = lookupDistrictCode(districtName);
+  if (code && Math.random() < 0.45) {
+    return `${code}_${noun}${digits}`.slice(0, 22);
+  }
+  return `${adj}${noun}${digits}`.slice(0, 22);
 }
 
 export interface RivalProfile {
@@ -56,11 +117,22 @@ export function pickRivalForMatch(
   _excludeDistrictId: string,
   aiRating: number = INITIAL_AI_RATING
 ): RivalProfile {
-  const prefix = AI_BOT_PREFIXES[Math.floor(Math.random() * AI_BOT_PREFIXES.length)];
-  const name = `${prefix}${Math.floor(10 + Math.random() * 89)}`;
-
   // Use exact progressive per-player AI ladder rating (starts at 350; win->500/+100; loss->-50)
   const elo = Math.max(MIN_AI_RATING, Math.min(MAX_AI_RATING, Math.round(aiRating)));
+
+  const tierPool: readonly string[] =
+    elo <= 600
+      ? AI_PERSONA_TIERS.warmup
+      : elo <= 1100
+        ? AI_PERSONA_TIERS.club
+        : elo <= 1600
+          ? AI_PERSONA_TIERS.sharp
+          : AI_PERSONA_TIERS.master;
+
+  const candidates =
+    tierPool.length > 1 ? tierPool.filter((n) => n !== lastPickedAiName) : tierPool;
+  const name = candidates[Math.floor(Math.random() * candidates.length)];
+  lastPickedAiName = name;
 
   return {
     id: `ai-bot-${Date.now()}-${Math.floor(Math.random() * 999)}`,

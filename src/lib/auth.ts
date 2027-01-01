@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { type Pool, type PoolConnection, type RowDataPacket } from "mysql2/promise";
 import { getDistrictById } from "@/data/districts";
+import { generateDefaultHandle } from "@/data/rivals";
 import { INITIAL_AI_RATING, MAX_AI_RATING, MIN_AI_RATING } from "@/lib/elo";
 import { normalizeTimeControl } from "@/lib/timeControls";
 
@@ -115,12 +116,6 @@ export function toBanAppealRef(playerId: string): string {
 const USERNAME_RE = /^[A-Za-z0-9_-]{3,22}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
-const UNIQUE_SUFFIXES = [
-  "Knight", "Gambit", "Blitz", "Rook", "Dabaru", "Mate", "King", "Queen",
-  "Fork", "Pin", "Tactics", "Pawn", "Bishop", "Master", "Tiger", "Shark",
-  "Bullet", "Storm", "Pro", "Endgame", "Check", "Wizard", "Star", "Ace",
-];
-
 export function normalizeUsername(raw: string): { display: string; lower: string } {
   const display = raw.trim().slice(0, 22);
   return { display, lower: display.toLowerCase() };
@@ -161,14 +156,9 @@ export async function generateUniqueUsername(
   excludePlayerId?: string
 ): Promise<string> {
   const district = getDistrictById(zillaId || "dhaka");
-  const baseCity = district.name.replace(/[^A-Za-z]/g, "").slice(0, 11) || "Dabaru";
 
   for (let attempt = 0; attempt < 25; attempt++) {
-    const suffix = UNIQUE_SUFFIXES[Math.floor(Math.random() * UNIQUE_SUFFIXES.length)];
-    const digits = attempt < 10
-      ? Math.floor(10 + Math.random() * 89)
-      : Math.floor(100 + Math.random() * 8999);
-    const candidate = `${baseCity}${suffix}${digits}`.slice(0, 22);
+    const candidate = generateDefaultHandle(district.name, attempt >= 10).slice(0, 22);
     const lower = candidate.toLowerCase();
 
     const [rows] = await db.query<RowDataPacket[]>(
@@ -180,7 +170,7 @@ export async function generateUniqueUsername(
     if (rows.length === 0) return candidate;
   }
 
-  return `${baseCity.slice(0, 10)}${Date.now().toString(36).slice(-6)}`.slice(0, 22);
+  return `${district.code || "DBR"}_${Date.now().toString(36).slice(-6)}`.slice(0, 22);
 }
 
 export async function checkUsernameAvailability(
