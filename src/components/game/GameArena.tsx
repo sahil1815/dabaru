@@ -111,6 +111,10 @@ import {
   isNewYear2027WindowActive,
   markNewYear2027PopupSeen,
 } from "@/lib/newYearPopup";
+import {
+  hasSeenFriendsAnnouncement,
+  markFriendsAnnouncementSeen,
+} from "@/lib/friendsAnnouncement";
 
 type GamePhase = "idle" | "searching" | "playing" | "ended";
 
@@ -128,6 +132,9 @@ const ReportPlayerModal = dynamic(() => import("@/components/game/ReportPlayerMo
 const ShareCardModal = dynamic(() => import("@/components/game/ShareCardModal").then((m) => m.ShareCardModal));
 const NewYearUiFeedbackModal = dynamic(() =>
   import("@/components/feedback/NewYearUiFeedbackModal").then((m) => m.NewYearUiFeedbackModal)
+);
+const FriendsAnnouncementModal = dynamic(() =>
+  import("@/components/game/FriendsAnnouncementModal").then((m) => m.FriendsAnnouncementModal)
 );
 
 const START_FEN = new Chess().fen();
@@ -350,8 +357,14 @@ export function GameArena() {
   // One-time 7-day New Year 2027 Bangla UI feedback modal
   const [nyPopupOpen, setNyPopupOpen] = useState(false);
   const nyPopupScheduledRef = useRef(false);
+  const nyPopupShownThisSessionRef = useRef(false);
   const nyDockPulseTimerRef = useRef<number | null>(null);
   const nyDockHintTimerRef = useRef<number | null>(null);
+
+  // One-time Friends & Live Status announcement popup (distinct Signed-In vs Guest variants)
+  const [friendsAnnounceOpen, setFriendsAnnounceOpen] = useState(false);
+  const [friendsAnnouncePreviewMode, setFriendsAnnouncePreviewMode] = useState<"signed" | "guest" | null>(null);
+  const friendsAnnounceScheduledRef = useRef(false);
 
   // Returning-player resolved feedback notification state
   const [pendingResolvedItems, setPendingResolvedItems] = useState<ResolvedFeedbackItem[]>([]);
@@ -2526,6 +2539,18 @@ export function GameArena() {
     setNyPopupOpen(false);
   }, []);
 
+  const handleCloseFriendsAnnounce = useCallback(() => {
+    setFriendsAnnounceOpen(false);
+    setFriendsAnnouncePreviewMode(null);
+  }, []);
+
+  const handleAuthFromFriendsAnnounce = useCallback((tab: "signup" | "login") => {
+    setFriendsAnnounceOpen(false);
+    setFriendsAnnouncePreviewMode(null);
+    setAuthInitialTab(tab);
+    setAuthModalOpen(true);
+  }, []);
+
   useEffect(() => {
     return () => {
       if (nyDockPulseTimerRef.current) window.clearTimeout(nyDockPulseTimerRef.current);
@@ -2781,6 +2806,12 @@ export function GameArena() {
     setChallengeModalOpen(true);
   }, [profile.isBanned, cancelPendingFriendRoom]);
 
+  const handleOpenFriendsFromAnnounce = useCallback(() => {
+    setFriendsAnnounceOpen(false);
+    setFriendsAnnouncePreviewMode(null);
+    openFriendsModal();
+  }, [openFriendsModal]);
+
   const handleChallengeSpecificFriend = useCallback(
     (friendUsername: string, tc: TimeControlId) => {
       void createAndWaitForFriend(tc, friendUsername);
@@ -2978,6 +3009,7 @@ export function GameArena() {
         authModalOpen ||
         challengeModalOpen ||
         myGamesAnnouncementOpen ||
+        friendsAnnounceOpen ||
         bannedModalOpen
       ) {
         return;
@@ -3006,6 +3038,7 @@ export function GameArena() {
     authModalOpen,
     challengeModalOpen,
     myGamesAnnouncementOpen,
+    friendsAnnounceOpen,
     bannedModalOpen,
     clearPremoves,
   ]);
@@ -3141,6 +3174,7 @@ export function GameArena() {
       feedbackModalOpen ||
       resolvedModalOpen ||
       nyPopupOpen ||
+      friendsAnnounceOpen ||
       (isNewYear2027WindowActive() && !hasSeenNewYear2027Popup()) ||
       feedbackClientState.matchesSinceFeature < 1 ||
       feedbackClientState.promptShown ||
@@ -3182,6 +3216,7 @@ export function GameArena() {
     feedbackModalOpen,
     resolvedModalOpen,
     nyPopupOpen,
+    friendsAnnounceOpen,
     feedbackClientState.matchesSinceFeature,
     feedbackClientState.promptShown,
     playerId,
@@ -3233,6 +3268,7 @@ export function GameArena() {
 
     const timer = window.setTimeout(() => {
       nyPopupScheduledRef.current = true;
+      nyPopupShownThisSessionRef.current = true;
       markNewYear2027PopupSeen();
       setNyPopupOpen(true);
     }, 650);
@@ -3258,6 +3294,88 @@ export function GameArena() {
     myGamesAnnouncementOpen,
     bannedModalOpen,
     nyPopupOpen,
+  ]);
+
+  // One-time Friends & Live Status announcement popup (separate Signed-In vs Guest variants)
+  useEffect(() => {
+    if (!hydrated || friendsAnnounceScheduledRef.current || friendsAnnounceOpen) return;
+
+    const previewParam =
+      typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search).get("preview_friends_announce")
+        : null;
+
+    if (previewParam === "1" || previewParam === "signed" || previewParam === "guest") {
+      const previewTimer = window.setTimeout(() => {
+        friendsAnnounceScheduledRef.current = true;
+        setSelectorOpen(false);
+        setNyPopupOpen(false);
+        setFriendsAnnouncePreviewMode(
+          previewParam === "signed" || previewParam === "guest" ? previewParam : null
+        );
+        setFriendsAnnounceOpen(true);
+      }, 400);
+      return () => window.clearTimeout(previewTimer);
+    }
+
+    if (
+      !profile.onboarded ||
+      updateAvailable ||
+      phase !== "idle" ||
+      desktopView !== "play" ||
+      mobileTab !== "arena" ||
+      selectorOpen ||
+      settingsModalOpen ||
+      authModalOpen ||
+      tcPickerOpen ||
+      challengeModalOpen ||
+      postGameOpen ||
+      shareOpen ||
+      pendingChallenge ||
+      feedbackModalOpen ||
+      resolvedModalOpen ||
+      myGamesAnnouncementOpen ||
+      bannedModalOpen ||
+      nyPopupOpen ||
+      nyPopupShownThisSessionRef.current ||
+      (isNewYear2027WindowActive() && !hasSeenNewYear2027Popup())
+    ) {
+      return;
+    }
+
+    if (hasSeenFriendsAnnouncement()) {
+      friendsAnnounceScheduledRef.current = true;
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      friendsAnnounceScheduledRef.current = true;
+      markFriendsAnnouncementSeen();
+      setFriendsAnnounceOpen(true);
+    }, 750);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    hydrated,
+    profile.onboarded,
+    updateAvailable,
+    phase,
+    desktopView,
+    mobileTab,
+    selectorOpen,
+    settingsModalOpen,
+    authModalOpen,
+    tcPickerOpen,
+    challengeModalOpen,
+    postGameOpen,
+    shareOpen,
+    pendingChallenge,
+    feedbackModalOpen,
+    resolvedModalOpen,
+    myGamesAnnouncementOpen,
+    bannedModalOpen,
+    nyPopupOpen,
+    friendsAnnounceOpen,
   ]);
 
   // Redirect guests cleanly if they sign out while viewing the account-only My Games room
@@ -3292,6 +3410,7 @@ export function GameArena() {
       feedbackModalOpen ||
       resolvedModalOpen ||
       nyPopupOpen ||
+      friendsAnnounceOpen ||
       (isNewYear2027WindowActive() && !hasSeenNewYear2027Popup()) ||
       pendingResolvedItems.length > 0 ||
       myGamesAnnouncementOpen ||
@@ -3331,6 +3450,7 @@ export function GameArena() {
     feedbackModalOpen,
     resolvedModalOpen,
     nyPopupOpen,
+    friendsAnnounceOpen,
     pendingResolvedItems.length,
     myGamesAnnouncementOpen,
   ]);
@@ -3371,6 +3491,7 @@ export function GameArena() {
       feedbackModalOpen ||
       resolvedModalOpen ||
       nyPopupOpen ||
+      friendsAnnounceOpen ||
       myGamesAnnouncementOpen
     ) {
       return;
@@ -3391,6 +3512,7 @@ export function GameArena() {
     feedbackModalOpen,
     resolvedModalOpen,
     nyPopupOpen,
+    friendsAnnounceOpen,
     myGamesAnnouncementOpen,
     applyPendingUpdate,
   ]);
@@ -5662,6 +5784,20 @@ export function GameArena() {
           onCreateAccount={() => handleAuthFromAnnouncement("signup")}
           onSignIn={() => handleAuthFromAnnouncement("login")}
           onClose={handleCloseMyGamesAnnouncement}
+        />
+      )}
+
+      {friendsAnnounceOpen && (
+        <FriendsAnnouncementModal
+          open={friendsAnnounceOpen}
+          isRegistered={
+            friendsAnnouncePreviewMode
+              ? friendsAnnouncePreviewMode === "signed"
+              : Boolean(profile.isRegistered)
+          }
+          onOpenFriends={handleOpenFriendsFromAnnounce}
+          onOpenAuth={handleAuthFromFriendsAnnounce}
+          onClose={handleCloseFriendsAnnounce}
         />
       )}
 
