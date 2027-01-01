@@ -162,7 +162,7 @@ export function calculatePersonalEloDeltaForMatch(
   outcome: MatchOutcome,
   isAI: boolean
 ): number {
-  const base = calculatePersonalEloDelta(playerElo, opponentElo, outcome, isAI ? 32 : 20);
+  const base = calculatePersonalEloDelta(playerElo, opponentElo, outcome, 20);
   if (!isAI) {
     // Balanced human PvP swings (Chess.com-style, avoids harsh -24 to -32 drops vs lower-rated rivals)
     if (outcome === "win") return Math.max(6, Math.min(18, base));
@@ -170,16 +170,18 @@ export function calculatePersonalEloDeltaForMatch(
     return Math.max(-5, Math.min(5, base));
   }
   // Balanced personal ELO feedback for ladder AI games with anti-bot-farming caps
-  if (outcome === "win") {
-    if (playerElo >= opponentElo + 400) return 0;
-    if (playerElo >= opponentElo + 250) return 1;
-    const scaled = Math.round(10 + Math.max(0, opponentElo - 350) / 250);
-    return Math.max(2, Math.min(18, Math.max(scaled, base)));
+  if (playerElo >= opponentElo + 400) {
+    if (outcome === "win") return 2;
+    if (outcome === "loss") return -4;
+    return 0;
   }
-  if (outcome === "loss") {
-    const scaledLoss = Math.round(12 - Math.max(0, opponentElo - 350) / 350);
-    return -Math.max(8, Math.min(12, scaledLoss));
+  if (playerElo >= opponentElo + 250) {
+    if (outcome === "win") return 4;
+    if (outcome === "loss") return -5;
+    return 0;
   }
+  if (outcome === "win") return Math.max(5, Math.min(16, base));
+  if (outcome === "loss") return Math.max(-12, Math.min(-5, base));
   return Math.max(-2, Math.min(2, base));
 }
 
@@ -188,7 +190,7 @@ export interface ZillaEloOptions {
   aiRating?: number;
 }
 
-// Zilla war impact — symmetric balanced K-factor, human-only streak bonus, halved gain vs low-rated AI
+// Zilla war impact — symmetric balanced K-factor, human-only streak bonus, symmetric AI rating tiers
 export function calculateZillaEloDelta(
   playerZillaElo: number,
   rivalZillaElo: number,
@@ -196,16 +198,25 @@ export function calculateZillaEloDelta(
   winStreak = 0,
   options?: ZillaEloOptions
 ): number {
+  if (options?.isAI) {
+    const rawRating = Math.max(
+      MIN_AI_RATING,
+      Math.min(MAX_AI_RATING, Math.round(options.aiRating ?? rivalZillaElo))
+    );
+    const aiStake =
+      rawRating < 600
+        ? 3
+        : Math.min(10, 4 + Math.floor((rawRating - 600) / 200));
+    if (outcome === "win") return aiStake;
+    if (outcome === "loss") return -aiStake;
+    return 0;
+  }
+
   const expected = 1 / (1 + Math.pow(10, (rivalZillaElo - playerZillaElo) / 400));
   if (outcome === "win") {
     const base = Math.max(6, Math.min(16, Math.round(22 * (1 - expected))));
-    const streakBonus =
-      !options?.isAI && winStreak >= 3 ? Math.min(2, winStreak - 2) : 0;
-    let delta = Math.min(16, base + streakBonus);
-    if (options?.isAI && (options.aiRating ?? rivalZillaElo) < 800) {
-      delta = Math.max(1, Math.round(delta * 0.5));
-    }
-    return delta;
+    const streakBonus = winStreak >= 3 ? Math.min(2, winStreak - 2) : 0;
+    return Math.min(16, base + streakBonus);
   }
   if (outcome === "loss") {
     const base = Math.max(6, Math.min(16, Math.round(22 * expected)));
