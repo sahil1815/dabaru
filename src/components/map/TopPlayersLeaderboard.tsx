@@ -8,6 +8,7 @@ import {
   Search,
   Trophy,
   UserCheck,
+  UserPlus,
   Users,
   X,
 } from "lucide-react";
@@ -43,6 +44,51 @@ export function TopPlayersLeaderboard({
   const [totalQualified, setTotalQualified] = useState(0);
   const [minGames, setMinGames] = useState(MIN_GAMES_FALLBACK);
   const [myStanding, setMyStanding] = useState<MyPlayerStanding | null>(null);
+  const [friendBusy, setFriendBusy] = useState<Record<string, boolean>>({});
+  const [friendNotice, setFriendNotice] = useState<string | null>(null);
+
+  const handleLeaderboardFriendAction = useCallback(
+    async (p: PublicTopPlayer) => {
+      if (!profile.isRegistered || !p.isRegistered || p.isCurrentPlayer) return;
+      if (p.friendStatus === "friend" || p.friendStatus === "outgoing") return;
+      if (friendBusy[p.nickname]) return;
+
+      setFriendBusy((prev) => ({ ...prev, [p.nickname]: true }));
+      setFriendNotice(null);
+      try {
+        const res = await fetch("/api/friends", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "request", targetUsername: p.nickname }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          status?: "pending" | "accepted";
+          error?: string;
+        };
+        if (!res.ok || !data.ok) {
+          setFriendNotice(data.error || "Could not send friend request.");
+          return;
+        }
+        const nextStatus = data.status === "accepted" ? "friend" : "outgoing";
+        setPlayers((prev) =>
+          prev.map((row) =>
+            row.nickname === p.nickname ? { ...row, friendStatus: nextStatus } : row
+          )
+        );
+        setFriendNotice(
+          nextStatus === "friend"
+            ? `${p.nickname} is now your friend!`
+            : `Friend request sent to ${p.nickname}.`
+        );
+      } catch {
+        setFriendNotice("Network error while sending friend request.");
+      } finally {
+        setFriendBusy((prev) => ({ ...prev, [p.nickname]: false }));
+      }
+    },
+    [profile.isRegistered, friendBusy]
+  );
   const [serverDbConnected, setServerDbConnected] = useState<boolean>(dbConnected);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -171,6 +217,14 @@ export function TopPlayersLeaderboard({
               {totalQualified} ranked
             </span>
           )}
+          <span className="hidden sm:inline-flex items-center gap-2 text-[11px] text-[#A9C2B4] pl-1">
+            <span className="inline-flex items-center gap-1">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#35B57C]" /> Online
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#F9B233]" /> Playing
+            </span>
+          </span>
           <button
             type="button"
             onClick={() => void fetchPlayers({ silent: true })}
@@ -255,6 +309,19 @@ export function TopPlayersLeaderboard({
       )}
 
       {/* 3. Search + My Zilla Filter + Jump to Me */}
+      {friendNotice && (
+        <div className="px-3 py-1.5 rounded-lg bg-[#092019] border border-[#35B57C]/40 text-xs font-medium text-[#7BE0AE] flex items-center justify-between gap-2">
+          <span className="truncate">{friendNotice}</span>
+          <button
+            type="button"
+            onClick={() => setFriendNotice(null)}
+            aria-label="Dismiss message"
+            className="text-[#A9C2B4] hover:text-white cursor-pointer shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
       <div className="flex items-center gap-1.5 sm:gap-2">
         <div className="relative flex-1 min-w-0">
           <Search className="w-3.5 h-3.5 text-[#A9C2B4] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -327,6 +394,11 @@ export function TopPlayersLeaderboard({
               <th scope="col" className="py-2 px-1.5 font-semibold text-right">ELO</th>
               <th scope="col" className="py-2 px-1.5 font-semibold text-right hidden md:table-cell">W–L</th>
               <th scope="col" className="py-2 pr-2.5 pl-1 font-semibold text-right">Win%</th>
+              {profile.isRegistered && (
+                <th scope="col" className="py-2 pr-2.5 pl-1 font-semibold text-right w-10">
+                  <span className="sr-only">Friend</span>
+                </th>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -351,11 +423,16 @@ export function TopPlayersLeaderboard({
                   <td className="py-2.5 pr-2.5 pl-1">
                     <div className="h-3.5 w-8 ml-auto rounded bg-white/[0.06] animate-pulse" />
                   </td>
+                  {profile.isRegistered && (
+                    <td className="py-2.5 pr-2.5 pl-1">
+                      <div className="h-6 w-6 ml-auto rounded bg-white/[0.06] animate-pulse" />
+                    </td>
+                  )}
                 </tr>
               ))
             ) : error ? (
               <tr>
-                <td colSpan={6} className="py-8 px-4 text-center">
+                <td colSpan={profile.isRegistered ? 7 : 6} className="py-8 px-4 text-center">
                   <p className="text-xs text-[#FCA5A5] mb-2">{error}</p>
                   <button
                     type="button"
@@ -368,7 +445,7 @@ export function TopPlayersLeaderboard({
               </tr>
             ) : filtered.length === 0 ? (
               <tr>
-                <td colSpan={6} className="py-8 px-4 text-center text-[#A9C2B4]">
+                <td colSpan={profile.isRegistered ? 7 : 6} className="py-8 px-4 text-center text-[#A9C2B4]">
                   {players.length === 0 ? (
                     <span>
                       No players have completed {minGames} matches yet. Be the first to claim #1 for{" "}
@@ -422,6 +499,20 @@ export function TopPlayersLeaderboard({
                     <td className="py-2 px-1.5 min-w-0">
                       <div className="flex flex-col gap-0.5 min-w-0">
                         <div className="flex items-center gap-1 min-w-0">
+                          {p.onlineStatus === "online" ? (
+                            <span
+                              title="Online now"
+                              className="relative flex h-2 w-2 shrink-0 mr-0.5"
+                            >
+                              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#35B57C] opacity-65" />
+                              <span className="relative inline-flex rounded-full h-2 w-2 bg-[#35B57C]" />
+                            </span>
+                          ) : p.onlineStatus === "playing" ? (
+                            <span
+                              title="In a game"
+                              className="inline-flex h-2 w-2 rounded-full bg-[#F9B233] shrink-0 mr-0.5"
+                            />
+                          ) : null}
                           <span
                             className={`font-semibold truncate max-w-[140px] sm:max-w-[170px] ${
                               isMe ? "text-[#F9B233]" : "text-white"
@@ -500,6 +591,49 @@ export function TopPlayersLeaderboard({
                     <td className="py-2 pr-2.5 pl-1 text-right font-mono text-[#A9C2B4] tabular-nums">
                       {p.totalGames > 0 ? `${p.winRate.toFixed(0)}%` : "—"}
                     </td>
+
+                    {profile.isRegistered && (
+                      <td className="py-2 pr-2.5 pl-0.5 text-right">
+                        {p.isRegistered && !isMe ? (
+                          p.friendStatus === "friend" ? (
+                            <span
+                              title="Friends"
+                              className="inline-flex items-center justify-center w-6 h-6 rounded-md bg-[#35B57C]/15 border border-[#35B57C]/40 text-[#7BE0AE]"
+                            >
+                              <UserCheck className="w-3.5 h-3.5" />
+                            </span>
+                          ) : p.friendStatus === "outgoing" ? (
+                            <span
+                              title="Request sent"
+                              className="inline-flex items-center justify-center w-6 h-6 rounded-md bg-[#F9B233]/12 border border-[#F9B233]/35 text-[#FCD34D] text-[11px] font-bold"
+                            >
+                              ✓
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={Boolean(friendBusy[p.nickname])}
+                              onClick={() => void handleLeaderboardFriendAction(p)}
+                              title={
+                                p.friendStatus === "incoming"
+                                  ? `Accept friend request from ${p.nickname}`
+                                  : `Add ${p.nickname} as friend`
+                              }
+                              aria-label={`Add ${p.nickname} as friend`}
+                              className={`inline-flex items-center justify-center w-6 h-6 rounded-md border transition-colors cursor-pointer disabled:opacity-50 ${
+                                p.friendStatus === "incoming"
+                                  ? "bg-[#F9B233]/20 border-[#F9B233]/60 text-[#FCD34D] hover:bg-[#F9B233]/30"
+                                  : "bg-[#1B4A3F] border-white/[0.12] text-[#E3E9D8] hover:border-[#35B57C]/60 hover:text-[#7BE0AE]"
+                              }`}
+                            >
+                              <UserPlus className="w-3.5 h-3.5" />
+                            </button>
+                          )
+                        ) : (
+                          <span className="inline-block w-6 text-center text-[#567668]">—</span>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 );
               })

@@ -220,6 +220,14 @@ function buildEmptyQueueActivity(): QueueActivityMap {
   ) as QueueActivityMap;
 }
 
+export interface IncomingFriendChallenge {
+  roomId: string;
+  hostName: string;
+  hostZillaId: string;
+  hostElo: number;
+  timeControl: TimeControlId;
+}
+
 interface DabaruContextValue {
   hydrated: boolean;
   dbConnected: boolean;
@@ -232,6 +240,9 @@ interface DabaruContextValue {
   queueActivity: QueueActivityMap;
   anyWaitingCount: number;
   totalWaitingRivals: number;
+  pendingFriendRequests: number;
+  onlineFriendsCount: number;
+  incomingFriendChallenge: IncomingFriendChallenge | null;
   lastSyncError: string | null;
   updateAvailable: boolean;
   applyPendingUpdate: () => boolean;
@@ -277,6 +288,9 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
   const [queueActivity, setQueueActivity] = useState<QueueActivityMap>(buildEmptyQueueActivity);
   const [anyWaitingCount, setAnyWaitingCount] = useState(0);
   const [totalWaitingRivals, setTotalWaitingRivals] = useState(0);
+  const [pendingFriendRequests, setPendingFriendRequests] = useState(0);
+  const [onlineFriendsCount, setOnlineFriendsCount] = useState(0);
+  const [incomingFriendChallenge, setIncomingFriendChallenge] = useState<IncomingFriendChallenge | null>(null);
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const [selectedMapZillaId, setSelectedMapZillaId] = useState<string | null>(null);
 
@@ -490,6 +504,9 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
         queueActivity?: Partial<QueueActivityMap>;
         anyWaitingCount?: number;
         totalWaitingRivals?: number;
+        pendingFriendRequests?: number;
+        onlineFriendsCount?: number;
+        incomingFriendChallenge?: IncomingFriendChallenge | null;
         totalMatches?: number;
         playerId?: string | null;
         profile?: PlayerProfile | null;
@@ -542,6 +559,15 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
       }
       if (typeof data.totalWaitingRivals === "number") {
         setTotalWaitingRivals(Math.max(0, data.totalWaitingRivals));
+      }
+      if (typeof data.pendingFriendRequests === "number") {
+        setPendingFriendRequests(Math.max(0, data.pendingFriendRequests));
+      }
+      if (typeof data.onlineFriendsCount === "number") {
+        setOnlineFriendsCount(Math.max(0, data.onlineFriendsCount));
+      }
+      if (data.incomingFriendChallenge !== undefined) {
+        setIncomingFriendChallenge(data.incomingFriendChallenge);
       }
 
       // Only apply server profile if no newer local profile/match mutation occurred mid-flight
@@ -978,6 +1004,9 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
     };
     profileRef.current = freshGuest;
     setProfile(freshGuest);
+    setPendingFriendRequests(0);
+    setOnlineFriendsCount(0);
+    setIncomingFriendChallenge(null);
     try {
       localStorage.setItem(PLAYER_ID_KEY, newGuestId);
       localStorage.removeItem(PROFILE_KEY);
@@ -1268,6 +1297,9 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
       queueActivity,
       anyWaitingCount,
       totalWaitingRivals,
+      pendingFriendRequests,
+      onlineFriendsCount,
+      incomingFriendChallenge,
       lastSyncError,
       updateAvailable,
       applyPendingUpdate,
@@ -1297,6 +1329,9 @@ export function DabaruProvider({ children }: { children: React.ReactNode }) {
       queueActivity,
       anyWaitingCount,
       totalWaitingRivals,
+      pendingFriendRequests,
+      onlineFriendsCount,
+      incomingFriendChallenge,
       lastSyncError,
       updateAvailable,
       applyPendingUpdate,

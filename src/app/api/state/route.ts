@@ -264,6 +264,65 @@ export async function GET(req: NextRequest) {
       }
     }
 
+    // Friend request badge, online friends count, and direct live friend invite (registered accounts only)
+    let pendingFriendRequests = 0;
+    let onlineFriendsCount = 0;
+    let incomingFriendChallenge: {
+      roomId: string;
+      hostName: string;
+      hostZillaId: string;
+      hostElo: number;
+      timeControl: TimeControlId;
+    } | null = null;
+
+    if (auth.isAuthenticatedUser && effectivePlayerId) {
+      try {
+        const [reqRows] = await pool.query<RowDataPacket[]>(
+          `SELECT COUNT(*) AS cnt
+           FROM friendships f
+           INNER JOIN players p ON p.id = f.requester_id
+           WHERE f.addressee_id = ? AND f.status = 'pending' AND COALESCE(p.is_banned, 0) = 0`,
+          [effectivePlayerId]
+        );
+        pendingFriendRequests = Number(reqRows[0]?.cnt ?? 0);
+
+        const [onRows] = await pool.query<RowDataPacket[]>(
+          `SELECT COUNT(DISTINCT CASE WHEN f.requester_id = ? THEN f.addressee_id ELSE f.requester_id END) AS cnt
+           FROM friendships f
+           INNER JOIN active_sessions s
+             ON s.player_id = CASE WHEN f.requester_id = ? THEN f.addressee_id ELSE f.requester_id END
+             AND s.last_seen >= (NOW() - INTERVAL 90 SECOND)
+           WHERE f.status = 'accepted' AND (f.requester_id = ? OR f.addressee_id = ?)`,
+          [effectivePlayerId, effectivePlayerId, effectivePlayerId, effectivePlayerId]
+        );
+        onlineFriendsCount = Number(onRows[0]?.cnt ?? 0);
+
+        const [invRows] = await pool.query<RowDataPacket[]>(
+          `SELECT room_id, host_name, host_zilla_id, host_elo, time_control
+           FROM live_rooms
+           WHERE target_player_id = ?
+             AND status = 'waiting'
+             AND mode = 'friend'
+             AND updated_at >= (NOW() - INTERVAL 3 MINUTE)
+           ORDER BY created_at DESC
+           LIMIT 1`,
+          [effectivePlayerId]
+        );
+        if (invRows.length > 0) {
+          const inv = invRows[0];
+          incomingFriendChallenge = {
+            roomId: String(inv.room_id),
+            hostName: String(inv.host_name || "Friend"),
+            hostZillaId: DISTRICT_MAP[inv.host_zilla_id] ? String(inv.host_zilla_id) : "dhaka",
+            hostElo: Number(inv.host_elo ?? 1200),
+            timeControl: normalizeTimeControl(inv.time_control),
+          };
+        }
+      } catch {
+        // Non-fatal: keep /api/state healthy even if social tables are still bootstrapping
+      }
+    }
+
     const res = NextResponse.json(
       {
         dbConnected: true,
@@ -276,6 +335,9 @@ export async function GET(req: NextRequest) {
         queueActivity,
         anyWaitingCount,
         totalWaitingRivals,
+        pendingFriendRequests,
+        onlineFriendsCount,
+        incomingFriendChallenge,
         playerId: effectivePlayerId,
         profile,
       },

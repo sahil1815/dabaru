@@ -191,7 +191,8 @@ export interface MatchmakingProvider {
   ): Promise<MatchFoundPayload>;
   createFriendRoom(
     player: PlayerSummary,
-    timeControl: TimeControlId
+    timeControl: TimeControlId,
+    targetUsername?: string
   ): Promise<{ roomId: string; hostColor: Color; timeControl: TimeControlId } | null>;
   previewFriendRoom(rawCode: string): Promise<FriendRoomPreview | null>;
   waitForFriend(
@@ -1007,7 +1008,8 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
 
   public async createFriendRoom(
     player: PlayerSummary,
-    timeControl: TimeControlId
+    timeControl: TimeControlId,
+    targetUsername?: string
   ): Promise<{ roomId: string; hostColor: Color; timeControl: TimeControlId } | null> {
     try {
       const res = await fetch("/api/matchmaking", {
@@ -1020,6 +1022,7 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
           zillaId: player.zillaId,
           elo: player.elo,
           timeControl,
+          ...(targetUsername ? { targetUsername } : {}),
         }),
       });
       if (!res.ok) return null;

@@ -173,6 +173,8 @@ async function runSchemaBootstrap(): Promise<void> {
          (SELECT guest_blur_sec FROM matches LIMIT 1) AS m_gblur_chk,
          (SELECT status FROM player_reports LIMIT 1) AS pr_chk,
          (SELECT source FROM analysis_events LIMIT 1) AS ae_chk,
+         (SELECT status FROM friendships LIMIT 1) AS fr_chk,
+         (SELECT target_player_id FROM live_rooms LIMIT 1) AS r_tgt_chk,
          (SELECT COLUMN_TYPE FROM INFORMATION_SCHEMA.COLUMNS
           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'live_rooms' AND COLUMN_NAME = 'recorded'
           LIMIT 1) AS r_recorded_type,
@@ -451,6 +453,28 @@ async function runSchemaBootstrap(): Promise<void> {
       INDEX idx_analysis_match (match_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
   `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS friendships (
+      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      requester_id VARCHAR(64) NOT NULL,
+      addressee_id VARCHAR(64) NOT NULL,
+      status ENUM('pending','accepted','blocked') NOT NULL DEFAULT 'pending',
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      UNIQUE KEY uq_friend_pair (requester_id, addressee_id),
+      INDEX idx_friend_addressee_status (addressee_id, status),
+      INDEX idx_friend_requester_status (requester_id, status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  `);
+
+  await ensureColumn(pool, "live_rooms", "target_player_id", "VARCHAR(64) NULL");
+  await ensureIndex(
+    pool,
+    "live_rooms",
+    "idx_live_rooms_target",
+    "CREATE INDEX idx_live_rooms_target ON live_rooms (target_player_id, status, updated_at)"
+  );
 
   // Idempotent column migrations for pre-existing tables
   await ensureColumn(pool, "matches", "room_id", "VARCHAR(32) NULL");

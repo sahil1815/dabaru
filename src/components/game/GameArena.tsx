@@ -196,6 +196,9 @@ export function GameArena() {
     queueActivity,
     anyWaitingCount,
     totalWaitingRivals,
+    pendingFriendRequests,
+    onlineFriendsCount,
+    incomingFriendChallenge,
     lastSyncError,
     updateAvailable,
     applyPendingUpdate,
@@ -229,12 +232,13 @@ export function GameArena() {
 
   // Real 1v1 Friend Challenge modal & incoming invite state
   const [challengeModalOpen, setChallengeModalOpen] = useState(false);
-  const [challengeModalTab, setChallengeModalTab] = useState<"create" | "join">("create");
+  const [challengeModalTab, setChallengeModalTab] = useState<"friends" | "create" | "join">("create");
   const [challengeCreating, setChallengeCreating] = useState(false);
   const [challengeRoomId, setChallengeRoomId] = useState<string | null>(null);
   const [challengeTc, setChallengeTc] = useState<TimeControlId>("1+0");
   const [challengeError, setChallengeError] = useState<string | null>(null);
   const challengeAbortRef = useRef<AbortController | null>(null);
+  const dismissedInviteRoomsRef = useRef<Set<string>>(new Set());
   const [pendingChallenge, setPendingChallenge] = useState<FriendRoomPreview | null>(null);
   const [challengeNotice, setChallengeNotice] = useState<string | null>(null);
 
@@ -2214,6 +2218,45 @@ export function GameArena() {
     ]
   );
 
+  // Surface live direct challenges from accepted friends via the existing Accept/Dismiss card
+  useEffect(() => {
+    if (!hydrated || !profile.isRegistered || phase !== "idle" || !incomingFriendChallenge) {
+      return;
+    }
+    const { roomId: invRoomId, hostName, hostZillaId, hostElo, timeControl } = incomingFriendChallenge;
+    if (dismissedInviteRoomsRef.current.has(invRoomId)) return;
+    if (pendingChallenge?.roomId === invRoomId) return;
+    if (challengeRoomId === invRoomId) return;
+    const z = getDistrictById(hostZillaId);
+    setPendingChallenge({
+      exists: true,
+      roomId: invRoomId,
+      status: "waiting",
+      timeControl,
+      hostName,
+      hostZillaId: z.id,
+      hostZillaName: z.name,
+      hostZillaBnName: z.bnName,
+      hostElo,
+    });
+  }, [hydrated, profile.isRegistered, phase, incomingFriendChallenge, pendingChallenge, challengeRoomId]);
+
+  const dismissPendingChallenge = useCallback(() => {
+    const rid = pendingChallenge?.roomId;
+    if (rid) {
+      dismissedInviteRoomsRef.current.add(rid);
+      if (profile.isRegistered) {
+        void fetch("/api/friends", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "dismiss_invite", roomId: rid }),
+        }).catch(() => {});
+      }
+    }
+    setPendingChallenge(null);
+    clearChallengeFromUrl();
+  }, [pendingChallenge, profile.isRegistered, clearChallengeFromUrl]);
+
   // Detect ?challenge=CODE on page load and preview from MySQL (do NOT strip URL until handled!)
   const challengeHandledRef = useRef(false);
   useEffect(() => {
@@ -2568,7 +2611,7 @@ export function GameArena() {
   }, [cancelPendingFriendRoom]);
 
   const createAndWaitForFriend = useCallback(
-    async (tc: TimeControlId) => {
+    async (tc: TimeControlId, targetUsername?: string) => {
       if (profile.isBanned) {
         setBannedModalOpen(true);
         return;
@@ -2603,7 +2646,8 @@ export function GameArena() {
           streak: profile.winStreak,
           isAI: false,
         },
-        tc
+        tc,
+        targetUsername
       );
 
       setChallengeCreating(false);
@@ -2726,11 +2770,54 @@ export function GameArena() {
     setChallengeModalOpen(true);
   }, [profile.isBanned, cancelPendingFriendRoom]);
 
+  const openFriendsModal = useCallback(() => {
+    if (profile.isBanned) {
+      setBannedModalOpen(true);
+      return;
+    }
+    cancelPendingFriendRoom();
+    setChallengeModalTab("friends");
+    setPostGameOpen(false);
+    setChallengeModalOpen(true);
+  }, [profile.isBanned, cancelPendingFriendRoom]);
+
+  const handleChallengeSpecificFriend = useCallback(
+    (friendUsername: string, tc: TimeControlId) => {
+      void createAndWaitForFriend(tc, friendUsername);
+      showToast(`Live ${TIME_CONTROLS[tc].shortLabel} challenge sent to ${friendUsername}!`);
+    },
+    [createAndWaitForFriend, showToast]
+  );
+
+  const handleSendPostGameFriendRequest = useCallback(async () => {
+    if (!opponent || opponent.isAI) {
+      return { ok: false, error: "Invalid opponent." };
+    }
+    const res = await fetch("/api/friends", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "request", targetUsername: opponent.nickname }),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      status?: string;
+      error?: string;
+    };
+    if (res.ok && data.ok) {
+      void refreshState();
+      return { ok: true, status: data.status };
+    }
+    return { ok: false, error: data.error || "Could not send request." };
+  }, [opponent, refreshState]);
+
   const handleChallengeTabChange = useCallback(
-    (tab: "create" | "join") => {
+    (tab: "friends" | "create" | "join") => {
       if (tab === "join") {
         cancelPendingFriendRoom();
         setChallengeModalTab("join");
+      } else if (tab === "friends") {
+        cancelPendingFriendRoom();
+        setChallengeModalTab("friends");
       } else {
         setChallengeModalTab("create");
         if (!challengeRoomId && !challengeCreating) {
@@ -4227,10 +4314,7 @@ export function GameArena() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => {
-                          setPendingChallenge(null);
-                          clearChallengeFromUrl();
-                        }}
+                        onClick={dismissPendingChallenge}
                         className="btn-chess-secondary w-full py-2.5 rounded-xl text-xs font-semibold text-[#A9C2B4] cursor-pointer"
                       >
                         Dismiss
@@ -4265,21 +4349,48 @@ export function GameArena() {
                             : `Play ${TIME_CONTROLS[selectedTc].shortLabel} for ${playerZilla.name}`
                           : `Play for ${playerZilla.name}`}
                       </button>
-                      <div className="flex items-center justify-between text-xs pt-0.5">
+                      <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={openFriendsModal}
+                          className={`btn-chess-secondary py-2 px-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer ${
+                            pendingFriendRequests > 0 ? "!border-[#F9B233]/65" : ""
+                          }`}
+                        >
+                          <Users className="w-3.5 h-3.5 text-[#F9B233] shrink-0" />
+                          <span>Friends</span>
+                          {pendingFriendRequests > 0 ? (
+                            <span className="px-1.5 py-0.5 rounded-full bg-[#F9B233] text-[#06251C] text-[10.5px] font-extrabold leading-none tabular-nums">
+                              {pendingFriendRequests}
+                            </span>
+                          ) : onlineFriendsCount > 0 ? (
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#35B57C] shrink-0" title={`${onlineFriendsCount} online`} />
+                          ) : null}
+                        </button>
                         <button
                           type="button"
                           onClick={handleCopyChallenge}
-                          className="font-semibold text-[#FBF3DF] hover:text-[#7BE0AE] transition-colors cursor-pointer"
+                          className="btn-chess-secondary py-2 px-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer"
                         >
-                          {copiedChallenge ? "Link Copied!" : "Challenge a friend"}
+                          {copiedChallenge ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 text-[#35B57C] shrink-0" />
+                              <span>Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Link2 className="w-3.5 h-3.5 text-[#A9C2B4] shrink-0" />
+                              <span>Share</span>
+                            </>
+                          )}
                         </button>
                         <button
                           type="button"
                           onClick={openJoinByCodeModal}
-                          className="inline-flex items-center gap-1 font-semibold text-[#7BE0AE] hover:text-white transition-colors cursor-pointer"
+                          className="btn-chess-secondary py-2 px-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer"
                         >
-                          <KeyRound className="w-3.5 h-3.5" />
-                          Join by code
+                          <KeyRound className="w-3.5 h-3.5 text-[#7BE0AE] shrink-0" />
+                          <span>Join Code</span>
                         </button>
                       </div>
                     </>
@@ -4697,10 +4808,7 @@ export function GameArena() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => {
-                          setPendingChallenge(null);
-                          clearChallengeFromUrl();
-                        }}
+                        onClick={dismissPendingChallenge}
                         className="btn-chess-secondary w-full py-2.5 rounded-xl text-xs font-semibold text-[#A9C2B4] cursor-pointer"
                       >
                         Dismiss
@@ -4776,12 +4884,30 @@ export function GameArena() {
                               : `Play ${TIME_CONTROLS[selectedTc].shortLabel} for ${playerZilla.name}`
                             : `Play for ${playerZilla.name}`}
                       </button>
-                      <div className="grid grid-cols-2 gap-2">
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <button
+                          type="button"
+                          disabled={phase === "searching"}
+                          onClick={openFriendsModal}
+                          className={`btn-chess-secondary py-2.5 px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer ${
+                            pendingFriendRequests > 0 ? "!border-[#F9B233]/65" : ""
+                          }`}
+                        >
+                          <Users className="w-3.5 h-3.5 text-[#F9B233] shrink-0" />
+                          <span>Friends</span>
+                          {pendingFriendRequests > 0 ? (
+                            <span className="px-1.5 py-0.5 rounded-full bg-[#F9B233] text-[#06251C] text-[10.5px] font-extrabold leading-none tabular-nums">
+                              {pendingFriendRequests}
+                            </span>
+                          ) : onlineFriendsCount > 0 ? (
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#35B57C] shrink-0" title={`${onlineFriendsCount} online`} />
+                          ) : null}
+                        </button>
                         <button
                           type="button"
                           disabled={phase === "searching"}
                           onClick={handleCopyChallenge}
-                          className="btn-chess-secondary py-2.5 px-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                          className="btn-chess-secondary py-2.5 px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer"
                         >
                           {copiedChallenge ? (
                             <>
@@ -4789,7 +4915,7 @@ export function GameArena() {
                             </>
                           ) : (
                             <>
-                              <Link2 className="w-3.5 h-3.5 text-[#A9C2B4] shrink-0" /> Challenge Friend
+                              <Link2 className="w-3.5 h-3.5 text-[#A9C2B4] shrink-0" /> Share
                             </>
                           )}
                         </button>
@@ -4797,9 +4923,9 @@ export function GameArena() {
                           type="button"
                           disabled={phase === "searching"}
                           onClick={openJoinByCodeModal}
-                          className="btn-chess-secondary py-2.5 px-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                          className="btn-chess-secondary py-2.5 px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer"
                         >
-                          <KeyRound className="w-3.5 h-3.5 text-[#7BE0AE] shrink-0" /> Join by Code
+                          <KeyRound className="w-3.5 h-3.5 text-[#7BE0AE] shrink-0" /> Join Code
                         </button>
                       </div>
                     </div>
@@ -5395,6 +5521,14 @@ export function GameArena() {
           roomId={challengeRoomId}
           timeControl={challengeTc}
           error={challengeError}
+          isRegistered={Boolean(profile.isRegistered)}
+          pendingFriendRequests={pendingFriendRequests}
+          onOpenAuth={() => {
+            setAuthInitialTab("signup");
+            setAuthModalOpen(true);
+          }}
+          onChallengeFriend={handleChallengeSpecificFriend}
+          onFriendsChanged={() => void refreshState()}
           onTabChange={handleChallengeTabChange}
           onChangeTimeControl={(tc) => setChallengeTc(tc)}
           onCreateRoom={(tc) => createAndWaitForFriend(tc)}
@@ -5446,6 +5580,8 @@ export function GameArena() {
                 setPostGameOpen(false);
                 setReportModalOpen(true);
               }}
+              canAddFriend={Boolean(profile.isRegistered && isHumanMatch && opponent && !opponent.isAI)}
+              onSendFriendRequest={handleSendPostGameFriendRequest}
               canRematch={canRematchNow}
               rematchState={rematchState}
               rematchCountdownSec={rematchCountdownSec}

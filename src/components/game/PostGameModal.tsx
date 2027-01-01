@@ -17,6 +17,7 @@ import {
   RotateCcw,
   Share2,
   Swords,
+  UserPlus,
   X,
 } from "lucide-react";
 import { type MatchImpact, type RankedZilla } from "@/lib/leaderboardStore";
@@ -46,6 +47,8 @@ interface PostGameModalProps {
   canReportOpponent?: boolean;
   alreadyReported?: boolean;
   onOpenReport?: () => void;
+  canAddFriend?: boolean;
+  onSendFriendRequest?: () => Promise<{ ok: boolean; status?: string; error?: string }>;
   canRematch?: boolean;
   rematchState?: RematchState;
   rematchCountdownSec?: number | null;
@@ -137,6 +140,8 @@ export function PostGameModal({
   canReportOpponent = false,
   alreadyReported = false,
   onOpenReport,
+  canAddFriend = false,
+  onSendFriendRequest,
   canRematch = false,
   rematchState = "idle",
   rematchCountdownSec = null,
@@ -146,16 +151,40 @@ export function PostGameModal({
   onDeclineRematch,
 }: PostGameModalProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const [friendReqState, setFriendReqState] = useState<"idle" | "sending" | "pending" | "accepted" | "error">("idle");
+  const [friendReqError, setFriendReqError] = useState<string | null>(null);
 
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
     if (open) {
+      setFriendReqState("idle");
+      setFriendReqError(null);
       safeShowModal(dialog);
     } else {
       safeCloseDialog(dialog);
     }
   }, [open]);
+
+  const handleAddFriendClick = async () => {
+    if (!onSendFriendRequest || friendReqState === "sending" || friendReqState === "pending" || friendReqState === "accepted") {
+      return;
+    }
+    setFriendReqState("sending");
+    setFriendReqError(null);
+    try {
+      const res = await onSendFriendRequest();
+      if (!res.ok) {
+        setFriendReqState("error");
+        setFriendReqError(res.error || "Could not send request.");
+        return;
+      }
+      setFriendReqState(res.status === "accepted" ? "accepted" : "pending");
+    } catch {
+      setFriendReqState("error");
+      setFriendReqError("Network error.");
+    }
+  };
 
   const isWin = impact.outcome === "win";
   const isDraw = impact.outcome === "draw";
@@ -295,6 +324,40 @@ export function PostGameModal({
               <span className="text-[11px] text-[#A9C2B4] -mt-1 truncate max-w-[112px]">
                 {opponentZillaName}
               </span>
+              {canAddFriend && !opponentIsAI && onSendFriendRequest && (
+                <div className="flex flex-col items-center gap-0.5 mt-0.5">
+                  <button
+                    type="button"
+                    disabled={friendReqState === "sending" || friendReqState === "pending" || friendReqState === "accepted"}
+                    onClick={() => void handleAddFriendClick()}
+                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[11px] font-bold transition-colors whitespace-nowrap ${
+                      friendReqState === "pending" || friendReqState === "accepted"
+                        ? "bg-[#35B57C]/18 border-[#35B57C]/50 text-[#7BE0AE] cursor-default"
+                        : "bg-[#F9B233]/16 hover:bg-[#F9B233]/26 border-[#F9B233]/50 text-[#FCD34D] cursor-pointer"
+                    } disabled:opacity-80`}
+                  >
+                    {friendReqState === "sending" ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : friendReqState === "pending" || friendReqState === "accepted" ? (
+                      <Check className="w-3 h-3" />
+                    ) : (
+                      <UserPlus className="w-3 h-3" />
+                    )}
+                    <span>
+                      {friendReqState === "accepted"
+                        ? "Friends"
+                        : friendReqState === "pending"
+                          ? "Requested"
+                          : "Add Friend"}
+                    </span>
+                  </button>
+                  {friendReqError && (
+                    <span className="text-[10.5px] text-[#FCA5A5] text-center max-w-[120px] leading-tight">
+                      {friendReqError}
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </div>

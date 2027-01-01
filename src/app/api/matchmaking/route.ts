@@ -698,6 +698,8 @@ async function handlePost(req: NextRequest) {
       const reqNickname = String(body.nickname || "Friend").slice(0, 22);
       const reqZillaId = DISTRICT_MAP[String(body.zillaId)] ? String(body.zillaId) : "dhaka";
       const reqElo = Math.max(400, Math.min(2800, Math.round(Number(body.elo) || 1200)));
+      const rawTargetUsername =
+        typeof body.targetUsername === "string" ? body.targetUsername.trim().slice(0, 32) : "";
       const ident = await resolveLockedIdentity(pool, reqPlayerId, reqNickname, reqZillaId, reqElo);
       const { playerId, nickname, zillaId, elo } = ident;
       const tc = normalizeTimeControl(body.timeControl);
@@ -720,14 +722,52 @@ async function handlePost(req: NextRequest) {
         );
       }
 
+      let targetPlayerId: string | null = null;
+      if (rawTargetUsername) {
+        const auth = await resolveAuthenticatedPlayer(pool);
+        if (!auth.isAuthenticatedUser || !auth.playerId) {
+          return NextResponse.json(
+            { ok: false, error: "Please sign in to challenge a friend directly." },
+            { status: 401 }
+          );
+        }
+        const [tRows] = await pool.query<RowDataPacket[]>(
+          `SELECT id, is_registered, COALESCE(is_banned, 0) AS is_banned
+           FROM players WHERE username_lower = ? LIMIT 1`,
+          [rawTargetUsername.toLowerCase()]
+        );
+        if (
+          tRows.length === 0 ||
+          Number(tRows[0].is_registered ?? 0) !== 1 ||
+          Number(tRows[0].is_banned ?? 0) === 1
+        ) {
+          return NextResponse.json({ ok: false, error: "Friend not found." }, { status: 404 });
+        }
+        const candidateTargetId = String(tRows[0].id);
+        const [fRows] = await pool.query<RowDataPacket[]>(
+          `SELECT id FROM friendships
+           WHERE status = 'accepted'
+             AND ((requester_id = ? AND addressee_id = ?) OR (requester_id = ? AND addressee_id = ?))
+           LIMIT 1`,
+          [auth.playerId, candidateTargetId, candidateTargetId, auth.playerId]
+        );
+        if (fRows.length === 0) {
+          return NextResponse.json(
+            { ok: false, error: "You can only send direct invites to accepted friends." },
+            { status: 403 }
+          );
+        }
+        targetPlayerId = candidateTargetId;
+      }
+
       let allocatedRoomId: string | null = null;
       for (let attempt = 0; attempt < 5; attempt++) {
         const candidateId = attempt === 0 && requested.length >= 4 ? requested : makeRoomId(6);
         const [insertRes] = await pool.query<ResultSetHeader>(
           `INSERT IGNORE INTO live_rooms
-           (room_id, status, mode, time_control, host_id, host_name, host_zilla_id, host_elo, host_color, moves_json, reactions_json, white_ms, black_ms, recorded)
-           VALUES (?, 'waiting', 'friend', ?, ?, ?, ?, ?, ?, '[]', '[]', ?, ?, 0)`,
-          [candidateId, tc, playerId, nickname, zillaId, elo, hostColor, initMs, initMs]
+           (room_id, status, mode, time_control, host_id, host_name, host_zilla_id, host_elo, host_color, target_player_id, moves_json, reactions_json, white_ms, black_ms, recorded)
+           VALUES (?, 'waiting', 'friend', ?, ?, ?, ?, ?, ?, ?, '[]', '[]', ?, ?, 0)`,
+          [candidateId, tc, playerId, nickname, zillaId, elo, hostColor, targetPlayerId, initMs, initMs]
         );
         if (insertRes.affectedRows > 0) {
           allocatedRoomId = candidateId;
@@ -744,9 +784,9 @@ async function handlePost(req: NextRequest) {
         ) {
           await pool.query(
             `UPDATE live_rooms
-             SET host_name = ?, host_zilla_id = ?, host_elo = ?, time_control = ?, updated_at = NOW()
+             SET host_name = ?, host_zilla_id = ?, host_elo = ?, time_control = ?, target_player_id = ?, updated_at = NOW()
              WHERE room_id = ? AND host_id = ? AND status = 'waiting'`,
-            [nickname, zillaId, elo, tc, candidateId, playerId]
+            [nickname, zillaId, elo, tc, targetPlayerId, candidateId, playerId]
           );
           allocatedRoomId = candidateId;
           break;

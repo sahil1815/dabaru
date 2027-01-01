@@ -25,6 +25,8 @@ export interface PublicTopPlayer {
   bestStreak: number;
   isRegistered: boolean;
   isCurrentPlayer: boolean;
+  onlineStatus: "online" | "playing" | "offline";
+  friendStatus: "none" | "friend" | "outgoing" | "incoming";
 }
 
 export interface MyPlayerStanding {
@@ -377,6 +379,61 @@ async function handleGet(req: NextRequest) {
       return Boolean(targetId) && targetId === id && !isRegistered;
     };
 
+    // Live online status + friendship state for visible leaderboard rows (small single batched query each)
+    const onlineById = new Map<string, "online" | "playing">();
+    const friendStatusById = new Map<string, "friend" | "outgoing" | "incoming">();
+    const visibleIds = reconciledPlayers.map((p) => p.id);
+    if (visibleIds.length > 0) {
+      try {
+        const placeholders = visibleIds.map(() => "?").join(",");
+        const [sessRows] = await pool.query<RowDataPacket[]>(
+          `SELECT player_id, activity
+           FROM active_sessions
+           WHERE player_id IN (${placeholders})
+             AND last_seen >= (NOW() - INTERVAL 90 SECOND)`,
+          visibleIds
+        );
+        for (const sr of sessRows) {
+          const pid = String(sr.player_id || "");
+          if (!pid) continue;
+          const isPlaying = String(sr.activity || "") === "playing";
+          if (isPlaying || !onlineById.has(pid)) {
+            onlineById.set(pid, isPlaying ? "playing" : "online");
+          }
+        }
+      } catch {
+        // Non-fatal: leaderboard still renders without presence dots
+      }
+
+      if (userSession?.playerId) {
+        try {
+          const placeholders = visibleIds.map(() => "?").join(",");
+          const [fRows] = await pool.query<RowDataPacket[]>(
+            `SELECT requester_id, addressee_id, status
+             FROM friendships
+             WHERE status IN ('pending', 'accepted')
+               AND (
+                 (requester_id = ? AND addressee_id IN (${placeholders}))
+                 OR (addressee_id = ? AND requester_id IN (${placeholders}))
+               )`,
+            [userSession.playerId, ...visibleIds, userSession.playerId, ...visibleIds]
+          );
+          for (const fr of fRows) {
+            const reqId = String(fr.requester_id);
+            const addrId = String(fr.addressee_id);
+            const otherId = reqId === userSession.playerId ? addrId : reqId;
+            if (String(fr.status) === "accepted") {
+              friendStatusById.set(otherId, "friend");
+            } else {
+              friendStatusById.set(otherId, reqId === userSession.playerId ? "outgoing" : "incoming");
+            }
+          }
+        } catch {
+          // Non-fatal: leaderboard still renders if friendships table is still bootstrapping
+        }
+      }
+    }
+
     // Strip internal player `id` before returning to client
     const publicPlayers: PublicTopPlayer[] = reconciledPlayers.map((p) => ({
       rank: p.rank,
@@ -392,6 +449,8 @@ async function handleGet(req: NextRequest) {
       bestStreak: p.bestStreak,
       isRegistered: p.isRegistered,
       isCurrentPlayer: isSelf(p.id, p.isRegistered),
+      onlineStatus: onlineById.get(p.id) ?? "offline",
+      friendStatus: friendStatusById.get(p.id) ?? "none",
     }));
 
     const payload: PlayersLeaderboardResponse = {
