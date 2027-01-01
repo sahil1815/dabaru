@@ -15,6 +15,9 @@ import {
   Swords,
   Timer,
   Users,
+  Volume1,
+  Volume2,
+  VolumeX,
   X,
   Zap,
 } from "lucide-react";
@@ -22,6 +25,7 @@ import { getDistrictById, POPULAR_DISTRICT_IDS, searchDistricts } from "@/data/d
 import { generateDefaultHandle } from "@/data/rivals";
 import { TIME_CONTROLS, TIME_CONTROL_IDS, useDabaru, type TimeControlId } from "@/lib/leaderboardStore";
 import { BOARD_THEMES, BOARD_THEME_IDS, useBoardTheme } from "@/lib/boardThemes";
+import { soundEngine, useSoundSettings } from "@/lib/soundEngine";
 
 interface ZillaSelectorModalProps {
   open: boolean;
@@ -50,6 +54,8 @@ export function ZillaSelectorModal({
 }: ZillaSelectorModalProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const [boardTheme, setBoardTheme] = useBoardTheme();
+  const { theme: soundTheme, muted: soundMuted, setTheme: setSoundTheme, setMuted: setSoundMuted } =
+    useSoundSettings();
   const { profile, playerId, rankedZillas, completeOnboarding } = useDabaru();
 
   const [selectedZillaId, setSelectedZillaId] = useState(profile.zillaId);
@@ -706,6 +712,52 @@ export function ZillaSelectorModal({
                       {active && (
                         <CheckCircle2 className="w-3.5 h-3.5 text-[#7BE0AE] shrink-0" />
                       )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Sound Style Picker — shown in Settings (after onboarding) */}
+          {isOnboarded && (
+            <div className="space-y-2 pt-0.5">
+              <div className="text-xs font-semibold text-[#A9C2B4]">
+                Sound Style
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { id: "wood", label: "Real Wood", Icon: Volume2 },
+                    { id: "soft", label: "Soft Wood", Icon: Volume1 },
+                    { id: "muted", label: "Muted", Icon: VolumeX },
+                  ] as const
+                ).map(({ id, label, Icon }) => {
+                  const active =
+                    id === "muted" ? soundMuted : !soundMuted && soundTheme === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        if (id === "muted") {
+                          setSoundMuted(true);
+                        } else {
+                          setSoundTheme(id);
+                          setSoundMuted(false);
+                          soundEngine.unlock();
+                          soundEngine.play("move");
+                        }
+                      }}
+                      className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+                        active
+                          ? "bg-[#35B57C]/12 border-[#35B57C] text-white"
+                          : "bg-[#1B4A3F] border-white/[0.08] text-[#E3E9D8] hover:border-white/[0.18] hover:text-white"
+                      }`}
+                    >
+                      <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? "text-[#7BE0AE]" : "text-[#A9C2B4]"}`} />
+                      <span className="truncate">{label}</span>
                     </button>
                   );
                 })}

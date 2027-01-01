@@ -544,6 +544,11 @@ export function GameArena() {
   // Hydrate muted preference & preferred time control + reliable global audio unlock
   useEffect(() => {
     soundEngine.installGlobalUnlock();
+    const syncMute = () => setMuted(soundEngine.isMuted());
+    window.addEventListener("dabaru:sound-change", syncMute);
+    return () => {
+      window.removeEventListener("dabaru:sound-change", syncMute);
+    };
   }, []);
 
   useEffect(() => {
