@@ -3914,7 +3914,7 @@ export function GameArena() {
                   />
                 )}
                 <div className={showReviewMode ? "relative flex-1 min-w-0" : "relative w-full"}>
-                  {phase === "idle" && !roomId ? (
+                  {phase === "idle" ? (
                     <DistrictBoard
                       onOpenMap={() => {
                         setDesktopView("map");

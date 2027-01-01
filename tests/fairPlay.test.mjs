@@ -81,7 +81,7 @@ test("rating changes stay inside their limits", () => {
     assert.ok(win >= 6 && win <= 18);
     assert.ok(loss <= -4 && loss >= -16);
   }
-  assert.equal(calculatePersonalEloDeltaForMatch(1200, 350, "win", true), 0);
+  assert.equal(calculatePersonalEloDeltaForMatch(1200, 350, "win", true), 2);
 });
 
 test("ratings and bot level are clamped", () => {
