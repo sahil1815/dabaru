@@ -11,6 +11,7 @@ import {
   Flame,
   Gauge,
   History,
+  KeyRound,
   Link2,
   Loader2,
   Mail,
@@ -228,6 +229,7 @@ export function GameArena() {
 
   // Real 1v1 Friend Challenge modal & incoming invite state
   const [challengeModalOpen, setChallengeModalOpen] = useState(false);
+  const [challengeModalTab, setChallengeModalTab] = useState<"create" | "join">("create");
   const [challengeCreating, setChallengeCreating] = useState(false);
   const [challengeRoomId, setChallengeRoomId] = useState<string | null>(null);
   const [challengeTc, setChallengeTc] = useState<TimeControlId>("1+0");
@@ -2549,17 +2551,21 @@ export function GameArena() {
     [showPlayerReaction, showOpponentReaction, isHumanMatch, roomId, opponent]
   );
 
-  const closeChallengeModal = useCallback(() => {
+  const cancelPendingFriendRoom = useCallback(() => {
     challengeAbortRef.current?.abort();
     challengeAbortRef.current = null;
     if (challengeRoomId && playerId) {
       matchmakingProvider.cancelRoom(challengeRoomId, playerId);
     }
-    setChallengeModalOpen(false);
     setChallengeCreating(false);
     setChallengeRoomId(null);
     setChallengeError(null);
   }, [challengeRoomId, playerId]);
+
+  const closeChallengeModal = useCallback(() => {
+    cancelPendingFriendRoom();
+    setChallengeModalOpen(false);
+  }, [cancelPendingFriendRoom]);
 
   const createAndWaitForFriend = useCallback(
     async (tc: TimeControlId) => {
@@ -2574,6 +2580,7 @@ export function GameArena() {
       }
 
       setChallengeTc(tc);
+      setChallengeModalTab("create");
       setChallengeModalOpen(true);
       setChallengeCreating(true);
       setChallengeError(null);
@@ -2706,6 +2713,130 @@ export function GameArena() {
       void startMatchmaking(tc, pending?.zillaId, pending?.nickname);
     },
     [startMatchmaking]
+  );
+
+  const openJoinByCodeModal = useCallback(() => {
+    if (profile.isBanned) {
+      setBannedModalOpen(true);
+      return;
+    }
+    cancelPendingFriendRoom();
+    setChallengeModalTab("join");
+    setPostGameOpen(false);
+    setChallengeModalOpen(true);
+  }, [profile.isBanned, cancelPendingFriendRoom]);
+
+  const handleChallengeTabChange = useCallback(
+    (tab: "create" | "join") => {
+      if (tab === "join") {
+        cancelPendingFriendRoom();
+        setChallengeModalTab("join");
+      } else {
+        setChallengeModalTab("create");
+        if (!challengeRoomId && !challengeCreating) {
+          void createAndWaitForFriend(challengeTc);
+        }
+      }
+    },
+    [cancelPendingFriendRoom, challengeRoomId, challengeCreating, createAndWaitForFriend, challengeTc]
+  );
+
+  const joinFriendByCode = useCallback(
+    async (rawCode: string): Promise<string | null> => {
+      if (profile.isBanned) {
+        setBannedModalOpen(true);
+        return "Account restricted.";
+      }
+      const code = extractRoomCode(rawCode);
+      if (code.length < 4) {
+        return "Please enter a valid room code.";
+      }
+      cancelPendingFriendRoom();
+      soundEngine.unlock();
+      const z = getRankedZilla(profile.zillaId);
+      const summary: PlayerSummary = {
+        id: playerId || `local-${z.id}`,
+        nickname: profile.nickname,
+        zillaId: z.id,
+        zillaName: z.name,
+        zillaBnName: z.bnName,
+        zillaCode: z.code,
+        elo: profile.personalElo,
+        streak: profile.winStreak,
+        isAI: false,
+      };
+      const result = await matchmakingProvider.joinFriendRoom(code, summary, {
+        onRemoteMove: (m) => {
+          if (roomIdRef.current !== m.roomId) return;
+          applyRemoteMoveRef.current(m.from, m.to, m.promotion, m.clockRemainingMs, m.index);
+        },
+        onRemoteReaction: (chip, incomingRoomId) => {
+          if (roomIdRef.current !== incomingRoomId) return;
+          showOpponentReactionRef.current(chip);
+        },
+        onRemoteResign: (incomingRoomId) => {
+          if (roomIdRef.current !== incomingRoomId || gameOverLockedRef.current) return;
+          void finishGameRef.current("win", "Opponent Resigned", { skipEndRoom: true });
+        },
+        onRemoteEnd: (info) => {
+          if (roomIdRef.current !== info.roomId || gameOverLockedRef.current) return;
+          const lower = (info.reason || "").toLowerCase();
+          if (info.winnerColor === "a" || !info.winnerColor || lower.includes("abort")) {
+            abortGameRef.current(info.reason || "Game Aborted", false);
+            return;
+          }
+          const out: MatchOutcome =
+            info.winnerColor === "d"
+              ? "draw"
+              : info.winnerColor === playerColorRef.current
+                ? "win"
+                : "loss";
+          const displayReason =
+            out === "loss" && info.reason === "Opponent Abandoned"
+              ? "Abandoned"
+              : info.reason;
+          void finishGameRef.current(out, displayReason, { skipEndRoom: true });
+        },
+        getLocalPly: (rid) =>
+          roomIdRef.current === rid ? chessRef.current.history().length : 0,
+        onClockSync: (info) => syncClocksFromServerRef.current(info),
+        onRoomStatus: (status) => {
+          if (roomIdRef.current !== status.roomId || gameOverLockedRef.current) return;
+          setOpponentDisconnectSec(status.opponentDisconnectRemSec);
+          if (status.inactivityRemSec !== null && status.inactivityColor !== null) {
+            setInactivityWarning({
+              sec: status.inactivityRemSec,
+              isMe: status.inactivityColor === playerColorRef.current,
+            });
+          } else {
+            setInactivityWarning(null);
+          }
+        },
+      });
+
+      if (result.status === "matched") {
+        setPendingChallenge(null);
+        setChallengeNotice(null);
+        cancelAndResetReview();
+        setChallengeModalOpen(false);
+        clearChallengeFromUrl();
+        beginMatch(result.match);
+        return null;
+      }
+      return result.message;
+    },
+    [
+      profile.isBanned,
+      profile.zillaId,
+      profile.nickname,
+      profile.personalElo,
+      profile.winStreak,
+      playerId,
+      getRankedZilla,
+      cancelPendingFriendRoom,
+      clearChallengeFromUrl,
+      beginMatch,
+    ]
   );
 
   const handleCopyChallenge = useCallback(() => {
@@ -4142,6 +4273,14 @@ export function GameArena() {
                         >
                           {copiedChallenge ? "Link Copied!" : "Challenge a friend"}
                         </button>
+                        <button
+                          type="button"
+                          onClick={openJoinByCodeModal}
+                          className="inline-flex items-center gap-1 font-semibold text-[#7BE0AE] hover:text-white transition-colors cursor-pointer"
+                        >
+                          <KeyRound className="w-3.5 h-3.5" />
+                          Join by code
+                        </button>
                       </div>
                     </>
                   )}
@@ -4637,22 +4776,32 @@ export function GameArena() {
                               : `Play ${TIME_CONTROLS[selectedTc].shortLabel} for ${playerZilla.name}`
                             : `Play for ${playerZilla.name}`}
                       </button>
-                      <button
-                        type="button"
-                        disabled={phase === "searching"}
-                        onClick={handleCopyChallenge}
-                        className="btn-chess-secondary w-full py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        {copiedChallenge ? (
-                          <>
-                            <Check className="w-3.5 h-3.5 text-[#35B57C]" /> Invite Link Copied!
-                          </>
-                        ) : (
-                          <>
-                            <Link2 className="w-3.5 h-3.5 text-[#A9C2B4]" /> Challenge a friend with a link
-                          </>
-                        )}
-                      </button>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          disabled={phase === "searching"}
+                          onClick={handleCopyChallenge}
+                          className="btn-chess-secondary py-2.5 px-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                        >
+                          {copiedChallenge ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 text-[#35B57C] shrink-0" /> Copied!
+                            </>
+                          ) : (
+                            <>
+                              <Link2 className="w-3.5 h-3.5 text-[#A9C2B4] shrink-0" /> Challenge Friend
+                            </>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={phase === "searching"}
+                          onClick={openJoinByCodeModal}
+                          className="btn-chess-secondary py-2.5 px-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                        >
+                          <KeyRound className="w-3.5 h-3.5 text-[#7BE0AE] shrink-0" /> Join by Code
+                        </button>
+                      </div>
                     </div>
 
                     {/* Quiet Live Activity Feed */}
@@ -5241,12 +5390,15 @@ export function GameArena() {
       {challengeModalOpen && (
         <ChallengeFriendModal
           open={challengeModalOpen}
+          activeTab={challengeModalTab}
           creating={challengeCreating}
           roomId={challengeRoomId}
           timeControl={challengeTc}
           error={challengeError}
+          onTabChange={handleChallengeTabChange}
           onChangeTimeControl={(tc) => setChallengeTc(tc)}
           onCreateRoom={(tc) => createAndWaitForFriend(tc)}
+          onJoinByCode={joinFriendByCode}
           onCancel={closeChallengeModal}
         />
       )}

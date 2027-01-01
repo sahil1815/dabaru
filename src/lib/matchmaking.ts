@@ -248,7 +248,10 @@ export interface MatchmakingProvider {
 }
 
 export function extractRoomCode(raw: string): string {
-  const cleaned = raw.trim().toUpperCase();
+  const trimmed = raw.trim();
+  const urlMatch = trimmed.match(/[?&]challenge=([^&#\s]+)/i);
+  const source = urlMatch ? urlMatch[1] : trimmed;
+  const cleaned = source.toUpperCase();
   // Backward compatibility if someone opens an older ?challenge=CODE_zilla_tc_name link
   const firstSegment = cleaned.split("_")[0] || cleaned;
   return firstSegment.replace(/[^A-Z0-9]/g, "").slice(0, 12);
@@ -1157,7 +1160,7 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
     this.stopPolling();
     const roomCode = extractRoomCode(rawCode);
     if (!roomCode) {
-      return { status: "expired", message: "That challenge link is invalid." };
+      return { status: "expired", message: "Please enter a valid room code." };
     }
 
     try {
@@ -1201,18 +1204,18 @@ export class ApiMatchmakingProvider implements MatchmakingProvider {
       if (data.status === "self") {
         return {
           status: "self",
-          message: "You created this challenge link! Send it to a friend to join.",
+          message: "You created this room! Share the code or link with a friend to join.",
         };
       }
       if (data.status === "unavailable") {
         return {
           status: "unavailable",
-          message: "This challenge match has already started or ended.",
+          message: "This room has already started or ended.",
         };
       }
       return {
         status: "expired",
-        message: "This challenge link has expired or does not exist.",
+        message: "Room code not found or expired. Double-check the code and try again.",
       };
     } catch {
       return { status: "error", message: "Network error joining challenge. Please try again." };
